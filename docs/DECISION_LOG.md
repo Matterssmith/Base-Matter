@@ -1,3 +1,9 @@
+## 2026-11-28 — Selección local de proveedores, fase 1
+
+Por decisión del propietario, se conserva WhatsApp-Rust como transporte predeterminado y se prepara una entrada separada para Baileys-next de LuferOS. El lanzador Cargo delega en scripts/matter-provider.sh; sin argumentos conserva el supervisor Rust, --check-only/--build-only conservan las verificaciones. --provider rust selecciona Rust; --provider-status/--provider-list muestran selección y disponibilidad del código, no conexión activa. MATTER_WA_PROVIDER es una elección local por proceso, no una preferencia persistente. Baileys se rechaza antes de tocar sesión o Vault hasta integrar y verificar su adaptador; ningún fallback silencioso. No hay comando remoto =/>provider todavía. Los archivos del proveedor Rust quedan intactos y el snapshot de investigación HTML es 4398949d4a131a9fe44492c0e76893adcfc4a41f. Pruebas offline del selector con dobles de lanzador aprobadas localmente; CI completo, compilación y despliegue pendientes. README revisados: 2/2.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-11-28 — Registro persistente de compilación y reparación HTML
 
 CI 46224861076 (job 141227513358): aplicados los dos diffs exactos de rustfmt en main.rs. CI 46224861067: restaurados los cuatro registros de continuidad. Se registra stdout/stderr de --build-only en ~/.local/state/base-matter/build-logs/latest.log y se conserva last-failed.log tras fallos, incluso si una compilación posterior resulta correcta. Se preserva el código de retorno de Cargo y tee, los gates y la recuperación. El supervisor intenta verificar una revisión nueva también al arrancar manualmente tras git pull; no registra sesión, Vault ni tráfico WA. Directorio 0700, archivos privados. Render Android y nuevo CI pendientes. README revisados: 2/2.

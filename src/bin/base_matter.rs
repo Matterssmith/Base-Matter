@@ -8,14 +8,9 @@ use std::{env, error::Error, path::PathBuf, process::Command};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    // The default Cargo run reuses the explicitly verified build before
-    // touching the existing WhatsApp alpha session. The legacy one-terminal
-    // pairing launcher remains explicit and is never called implicitly.
-    let script = if env::args_os().nth(1).is_none() {
-        root.join("scripts/matter-supervised-run.sh")
-    } else {
-        root.join("scripts/matter-verified-run.sh")
-    };
+    // The selector preserves the verified Rust supervisor and reserves a
+    // separate entry for the future Baileys adapter.
+    let script = root.join("scripts/matter-provider.sh");
     if !script.is_file() {
         return Err("Verified alpha launcher script is missing".into());
     }
