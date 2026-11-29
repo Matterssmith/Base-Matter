@@ -9,7 +9,7 @@
  * Créditos:
  * Hecho por Lournyx Matterssmith [Lou-Nyx].
  */
-use crate::rich_preview::experimental_rich_schema_with_style;
+use crate::rich_preview::live_rich_schema;
 use anyhow::{anyhow, bail, Result};
 use buffa::MessageField;
 use whatsapp_rust::prelude::wa;
@@ -24,10 +24,13 @@ pub fn experimental_self_chat_rich_message(menu: &str) -> Result<wa::Message> {
 }
 
 pub fn styled_rich_message(menu: &str, plain: bool) -> Result<wa::Message> {
-    let mut payload = experimental_rich_schema_with_style(menu, plain)?;
+    let mut payload = live_rich_schema(menu, plain)?;
     let mut nonce = [0_u8; 16];
     getrandom::fill(&mut nonce).map_err(|_| anyhow!("Rich response ID unavailable"))?;
-    payload["response_id"] = format!("matterssmith-{}", hex::encode(nonce)).into();
+    let response_id = format!("matterssmith-{}", hex::encode(nonce));
+    payload["response_id"] = response_id.clone().into();
+    let mut message_secret = [0_u8; 32];
+    getrandom::fill(&mut message_secret).map_err(|_| anyhow!("Rich message secret unavailable"))?;
     let bytes = serde_json::to_vec(&payload)?;
     if bytes.is_empty() || bytes.len() > MAX_WIRE_BYTES {
         bail!("Experimental HTML response exceeds transport limit");
@@ -52,7 +55,17 @@ pub fn styled_rich_message(menu: &str, plain: bool) -> Result<wa::Message> {
         rich_response_message: MessageField::some(rich),
         ..Default::default()
     };
+    // Protobuf bytes carry raw JSON; base64 is only the JSON representation.
+    // Correlate our own response without claiming another sender.
     Ok(wa::Message {
+        message_context_info: MessageField::some(wa::MessageContextInfo {
+            message_secret: Some(message_secret.to_vec()),
+            bot_metadata: MessageField::some(wa::BotMetadata {
+                bot_response_id: Some(response_id),
+                ..Default::default()
+            }),
+            ..Default::default()
+        }),
         bot_forwarded_message: MessageField::some(wa::message::FutureProofMessage {
             message: MessageField::some(nested),
         }),

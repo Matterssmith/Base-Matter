@@ -177,6 +177,43 @@ pub(crate) fn experimental_rich_schema_with_style(menu: &str, plain: bool) -> Re
     Ok(output)
 }
 
+/// Minimal live envelope: one inline section, no duplicated experimental sheet.
+/// Keep the historical embedded-screen format in the offline preview only.
+pub(crate) fn live_rich_schema(menu: &str, plain: bool) -> Result<Value> {
+    const WIRE_BUDGET: usize = 16_384 - 128;
+    let html = if plain {
+        compact_menu_html(menu, true)?
+    } else {
+        menu_inline_html(menu)?
+    };
+    let make = |html: &str| {
+        json!({
+            "__typename": "GenAIUnifiedResponse",
+            "response_id": "matterssmith-preview-v1",
+            "sections": [{
+                "__typename": "GenAIUnifiedResponseSection",
+                "view_model": {
+                    "__typename": "GenAISingleLayoutViewModel",
+                    "primitive": {
+                        "__typename": "GenAIaeacdsnwHtmlPrimitive",
+                        "payload": html,
+                        "trusted_sources": []
+                    }
+                }
+            }]
+        })
+    };
+    let output = make(&html);
+    if output.to_string().len() <= WIRE_BUDGET {
+        return Ok(output);
+    }
+    let output = make(&compact_menu_html(menu, plain)?);
+    if output.to_string().len() > WIRE_BUDGET {
+        bail!("Live Rich HTML exceeds transport budget");
+    }
+    Ok(output)
+}
+
 fn compact_menu_html(menu: &str, plain: bool) -> Result<String> {
     if menu.is_empty()
         || menu.len() > MAX_TEXT_BYTES

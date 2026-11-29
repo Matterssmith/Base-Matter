@@ -1,3 +1,9 @@
+## 2026-11-28 — Rich HTML: sección inline y correlación real
+
+Comparado con GamesWhats (src/html-transport.ts, blob 8c338dd7782a88c7724571d305bb60a0872ef842), Casileys y waproto 0.7. El envío experimental usa una sección inline con tipos JSON explícitos, ID propio correlacionado en BotMetadata y secreto de mensaje aleatorio de 32 bytes. No duplica HTML en embedded_screens (se conserva en la vista previa offline) ni codifica Base64 dos veces: protobuf bytes recibe JSON UTF-8. No se atribuye JID de Meta AI ni se falsean reenvíos; permisos, flags, fallback, sesiones y Vault intactos. Pruebas de correlación, unicidad, sección única y límites. Referencias: https://github.com/Gh0stDeveloper/GamesWhats y https://github.com/kyleee-max/casileys. La aceptación y el renderizado del formato sin procedencia ajena no están confirmados; compilación y prueba Android pendientes. README revisados: 2/2.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-11-27 — Mantenimiento remoto supervisado
 
 `=/>update` y `=/>restart` admiten exclusivamente owners globales comprobados en Vault en cada comando, con firma, antirreplay y política de chat vigente. Sin argumentos, sin shell remoto ni URL elegible. El supervisor local `bash scripts/matter-supervised-run.sh` arranca desde la compilación verificada; `restart` reinicia controlador y proveedor con la misma sesión; `update` detiene ambos, actualiza solo alpha por fast-forward desde origin y ejecuta todos los gates antes de reanudar. Ante fallo queda detenido y no se solicita pairing. No reinicia Vault ni otros sockets/servidores. El proveedor confirma inicio de mantenimiento, no su finalización; un ACK de transporte no prueba visualización. Sin supervisor los comandos no detienen el proceso. CI y prueba real pendientes. README revisados: 2/2.

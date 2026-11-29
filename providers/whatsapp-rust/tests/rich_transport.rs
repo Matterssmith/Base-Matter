@@ -13,7 +13,9 @@ use whatsapp_matter_rust_provider::{
 fn rich_transport_wraps_original_owner_menu_without_fake_meta_ai_origin() {
     let message = experimental_self_chat_rich_message(original_menu()).unwrap();
     assert!(message.rich_response_message.as_option().is_none());
-    assert!(message.message_context_info.as_option().is_none());
+    let context = message.message_context_info.as_option().unwrap();
+    assert_eq!(context.message_secret.as_deref().unwrap().len(), 32);
+    let metadata = context.bot_metadata.as_option().unwrap();
     let nested = message
         .bot_forwarded_message
         .as_option()
@@ -37,8 +39,18 @@ fn rich_transport_wraps_original_owner_menu_without_fake_meta_ai_origin() {
         .as_str()
         .unwrap()
         .starts_with("matterssmith-"));
-    let html = json["embedded_screens"][0]["content"][0]["tabs"][0]["sections"][0]["view_model"]
-        ["primitive"]["payload"]
+    assert_eq!(
+        metadata.bot_response_id.as_deref(),
+        json["response_id"].as_str()
+    );
+    assert_eq!(json["__typename"], "GenAIUnifiedResponse");
+    assert_eq!(
+        json["sections"][0]["__typename"],
+        "GenAIUnifiedResponseSection"
+    );
+    assert_eq!(json["sections"].as_array().unwrap().len(), 1);
+    assert!(json.get("embedded_screens").is_none());
+    let html = json["sections"][0]["view_model"]["primitive"]["payload"]
         .as_str()
         .unwrap();
     assert!(html.contains("Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx]."));
@@ -73,6 +85,17 @@ fn rich_transport_bounds_inputs_and_uses_fresh_message_ids() {
     assert!(experimental_self_chat_rich_message(&"x".repeat(4000)).is_err());
     let first = experimental_self_chat_rich_message(original_menu()).unwrap();
     let second = experimental_self_chat_rich_message(original_menu()).unwrap();
+    let secret = |message: &whatsapp_rust::prelude::wa::Message| {
+        message
+            .message_context_info
+            .as_option()
+            .unwrap()
+            .message_secret
+            .as_ref()
+            .unwrap()
+            .clone()
+    };
+    assert_ne!(secret(&first), secret(&second));
     let get_id = |message: whatsapp_rust::prelude::wa::Message| {
         let nested = message.bot_forwarded_message.as_option().unwrap();
         let rich = nested

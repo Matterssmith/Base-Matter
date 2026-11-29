@@ -1,3 +1,9 @@
+## 2026-11-28 — Rich HTML: sección inline y correlación real
+
+Comparado con GamesWhats (src/html-transport.ts, blob 8c338dd7782a88c7724571d305bb60a0872ef842), Casileys y waproto 0.7. El envío experimental usa una sección inline con tipos JSON explícitos, ID propio correlacionado en BotMetadata y secreto de mensaje aleatorio de 32 bytes. No duplica HTML en embedded_screens (se conserva en la vista previa offline) ni codifica Base64 dos veces: protobuf bytes recibe JSON UTF-8. No se atribuye JID de Meta AI ni se falsean reenvíos; permisos, flags, fallback, sesiones y Vault intactos. Pruebas de correlación, unicidad, sección única y límites. Referencias: https://github.com/Gh0stDeveloper/GamesWhats y https://github.com/kyleee-max/casileys. La aceptación y el renderizado del formato sin procedencia ajena no están confirmados; compilación y prueba Android pendientes. README revisados: 2/2.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## Auditoría LuferOS/Baileys-Rust (2026-11-21)
 
 Se realizó la lectura de [`src/Utils/experiments.rs`](https://github.com/LuferOS/Baileys-Rust/blob/main/src/Utils/experiments.rs), commit fijado `d8e1d41d1b2bb2301385aaa28e196c0fb6855367`. Se conservó la copia exacta en [`third_party/luferos-baileys-rust/experiments.rs`](../third_party/luferos-baileys-rust/experiments.rs), con LICENSE y NOTICE Apache-2.0 y la atribución de **Luis Fernando Guzmán Niño (LuferOS)**. Los tres blobs Git coinciden con los originales.
