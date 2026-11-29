@@ -502,12 +502,13 @@ impl WhatsAppControlIpc {
             }
         }
         // A command denial can still originate from an authenticated global
-        // owner. Do not infer rank from the dispatch result. Never check passive
-        // observations, ignored chats or duplicate messages.
+        // owner. Do not infer rank from the dispatch result. Ignored commands
+        // also receive independent rank diagnostics; passive observations and
+        // duplicates still do not.
         if self.console_rank
             && matches!(
                 result,
-                ControlIpcOutcome::Applied | ControlIpcOutcome::Denied
+                ControlIpcOutcome::Applied | ControlIpcOutcome::Denied | ControlIpcOutcome::Ignored
             )
             && response_frame.as_ref().is_some_and(|frame| {
                 !frame.text.split_whitespace().eq(["=/>ping"])

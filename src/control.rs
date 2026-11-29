@@ -296,6 +296,27 @@ impl ControlDispatcher {
         Ok(status || admission.decision.enabled)
     }
 
+    /// Only the authenticated WhatsApp bridge may authorize this exact-group
+    /// operation. No owner substitution or socket-wide mutation is performed.
+    pub(crate) fn change_attested_group_policy(
+        &self,
+        socket: &str,
+        actor: &str,
+        group: &str,
+        policy: Option<bool>,
+    ) -> Result<DispatchResult> {
+        if !self
+            .activation
+            .set_attested_group_policy(socket, actor, group, policy)?
+        {
+            return Ok(DispatchResult::Inactive);
+        }
+        Ok(DispatchResult::BotPolicyChanged {
+            scope: "current".into(),
+            policy,
+        })
+    }
+
     fn change_bot_policy(
         &self,
         socket: &str,

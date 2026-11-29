@@ -609,7 +609,7 @@ fn public_test_is_readonly_and_obeys_chat_activation() {
 // Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 #[test]
-fn disabled_chat_consumes_every_nonstatus_command_before_vault_or_dispatch() {
+fn powered_off_chat_consumes_commands_before_dispatch() {
     let (bridge, activation) = fixture();
     for (index, command) in [
         "=/>ping",
@@ -655,5 +655,78 @@ fn disabled_chat_consumes_every_nonstatus_command_before_vault_or_dispatch() {
             .inspect_bot_defaults("socket-1", "owner")
             .unwrap()
             .socket_powered
+    );
+}
+
+#[test]
+fn verified_group_admin_can_toggle_only_its_group_while_socket_is_powered() {
+    let (bridge, activation) = fixture();
+    let group = "120363777@g.us";
+    let other = "120363888@g.us";
+    let mut admin = frame("group-admin-on", "\u{001f}matter-group-bot:=/>bot on");
+    admin.from_me = false;
+    admin.actor_id = "987654321012346@lid".into();
+    admin.chat_jid = group.into();
+    sign(&mut admin, &SECRET);
+    assert_eq!(
+        bridge.ingest(&admin).unwrap(),
+        WhatsAppBridgeOutcome::Dispatched(DispatchResult::Inactive)
+    );
+    activation
+        .set_live_bot_policy("socket-1", "owner", None, Some(true))
+        .unwrap();
+    admin.message_id = "group-admin-enable".into();
+    sign(&mut admin, &SECRET);
+    assert_eq!(
+        bridge.ingest(&admin).unwrap(),
+        WhatsAppBridgeOutcome::Dispatched(DispatchResult::BotPolicyChanged {
+            scope: "current".into(),
+            policy: Some(true),
+        })
+    );
+    assert_eq!(
+        bridge.ingest(&admin).unwrap(),
+        WhatsAppBridgeOutcome::Duplicate
+    );
+    let mut status = frame("other-group-status", "=/>status");
+    status.chat_jid = other.into();
+    sign(&mut status, &SECRET);
+    assert!(matches!(
+        bridge.ingest(&status).unwrap(),
+        WhatsAppBridgeOutcome::Dispatched(DispatchResult::GroupStatus { enabled: false, .. })
+    ));
+    admin.message_id = "group-admin-off".into();
+    admin.text = "\u{001f}matter-group-bot:=/>bot off".into();
+    sign(&mut admin, &SECRET);
+    assert!(matches!(
+        bridge.ingest(&admin).unwrap(),
+        WhatsAppBridgeOutcome::Dispatched(DispatchResult::BotPolicyChanged {
+            policy: Some(false),
+            ..
+        })
+    ));
+    admin.message_id = "group-member-on".into();
+    admin.text = "=/>bot on".into();
+    sign(&mut admin, &SECRET);
+    assert!(bridge.ingest(&admin).is_err());
+    admin.message_id = "group-admin-global".into();
+    admin.text = "\u{001f}matter-group-bot:=/>bot --mod on".into();
+    sign(&mut admin, &SECRET);
+    assert!(bridge.ingest(&admin).is_err());
+    let mut owner = frame("group-owner-reactivate", "=/>bot on");
+    owner.chat_jid = group.into();
+    sign(&mut owner, &SECRET);
+    assert!(matches!(
+        bridge.ingest(&owner).unwrap(),
+        WhatsAppBridgeOutcome::Dispatched(DispatchResult::BotPolicyChanged {
+            policy: Some(true),
+            ..
+        })
+    ));
+    assert!(
+        activation
+            .resolve("socket-1", Some(group), None)
+            .unwrap()
+            .enabled
     );
 }

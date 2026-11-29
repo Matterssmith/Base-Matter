@@ -181,6 +181,7 @@ impl WhatsAppControlBridge {
         if !(frame.text.starts_with("=/>")
             || frame.text.starts_with("\u{001f}matter-group-style:=/>")
             || frame.text.starts_with("\u{001f}matter-presentation:")
+            || frame.text.starts_with("\u{001f}matter-group-bot:")
             || frame.text == "\u{001f}matter-ping-rank")
         {
             return false;
@@ -234,6 +235,54 @@ impl WhatsAppControlBridge {
                 edit,
             )?;
             return Ok(WhatsAppBridgeOutcome::AntiObserved);
+        }
+        // Exact group activation is the sole mutating exception to a disabled
+        // chat. The provider can attest admin status only from group metadata.
+        let (group_bot_text, admin_attested) = frame
+            .text
+            .strip_prefix("\u{001f}matter-group-bot:")
+            .map_or((frame.text.as_str(), false), |text| (text, true));
+        let group_bot = match group_bot_text
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .as_slice()
+        {
+            ["=/>bot", "on" | "encender"] => Some(Some(true)),
+            ["=/>bot", "off" | "apagar"] => Some(Some(false)),
+            ["=/>bot", "inherit" | "heredar"] => Some(None),
+            _ => None,
+        };
+        if admin_attested && (!valid_group_jid(&frame.chat_jid) || group_bot.is_none()) {
+            bail!("Invalid group bot attestation");
+        }
+        if let Some(policy) = group_bot.filter(|_| valid_group_jid(&frame.chat_jid)) {
+            if !self
+                .replay
+                .claim("whatsapp", &self.config.socket_id, &frame.message_id)?
+            {
+                return Ok(WhatsAppBridgeOutcome::Duplicate);
+            }
+            let principal = if is_owner {
+                self.config.owner_jid.as_str()
+            } else {
+                frame.actor_id.as_str()
+            };
+            if !(is_owner
+                || admin_attested
+                || self
+                    .global_vault
+                    .as_ref()
+                    .is_some_and(|vault| vault.require_global_owner(principal).is_ok()))
+            {
+                bail!("Group bot control requires a verified administrator or owner");
+            }
+            let outcome = self.control.change_attested_group_policy(
+                &self.config.socket_id,
+                principal,
+                &frame.chat_jid,
+                policy,
+            )?;
+            return Ok(WhatsAppBridgeOutcome::Dispatched(outcome));
         }
         // Only the authenticated adapter can attach fresh group/target metadata.
         let (style_text, admin_attested, attested_target) =

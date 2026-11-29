@@ -1559,7 +1559,11 @@ async fn main() -> Result<ExitCode> {
                 // Ping is read-only for every admitted sender. Do not make
                 // its answer wait for a privileged identity alias lookup.
                 // Vault still verifies the signed LID directly for console rank.
-                if !fast_ping && data.is_group && !data.from_me && data.sender_jid.ends_with("@lid") {
+                let group_bot = data.is_group && matches!(
+                    data.text.split_whitespace().collect::<Vec<_>>().as_slice(),
+                    ["=/>bot", "on" | "off" | "inherit" | "encender" | "apagar" | "heredar"]
+                );
+                if !fast_ping && data.is_group && !data.from_me && (group_bot || data.sender_jid.ends_with("@lid")) {
                     if let Ok(Some(frame)) = &mut verified {
                         if let Ok(Ok(metadata)) = timeout(
                             Duration::from_secs(2),
@@ -1590,10 +1594,20 @@ async fn main() -> Result<ExitCode> {
                                 participants,
                             ) {
                                 frame.actor_id = pn;
-                                match whatsapp_matter_rust_provider::sign_frame(frame, &config.bridge_key) {
-                                    Ok(signature) => frame.signature = signature,
-                                    Err(_) => return,
+                            }
+                            if group_bot {
+                                let mut matched = metadata.participants.iter().filter(|p| {
+                                    p.jid.to_non_ad_string() == data.sender_jid
+                                        || p.phone_number.as_ref().is_some_and(|j| j.to_non_ad_string() == data.sender_jid)
+                                        || p.lid.as_ref().is_some_and(|j| j.to_non_ad_string() == data.sender_jid)
+                                });
+                                if matches!((matched.next(), matched.next()), (Some(p), None) if p.is_admin()) {
+                                    frame.text = format!("\u{001f}matter-group-bot:{}", data.text);
                                 }
+                            }
+                            match whatsapp_matter_rust_provider::sign_frame(frame, &config.bridge_key) {
+                                Ok(signature) => frame.signature = signature,
+                                Err(_) => return,
                             }
                         }
                     }

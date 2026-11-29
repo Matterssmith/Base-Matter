@@ -1,3 +1,9 @@
+## 2026-11-28 — Reactivación de grupo y diagnóstico de Owner global
+
+El propietario reporta bot on ignorado en otros grupos y rango Matter sin verificar. La admisión de grupo tiene una excepción exacta para bot on/off/inherit (y alias existentes): dueño de socket, owner global verificado en Vault o administrador WA atestiguado mediante metadatos del grupo y HMAC. La operación queda limitada al grupo actual, registra el actor real y no despierta un socket apagado ni modifica políticas globales; los demás comandos permanecen silenciados. El diagnóstico local consulta Vault también para comandos ignorados autenticados, y el proveedor acepta el rango en ACK ignorado válido sin convertirlo en éxito. Sin cambios en sesiones, claves, roles ni transporte HTML. CI y prueba real pendientes; README revisados: 2/2.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-11-28 — Verificación de navegación Web sin NativeFlow
 
 CI del proveedor 46219181958: formato y compilación correctos, 13/14 pruebas UI correctas; la prueba each_mode_links_only_to_the_other_two_and_roundtrips todavía exigía construir NativeFlow para Web. Se corrige el contrato: Classic/Buttons conservan dos destinos, Web se resuelve como RichResponse sin conversación, texto extendido ni InteractiveMessage. Se conserva la prueba explícita de rechazo de Web/modern por NativeFlow. No se omiten gates ni se modifica el transporte, la sesión o Vault. El supervisor puede recuperar un ejecutable anterior ante un fallo de pruebas; comprobar MATTER_RUNTIME antes de probar. Nuevo CI y render Android pendientes. README revisados: 2/2.

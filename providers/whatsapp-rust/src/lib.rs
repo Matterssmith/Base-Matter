@@ -159,7 +159,8 @@ pub fn parse_control_ack_with_presentation(input: &[u8]) -> (Result<ControlAck>,
         && response.menu_mode.is_none()
         && response.menu_items.is_none();
     let result = parse_control_ack_wire(response);
-    let rank = verified && ((applied && result.is_ok()) || denied);
+    let rank = verified
+        && ((applied && result.is_ok()) || denied || matches!(&result, Ok(ControlAck::Ignored)));
     let plain = plain && applied && result.is_ok();
     (result, rank, plain)
 }
@@ -919,13 +920,18 @@ mod console_rank_ack_tests {
         );
         assert!(ack.is_err());
         assert!(rank);
+        let (ack, rank) = parse_control_ack_with_rank(
+            br#"{"ok":true,"outcome":"ignored","global_owner_verified":true}"#,
+        );
+        assert_eq!(ack.unwrap(), ControlAck::Ignored);
+        assert!(rank);
     }
 
     #[test]
     fn rank_is_not_inferred_from_success_or_invalid_ack() {
         for payload in [
             &br#"{"ok":true,"outcome":"applied"}"#[..],
-            &br#"{"ok":true,"outcome":"ignored","global_owner_verified":true}"#[..],
+            &br#"{"ok":true,"outcome":"ignored","global_owner_verified":true,"message":"unexpected"}"#[..],
             &br#"{"ok":true,"outcome":"duplicate","global_owner_verified":true}"#[..],
             &br#"{"ok":true,"outcome":"applied","global_owner_verified":true,"message":""}"#[..],
             &br#"{"ok":false,"outcome":"denied","global_owner_verified":true,"message":"unexpected"}"#[..],

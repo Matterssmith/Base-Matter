@@ -422,6 +422,48 @@ impl SocketActivationStore {
         Ok(())
     }
 
+    /// Trusted WhatsApp ingress only: change one exact group, without waking
+    /// the socket or granting its owner identity. Audit the verified actor.
+    pub(crate) fn set_attested_group_policy(
+        &self,
+        socket: &str,
+        actor: &str,
+        group: &str,
+        policy: Option<bool>,
+    ) -> Result<bool> {
+        validate(socket)?;
+        validate(actor)?;
+        validate(group)?;
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| anyhow!("Activation lock poisoned"))?;
+        let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let powered: i64 = tx.query_row(
+            "SELECT powered FROM activation_sockets WHERE socket_id=?1",
+            [socket],
+            |row| row.get(0),
+        )?;
+        if !decode_policy(powered)? {
+            return Ok(false);
+        }
+        if let Some(value) = policy {
+            tx.execute(
+                "INSERT INTO activation_groups VALUES(?1,?2,?3)
+                 ON CONFLICT(socket_id,group_id) DO UPDATE SET policy=excluded.policy",
+                params![socket, group, value],
+            )?;
+        } else {
+            tx.execute(
+                "DELETE FROM activation_groups WHERE socket_id=?1 AND group_id=?2",
+                params![socket, group],
+            )?;
+        }
+        audit(&tx, socket, actor, "group_policy", Some(group), policy, None)?;
+        tx.commit()?;
+        Ok(true)
+    }
+
     fn mutate(
         &self,
         socket: &str,
