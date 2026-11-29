@@ -1,3 +1,9 @@
+## 2026-11-29 — Regla de prefijo único para controles Matter
+
+Por instrucción expresa del propietario, usar exclusivamente =/> para los comandos de control de Base-Matter; no presentar ni admitir alias de Ping con punto. Esta regla sustituye decisiones anteriores de alias .p y .ping. =/>ping sin argumentos equivale a =/>ping 3 (detalle), 1 muestra TOTAL y 2 el resumen general. =/>ping quick conserva explícitamente la medición local anterior sin edición, para comparación diagnóstica. No cambiar permisos, sesión, seguridad ni curvas porcentuales. Pruebas de aceptación del prefijo y rechazo de alias añadidas; CI del nuevo commit pendiente. README revisados: 2/2.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-11-29 — Ping: tres niveles y alineación
 
 Por solicitud del propietario, .ping 1 muestra solo TOTAL, .ping 2 Socket/Process/Local/Send y TOTAL, .ping 3 equivale a .ping sin argumentos y conserva Anti, Prep, ACK y edición excluida. Se aceptan los mismos niveles con .p y =/>ping; sin argumentos estos dos conservan el Pong rápido anterior. Alias de Ping insensibles a mayúsculas, argumentos exactos. Los niveles 1–3 envían una plantilla breve de medición y editan el mismo mensaje tras retorno correcto del SDK; si falla la edición puede permanecer la plantilla inicial, no se envía otro mensaje ni se inventa TOTAL. Las etiquetas decorativas usan guías de puntos uniformes y los números normales espacios de cifra U+2007 con ancho mínimo para alinear decimales y porcentajes; WhatsApp usa fuentes proporcionales, la alineación visual exacta depende del cliente. Se conserva curva porcentual, seguridad, sesiones y estilo none. Pruebas de niveles y alias añadidas; CI previo 6c9ebe3 aprobado en núcleo y proveedor. Nuevo CI y comprobación real pendientes. README revisados: 2/2.

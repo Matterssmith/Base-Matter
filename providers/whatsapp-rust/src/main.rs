@@ -769,16 +769,12 @@ enum PingMode {
 /// Only exact, read-only Ping spellings are normalized before signing.
 fn ping_request(text: &str) -> Option<PingMode> {
     let mut words = text.split_whitespace();
-    let command = words.next()?;
-    let default = if command.eq_ignore_ascii_case(".ping") {
-        PingMode::Detail
-    } else if command.eq_ignore_ascii_case("=/>ping") || command.eq_ignore_ascii_case(".p") {
-        PingMode::Quick
-    } else {
+    if !words.next()?.eq_ignore_ascii_case("=/>ping") {
         return None;
-    };
+    }
     match (words.next(), words.next()) {
-        (None, None) => Some(default),
+        (None, None) => Some(PingMode::Detail),
+        (Some("quick"), None) => Some(PingMode::Quick),
         (Some("1"), None) => Some(PingMode::Total),
         (Some("2"), None) => Some(PingMode::General),
         (Some("3" | "detail" | "detalle" | "detallado"), None) => Some(PingMode::Detail),
@@ -2760,24 +2756,24 @@ mod readiness_tests {
 
     #[test]
     fn ping_detail_normalizes_only_exact_readonly_requests() {
-        assert_eq!(ping_request("=/>ping"), Some(PingMode::Quick));
-        assert_eq!(ping_request(".p"), Some(PingMode::Quick));
-        assert_eq!(ping_request(".ping"), Some(PingMode::Detail));
-        assert_eq!(ping_request(".ping 1"), Some(PingMode::Total));
-        assert_eq!(ping_request(".Ping 2"), Some(PingMode::General));
-        assert_eq!(ping_request(".ping 3"), Some(PingMode::Detail));
-        assert_eq!(ping_request(".ping detallado"), Some(PingMode::Detail));
+        assert_eq!(ping_request("=/>ping"), Some(PingMode::Detail));
+        assert_eq!(ping_request("=/>ping quick"), Some(PingMode::Quick));
+        assert_eq!(ping_request("=/>ping 1"), Some(PingMode::Total));
+        assert_eq!(ping_request("=/>Ping 2"), Some(PingMode::General));
+        assert_eq!(ping_request("=/>ping 3"), Some(PingMode::Detail));
         assert_eq!(ping_request("=/>ping detail"), Some(PingMode::Detail));
-        assert_eq!(ping_request(".p detalle"), Some(PingMode::Detail));
         for invalid in [
             "=/>ping detail extra",
-            ".p on",
-            ".ping on",
-            ".ping 0",
-            ".ping 4",
-            ".ping 1 extra",
-            ".ping detalle extra",
+            "=/>ping 0",
+            "=/>ping 4",
+            "=/>ping 1 extra",
             "=/>restart",
+            ".p",
+            ".p 1",
+            ".ping",
+            ".ping 1",
+            ".ping 2",
+            ".ping 3",
             "x .p",
         ] {
             assert_eq!(ping_request(invalid), None);
