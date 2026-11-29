@@ -14,6 +14,7 @@ pub const COMMAND: CommandSpec = CommandSpec {
         "set style classic|none",
         "set lang es|en",
         "set menu web|classic|buttons",
+        "set ping [1|2|3|4]",
         "set update manual|restart|reload",
         "set alerts reaction|text|off",
         "set alerts processing|success|admission|denied|error reaction|text|off",

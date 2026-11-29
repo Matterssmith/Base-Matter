@@ -395,6 +395,7 @@ impl WhatsAppControlIpc {
                     "outcome": result.as_str(),
                 });
                 if matches!(result, ControlIpcOutcome::Applied) {
+                    response["ping_level"] = self.bridge.default_ping_level().into();
                     let actor = if frame.from_me {
                         &frame.owner_jid
                     } else {

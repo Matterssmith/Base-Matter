@@ -1,3 +1,9 @@
+## 2026-11-29 — Ping predeterminado configurable
+
+=/>ping sin argumentos utiliza el nivel 2 de fábrica y admite una preferencia por socket con =/>set ping [1|2|3|4]. La consulta =/>set ping no modifica la configuración. Dueño del socket u owner global autenticado; se conserva la política de chat y antirreplay. Vault-Matter guarda ping-level-v1 cifrado mediante la API get/put existente, sin cambiar su servicio; una escritura fallida no modifica la caché ni confirma el cambio. El controlador conserva la lectura autenticada en memoria y entrega metadata validada al proveedor; ante ausencia de preferencia se usa 2. Los niveles explícitos y quick no cambian la preferencia ni se ven sustituidos por ella. Se añaden ayuda, catálogo y regresiones de validación y permisos. CI y prueba real de persistencia pendientes. README revisados: 2/2.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-11-29 — Pong: símbolos y alineación compacta
 
 Se recuperan los símbolos originales de Socket, Process, Anti, Local, Prep, Send, ACK, Edición y TOTAL en los cuatro niveles de =/>ping. Se mantienen las filas compactas sin guías de puntos; se usan espacios de cifra para compensar aproximadamente el ancho de las etiquetas y un ancho numérico adaptable de 5 a 7 caracteres, sin truncar valores mayores ni introducir saltos explícitos. El engranaje usa variante de texto para ahorrar ancho. Las cifras, unidades y porcentajes conservan tipografía normal, tres decimales en ms, un decimal en el índice y siete colores. Estilo none, quick, mediciones, seguridad, sesión y permisos sin cambios. Se añaden aserciones de símbolos y alineación. El render proporcional del cliente no permite garantizar columnas exactas ni ausencia de ajuste en toda pantalla. CI y comprobación visual pendientes. README revisados: 2/2.

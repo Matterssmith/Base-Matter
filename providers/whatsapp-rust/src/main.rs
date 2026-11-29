@@ -27,7 +27,7 @@ use tokio::{
 use whatsapp_matter_rust_provider::{
     classic_template,
     help_reply::help_from_quoted_message,
-    parse_control_ack_with_presentation,
+    parse_control_ack_with_ping_level,
     recovery::{
         read_encrypted, recovery_key_from_env, save_encrypted, RecoveryMember, RecoverySnapshot,
     },
@@ -774,7 +774,7 @@ fn ping_request(text: &str) -> Option<PingMode> {
         return None;
     }
     match (words.next(), words.next()) {
-        (None, None) => Some(PingMode::Detail),
+        (None, None) => Some(PingMode::General),
         (Some("quick"), None) => Some(PingMode::Quick),
         (Some("1"), None) => Some(PingMode::Total),
         (Some("2"), None) => Some(PingMode::General),
@@ -782,6 +782,20 @@ fn ping_request(text: &str) -> Option<PingMode> {
         (Some("4" | "detail" | "detalle" | "detallado"), None) => Some(PingMode::Detail),
         _ => None,
     }
+}
+
+/// Explicit requests always override the socket default.
+fn effective_ping_mode(text: &str, level: Option<u8>) -> Option<PingMode> {
+    let mode = ping_request(text)?;
+    if text.split_whitespace().count() != 1 {
+        return Some(mode);
+    }
+    Some(match level {
+        Some(1) => PingMode::Total,
+        Some(3) => PingMode::Advanced,
+        Some(4) => PingMode::Detail,
+        _ => PingMode::General,
+    })
 }
 
 /// Monotonic measurements of the original response, not its later edit.
@@ -919,6 +933,7 @@ async fn deliver(
     frame: &whatsapp_matter_rust_provider::SignedFrame,
     verified_rank: Option<&mut bool>,
     plain_style: Option<&mut bool>,
+    ping_level: Option<&mut Option<u8>>,
 ) -> Result<ControlAck> {
     let body = serde_json::to_vec(frame)?;
     if body.len() >= 16 * 1024 {
@@ -934,7 +949,10 @@ async fn deliver(
         if response.len() > 8192 {
             bail!("Invalid bridge reply length");
         }
-        let (ack, rank, plain) = parse_control_ack_with_presentation(&response);
+        let (ack, rank, plain, level) = parse_control_ack_with_ping_level(&response);
+        if let Some(ping_level) = ping_level {
+            *ping_level = level;
+        }
         if let Some(plain_style) = plain_style {
             *plain_style = plain;
         }
@@ -1697,7 +1715,7 @@ async fn main() -> Result<ExitCode> {
                     // Report a transport outage once until recovery.
                     static ANTI_TRANSPORT_WARNING: AtomicBool = AtomicBool::new(false);
                     if let Ok(Some(frame)) = config.signed_anti_observation(&observation, edit_state) {
-                        match deliver(config.bridge_addr, &frame, None, None).await {
+                        match deliver(config.bridge_addr, &frame, None, None, None).await {
                             Ok(_) => {
                                 ANTI_TRANSPORT_WARNING.store(false, Ordering::Relaxed);
                             }
@@ -1921,7 +1939,8 @@ async fn main() -> Result<ExitCode> {
                     let ipc_started = Instant::now();
                     let mut global_owner = false;
                     let mut plain_style = false;
-                    let ack = deliver(config.bridge_addr, &frame, Some(&mut global_owner), Some(&mut plain_style)).await;
+                    let mut default_ping_level = None;
+                    let ack = deliver(config.bridge_addr, &frame, Some(&mut global_owner), Some(&mut plain_style), Some(&mut default_ping_level)).await;
                     let ipc_elapsed = ipc_started.elapsed();
                     if fast_ping && matches!(
                         &ack,
@@ -1930,6 +1949,7 @@ async fn main() -> Result<ExitCode> {
                             | ControlAck::AppliedWithMenuMode { .. }
                             | ControlAck::AppliedWithMenuItems { .. })
                     ) {
+                        let ping_mode = effective_ping_mode(incoming_command, default_ping_level);
                         trace.stage(&format!("IPC: OK {}ms", ipc_elapsed.as_millis()));
                         // Measure the entire callback up to response preparation,
                         // including Anti observation, signing and controller RTT.
@@ -1995,7 +2015,7 @@ async fn main() -> Result<ExitCode> {
                             rank_frame.text = "\u{001f}matter-ping-rank".to_owned();
                             if let Ok(signature) = whatsapp_matter_rust_provider::sign_frame(&rank_frame, &config.bridge_key) {
                                 rank_frame.signature = signature;
-                                let _ = deliver(config.bridge_addr, &rank_frame, Some(&mut global_owner), None).await;
+                                let _ = deliver(config.bridge_addr, &rank_frame, Some(&mut global_owner), None, None).await;
                             }
                         }
                         trace.populate_header(&ctx, &data, origin, socket_owner).await;
@@ -2770,7 +2790,7 @@ mod readiness_tests {
 
     #[test]
     fn ping_detail_normalizes_only_exact_readonly_requests() {
-        assert_eq!(ping_request("=/>ping"), Some(PingMode::Detail));
+        assert_eq!(ping_request("=/>ping"), Some(PingMode::General));
         assert_eq!(ping_request("=/>ping quick"), Some(PingMode::Quick));
         assert_eq!(ping_request("=/>ping 1"), Some(PingMode::Total));
         assert_eq!(ping_request("=/>Ping 2"), Some(PingMode::General));
@@ -2794,6 +2814,28 @@ mod readiness_tests {
         ] {
             assert_eq!(ping_request(invalid), None);
         }
+    }
+
+    #[test]
+    fn ping_default_does_not_override_explicit_levels() {
+        assert_eq!(effective_ping_mode("=/>ping", None), Some(PingMode::General));
+        for (level, mode) in [
+            (1, PingMode::Total),
+            (2, PingMode::General),
+            (3, PingMode::Advanced),
+            (4, PingMode::Detail),
+        ] {
+            assert_eq!(effective_ping_mode("=/>PING", Some(level)), Some(mode));
+            assert_eq!(
+                effective_ping_mode("=/>ping 1", Some(level)),
+                Some(PingMode::Total)
+            );
+            assert_eq!(
+                effective_ping_mode("=/>ping quick", Some(level)),
+                Some(PingMode::Quick)
+            );
+        }
+        assert_eq!(effective_ping_mode("=/>ping 5", Some(2)), None);
     }
 
     #[test]

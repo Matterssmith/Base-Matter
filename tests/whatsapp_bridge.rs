@@ -145,6 +145,29 @@ fn owner_cannot_enable_disabled_chat_from_whatsapp_without_local_recovery() {
 }
 
 #[test]
+fn set_ping_fails_closed_without_vault_and_respects_chat_policy() {
+    let (bridge, activation) = fixture();
+    assert_eq!(
+        bridge.ingest(&frame("ping-off", "=/>set ping 3")).unwrap(),
+        WhatsAppBridgeOutcome::Dispatched(DispatchResult::Inactive)
+    );
+    for scope in ["kind:self", "kind:private"] {
+        activation
+            .set_live_bot_policy("socket-1", "owner", Some(scope), Some(true))
+            .unwrap();
+    }
+    for command in ["=/>set ping", "=/>set ping 4", "=/>set ping 5"] {
+        assert!(bridge.ingest(&frame(command, command)).is_err());
+    }
+    let mut outsider = frame("ping-outsider", "=/>set ping 1");
+    outsider.from_me = false;
+    outsider.actor_id = "12345678901@s.whatsapp.net".into();
+    outsider.chat_jid = outsider.actor_id.clone();
+    sign(&mut outsider, &SECRET);
+    assert!(bridge.ingest(&outsider).is_err());
+}
+
+#[test]
 fn no_normal_bot_dispatch_ping_qr_or_legacy_global_aliases() {
     let (bridge, activation) = fixture();
     assert_eq!(

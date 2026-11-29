@@ -112,6 +112,8 @@ struct ControlAckWire {
     global_owner_verified: bool,
     #[serde(default)]
     response_style: Option<String>,
+    #[serde(default)]
+    ping_level: Option<u8>,
 }
 
 /// Interpret the signed-control IPC acknowledgment conservatively.
@@ -129,11 +131,20 @@ pub fn parse_control_ack_with_rank(input: &[u8]) -> (Result<ControlAck>, bool) {
 
 /// Style metadata is advisory presentation, accepted only on a valid applied ACK.
 pub fn parse_control_ack_with_presentation(input: &[u8]) -> (Result<ControlAck>, bool, bool) {
+    let (ack, rank, plain, _) = parse_control_ack_with_ping_level(input);
+    (ack, rank, plain)
+}
+
+/// Ping level is advisory metadata, never a permission or a command effect.
+pub fn parse_control_ack_with_ping_level(
+    input: &[u8],
+) -> (Result<ControlAck>, bool, bool, Option<u8>) {
     let invalid = || {
         (
             Err(anyhow!("Invalid controller acknowledgment")),
             false,
             false,
+            None,
         )
     };
     if input.is_empty() || input.len() > 8192 {
@@ -147,6 +158,14 @@ pub fn parse_control_ack_with_presentation(input: &[u8]) -> (Result<ControlAck>,
         .as_deref()
         .is_some_and(|style| !matches!(style, "matter" | "none"))
         || (response.response_style.is_some() && !(response.ok && response.outcome == "applied"))
+        || response.ping_level.is_some_and(|level| {
+            !(1..=4).contains(&level)
+                || !response.ok
+                || response.outcome != "applied"
+                || response.message.is_some()
+                || response.menu_mode.is_some()
+                || response.menu_items.is_some()
+        })
     {
         return invalid();
     }
@@ -158,11 +177,13 @@ pub fn parse_control_ack_with_presentation(input: &[u8]) -> (Result<ControlAck>,
         && response.message.is_none()
         && response.menu_mode.is_none()
         && response.menu_items.is_none();
+    let ping_level = response.ping_level;
     let result = parse_control_ack_wire(response);
     let rank = verified
         && ((applied && result.is_ok()) || denied || matches!(&result, Ok(ControlAck::Ignored)));
     let plain = plain && applied && result.is_ok();
-    (result, rank, plain)
+    let ping_level = ping_level.filter(|_| applied && result.is_ok());
+    (result, rank, plain, ping_level)
 }
 
 fn parse_control_ack_wire(response: ControlAckWire) -> Result<ControlAck> {
@@ -531,7 +552,7 @@ impl Config {
             ["=/>help" | "=/>h" | "=/>ayuda", category, page] => {
                 (public_category(category)
                     && page.parse::<usize>().is_ok_and(|v| (1..=8).contains(&v)))
-                    || (*category == "set" && *page == "role")
+                    || (*category == "set" && matches!(*page, "role" | "ping"))
                     || (*category == "anti" && *page == "audit")
             }
             ["=/>help" | "=/>h" | "=/>ayuda", "set", "anti", "link"] => true,
@@ -945,6 +966,27 @@ mod console_rank_ack_tests {
 #[cfg(test)]
 mod presentation_ack_tests {
     use super::*;
+
+    #[test]
+    fn ping_level_is_valid_only_for_applied_ping_ack() {
+        let (ack, _, _, level) = parse_control_ack_with_ping_level(
+            br#"{"ok":true,"outcome":"applied","ping_level":3}"#,
+        );
+        assert!(ack.is_ok());
+        assert_eq!(level, Some(3));
+        for input in [
+            br#"{"ok":true,"outcome":"applied","ping_level":5}"#.as_slice(),
+            br#"{"ok":true,"outcome":"ignored","ping_level":2}"#.as_slice(),
+            br#"{"ok":true,"outcome":"applied","message":"ok","ping_level":1}"#.as_slice(),
+        ] {
+            let (ack, _, _, level) = parse_control_ack_with_ping_level(input);
+            assert!(ack.is_err());
+            assert_eq!(level, None);
+        }
+        let (_, _, _, level) =
+            parse_control_ack_with_ping_level(br#"{"ok":true,"outcome":"applied"}"#);
+        assert_eq!(level, None);
+    }
 
     #[test]
     fn only_valid_applied_ack_can_select_plain_presentation() {

@@ -7,6 +7,7 @@ pub mod set_anti;
 pub mod set_antilink;
 pub mod set_lang;
 pub mod set_menu;
+pub mod set_ping;
 pub mod set_role;
 pub mod set_style;
 pub mod set_update;
@@ -20,6 +21,7 @@ pub const CATEGORY: Category = Category {
         main_command::COMMAND,
         set_style::COMMAND,
         set_alerts::COMMAND,
+        set_ping::COMMAND,
         set_update::COMMAND,
         set_lang::COMMAND,
         set_menu::COMMAND,

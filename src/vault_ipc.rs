@@ -351,7 +351,7 @@ impl VaultClient {
             "get" => {
                 matches!(
                     record,
-                    "menu-style-v1" | "menu-language-v1" | "menu-mode-v1"
+                    "menu-style-v1" | "menu-language-v1" | "menu-mode-v1" | "ping-level-v1"
                 ) || record
                     .strip_prefix("menu-style-chat-")
                     .is_some_and(|value| hex_suffix(value, 64))

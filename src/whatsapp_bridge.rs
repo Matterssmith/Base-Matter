@@ -13,11 +13,13 @@ use anyhow::{anyhow, bail, Result};
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
 use sha2::Sha256;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use time::OffsetDateTime;
 use zeroize::Zeroizing;
 
 const VERSION: u8 = 1;
+const PING_LEVEL_RECORD: &str = "ping-level-v1";
+const DEFAULT_PING_LEVEL: u8 = 2;
 const MAX_FRAME_BYTES: usize = 16 * 1024;
 const MAX_TEXT_BYTES: usize = 4096;
 const MAX_ID_BYTES: usize = 256;
@@ -66,6 +68,7 @@ pub struct WhatsAppControlBridge {
     replay: Arc<InboundReplayStore>,
     control: Arc<ControlDispatcher>,
     global_vault: Option<VaultClient>,
+    ping_level: Mutex<Option<u8>>,
 }
 
 impl WhatsAppControlBridge {
@@ -87,6 +90,7 @@ impl WhatsAppControlBridge {
             replay,
             control,
             global_vault: None,
+            ping_level: Mutex::new(None),
         })
     }
 
@@ -101,6 +105,34 @@ impl WhatsAppControlBridge {
         }
         self.global_vault = client;
         Ok(self)
+    }
+
+    fn read_ping_level(vault: &VaultClient) -> Result<u8> {
+        match vault.config_get(PING_LEVEL_RECORD)?.as_deref() {
+            None => Ok(DEFAULT_PING_LEVEL),
+            Some(value @ ("1" | "2" | "3" | "4")) => Ok(value.parse()?),
+            _ => bail!("Nivel de Ping inválido en Vault-Matter"),
+        }
+    }
+
+    /// Presentation only. Cache a successful authenticated read for this
+    /// controller lifetime; writes through set ping refresh the same cache.
+    pub(crate) fn default_ping_level(&self) -> u8 {
+        let Ok(mut cached) = self.ping_level.lock() else {
+            return DEFAULT_PING_LEVEL;
+        };
+        if let Some(level) = *cached {
+            return level;
+        }
+        if let Some(level) = self
+            .global_vault
+            .as_ref()
+            .and_then(|vault| Self::read_ping_level(vault).ok())
+        {
+            *cached = Some(level);
+            return level;
+        }
+        DEFAULT_PING_LEVEL
     }
 
     pub fn ingest_json(&self, incoming: &str) -> Result<WhatsAppBridgeOutcome> {
@@ -562,6 +594,56 @@ impl WhatsAppControlBridge {
                 DispatchResult::Extension {
                     command: "ping".to_owned(),
                     output: "Pong · Latencia IPC: pendiente".to_owned(),
+                },
+            ));
+        }
+        // The default Pong level is socket-local, not an authorization rule.
+        if frame
+            .text
+            .split_whitespace()
+            .take(2)
+            .eq(["=/>set", "ping"])
+        {
+            let words: Vec<_> = frame.text.split_whitespace().collect();
+            if !matches!(
+                words.as_slice(),
+                ["=/>set", "ping"] | ["=/>set", "ping", "1" | "2" | "3" | "4"]
+            ) {
+                bail!("Uso: =/>set ping [1|2|3|4]");
+            }
+            let vault = self
+                .global_vault
+                .as_ref()
+                .ok_or_else(|| anyhow!("Vault-Matter no disponible"))?;
+            if !is_owner {
+                vault.require_global_owner(&frame.actor_id)?;
+            }
+            if !self
+                .replay
+                .claim("whatsapp", &self.config.socket_id, &frame.message_id)?
+            {
+                return Ok(WhatsAppBridgeOutcome::Duplicate);
+            }
+            let mut cached = self
+                .ping_level
+                .lock()
+                .map_err(|_| anyhow!("Configuración de Ping no disponible"))?;
+            let level = if let Some(value) = words.get(2) {
+                vault.config_set(PING_LEVEL_RECORD, value)?;
+                value.parse::<u8>()?
+            } else {
+                Self::read_ping_level(vault)?
+            };
+            *cached = Some(level);
+            let output = if words.len() == 3 {
+                format!("Ping predeterminado: {level}. Guardado en Vault-Matter para este socket.")
+            } else {
+                format!("Ping predeterminado: {level}. Uso: =/>set ping [1|2|3|4].")
+            };
+            return Ok(WhatsAppBridgeOutcome::Dispatched(
+                DispatchResult::Extension {
+                    command: "set ping".into(),
+                    output,
                 },
             ));
         }
