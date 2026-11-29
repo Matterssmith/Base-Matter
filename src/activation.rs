@@ -459,7 +459,15 @@ impl SocketActivationStore {
                 params![socket, group],
             )?;
         }
-        audit(&tx, socket, actor, "group_policy", Some(group), policy, None)?;
+        audit(
+            &tx,
+            socket,
+            actor,
+            "group_policy",
+            Some(group),
+            policy,
+            None,
+        )?;
         tx.commit()?;
         Ok(true)
     }

@@ -238,10 +238,20 @@ impl WhatsAppControlBridge {
         }
         // Exact group activation is the sole mutating exception to a disabled
         // chat. The provider can attest admin status only from group metadata.
-        let (group_bot_text, admin_attested) = frame
-            .text
-            .strip_prefix("\u{001f}matter-group-bot:")
-            .map_or((frame.text.as_str(), false), |text| (text, true));
+        let (group_bot_text, target, admin_attested) =
+            if let Some(body) = frame.text.strip_prefix("\u{001f}matter-group-bot:") {
+                let (kind, text) = body
+                    .split_once(':')
+                    .ok_or_else(|| anyhow!("Invalid group bot target"))?;
+                match kind {
+                    "admin-reply" => (text, true, true),
+                    "admin-help" => (text, false, true),
+                    "reply" => (text, true, false),
+                    _ => bail!("Invalid group bot target"),
+                }
+            } else {
+                (frame.text.as_str(), false, false)
+            };
         let group_bot = match group_bot_text
             .split_whitespace()
             .collect::<Vec<_>>()
@@ -252,7 +262,7 @@ impl WhatsAppControlBridge {
             ["=/>bot", "inherit" | "heredar"] => Some(None),
             _ => None,
         };
-        if admin_attested && (!valid_group_jid(&frame.chat_jid) || group_bot.is_none()) {
+        if (target || admin_attested) && (!valid_group_jid(&frame.chat_jid) || group_bot.is_none()) {
             bail!("Invalid group bot attestation");
         }
         if let Some(policy) = group_bot.filter(|_| valid_group_jid(&frame.chat_jid)) {
@@ -275,6 +285,16 @@ impl WhatsAppControlBridge {
                     .is_some_and(|vault| vault.require_global_owner(principal).is_ok()))
             {
                 bail!("Group bot control requires a verified administrator or owner");
+            }
+            // The socket owner has direct local authority. External owners
+            // and group admins must select this socket by replying to its bot.
+            if !is_owner && !target {
+                return Ok(WhatsAppBridgeOutcome::Dispatched(
+                    DispatchResult::Extension {
+                        command: "bot".into(),
+                        output: "Responde a un mensaje del bot que deseas controlar y escribe =/>bot on o =/>bot off. No se modificó ningún socket.".into(),
+                    },
+                ));
             }
             let outcome = self.control.change_attested_group_policy(
                 &self.config.socket_id,

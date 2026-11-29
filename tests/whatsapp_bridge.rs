@@ -663,7 +663,7 @@ fn verified_group_admin_can_toggle_only_its_group_while_socket_is_powered() {
     let (bridge, activation) = fixture();
     let group = "120363777@g.us";
     let other = "120363888@g.us";
-    let mut admin = frame("group-admin-on", "\u{001f}matter-group-bot:=/>bot on");
+    let mut admin = frame("group-admin-on", "\u{001f}matter-group-bot:admin-reply:=/>bot on");
     admin.from_me = false;
     admin.actor_id = "987654321012346@lid".into();
     admin.chat_jid = group.into();
@@ -675,7 +675,25 @@ fn verified_group_admin_can_toggle_only_its_group_while_socket_is_powered() {
     activation
         .set_live_bot_policy("socket-1", "owner", None, Some(true))
         .unwrap();
+    admin.message_id = "group-admin-help".into();
+    admin.text = "\u{001f}matter-group-bot:admin-help:=/>bot on".into();
+    sign(&mut admin, &SECRET);
+    assert!(matches!(
+        bridge.ingest(&admin).unwrap(),
+        WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension {
+            command,
+            output,
+        }) if command == "bot" && output.contains("Responde a un mensaje")
+    ));
+    let mut before = frame("group-before-target", "=/>status");
+    before.chat_jid = group.into();
+    sign(&mut before, &SECRET);
+    assert!(matches!(
+        bridge.ingest(&before).unwrap(),
+        WhatsAppBridgeOutcome::Dispatched(DispatchResult::GroupStatus { enabled: false, .. })
+    ));
     admin.message_id = "group-admin-enable".into();
+    admin.text = "\u{001f}matter-group-bot:admin-reply:=/>bot on".into();
     sign(&mut admin, &SECRET);
     assert_eq!(
         bridge.ingest(&admin).unwrap(),
@@ -696,7 +714,7 @@ fn verified_group_admin_can_toggle_only_its_group_while_socket_is_powered() {
         WhatsAppBridgeOutcome::Dispatched(DispatchResult::GroupStatus { enabled: false, .. })
     ));
     admin.message_id = "group-admin-off".into();
-    admin.text = "\u{001f}matter-group-bot:=/>bot off".into();
+    admin.text = "\u{001f}matter-group-bot:admin-reply:=/>bot off".into();
     sign(&mut admin, &SECRET);
     assert!(matches!(
         bridge.ingest(&admin).unwrap(),
@@ -710,7 +728,7 @@ fn verified_group_admin_can_toggle_only_its_group_while_socket_is_powered() {
     sign(&mut admin, &SECRET);
     assert!(bridge.ingest(&admin).is_err());
     admin.message_id = "group-admin-global".into();
-    admin.text = "\u{001f}matter-group-bot:=/>bot --mod on".into();
+    admin.text = "\u{001f}matter-group-bot:admin-reply:=/>bot --mod on".into();
     sign(&mut admin, &SECRET);
     assert!(bridge.ingest(&admin).is_err());
     let mut owner = frame("group-owner-reactivate", "=/>bot on");

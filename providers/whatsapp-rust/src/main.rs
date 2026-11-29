@@ -110,6 +110,37 @@ fn verified_group_sender_pn(
     Some(phone.clone())
 }
 
+// None means a different/invalid target: this socket must stay silent.
+// Some(false) is an untargeted command or mention without a reply.
+fn group_bot_reply_target(
+    info: Option<&wa::ContextInfo>,
+    chat: &str,
+    pn: Option<&str>,
+    lid: Option<&str>,
+) -> Option<bool> {
+    let Some(info) = info else {
+        return Some(false);
+    };
+    let is_own = |jid: &str| Some(jid) == pn || Some(jid) == lid;
+    if !info.mentioned_jid.is_empty()
+        && (info.mentioned_jid.len() != 1 || !is_own(&info.mentioned_jid[0]))
+    {
+        return None;
+    }
+    if info.quoted_message.as_option().is_none() && info.stanza_id.is_none() {
+        return Some(false);
+    }
+    if info.quoted_message.as_option().is_some()
+        && info.stanza_id.as_deref().is_some_and(|id| !id.is_empty())
+        && info.remote_jid.as_deref().is_none_or(|jid| jid == chat)
+        && info.participant.as_deref().is_some_and(is_own)
+    {
+        Some(true)
+    } else {
+        None
+    }
+}
+
 // Unknown verbs are not commands: no IPC, metadata lookup, trace or reaction.
 fn recognized_command(text: &str) -> bool {
     if !text.starts_with("=/>") {
@@ -1559,10 +1590,37 @@ async fn main() -> Result<ExitCode> {
                 // Ping is read-only for every admitted sender. Do not make
                 // its answer wait for a privileged identity alias lookup.
                 // Vault still verifies the signed LID directly for console rank.
+                let bot_words: Vec<_> = data.text.split_whitespace().collect();
                 let group_bot = data.is_group && matches!(
-                    data.text.split_whitespace().collect::<Vec<_>>().as_slice(),
+                    bot_words.as_slice(),
                     ["=/>bot", "on" | "off" | "inherit" | "encender" | "apagar" | "heredar"]
-                );
+                    | ["=/>bot", "on" | "off" | "inherit" | "encender" | "apagar" | "heredar", _]
+                ) && (bot_words.len() == 2 || bot_words[2].starts_with('@'));
+                let mut group_bot_reply = false;
+                let mut group_bot_command = String::new();
+                if group_bot {
+                    let base = ctx.message.get_base_message();
+                    let info = base.extended_text_message.as_option().and_then(|message| message.context_info.as_option());
+                    if bot_words.len() == 3 && !info.is_some_and(|context| context.mentioned_jid.len() == 1) {
+                        return;
+                    }
+                    let Some(target) = group_bot_reply_target(info, &chat, own_pn.as_deref(), own_lid.as_deref()) else {
+                        return;
+                    };
+                    group_bot_reply = target;
+                    group_bot_command = bot_words[..2].join(" ");
+                    if let Ok(Some(frame)) = &mut verified {
+                        frame.text = if !data.from_me && target {
+                            format!("\u{001f}matter-group-bot:reply:{}", group_bot_command)
+                        } else {
+                            group_bot_command.clone()
+                        };
+                        match whatsapp_matter_rust_provider::sign_frame(frame, &config.bridge_key) {
+                            Ok(signature) => frame.signature = signature,
+                            Err(_) => return,
+                        }
+                    }
+                }
                 if !fast_ping && data.is_group && !data.from_me && (group_bot || data.sender_jid.ends_with("@lid")) {
                     if let Ok(Some(frame)) = &mut verified {
                         if let Ok(Ok(metadata)) = timeout(
@@ -1602,7 +1660,8 @@ async fn main() -> Result<ExitCode> {
                                         || p.lid.as_ref().is_some_and(|j| j.to_non_ad_string() == data.sender_jid)
                                 });
                                 if matches!((matched.next(), matched.next()), (Some(p), None) if p.is_admin()) {
-                                    frame.text = format!("\u{001f}matter-group-bot:{}", data.text);
+                                    let kind = if group_bot_reply { "admin-reply" } else { "admin-help" };
+                                    frame.text = format!("\u{001f}matter-group-bot:{kind}:{group_bot_command}");
                                 }
                             }
                             match whatsapp_matter_rust_provider::sign_frame(frame, &config.bridge_key) {
@@ -2448,6 +2507,46 @@ mod readiness_tests {
             let reason = web_html_skip_reason(enabled, autosend, root, group, from_me, owner_chat);
             assert_eq!(reason.is_none(), allowed);
         }
+    }
+
+    #[test]
+    fn group_bot_target_requires_same_chat_and_own_quoted_identity() {
+        let chat = "12036312345@g.us";
+        let pn = "5215512345678@s.whatsapp.net";
+        let lid = "987654321012345@lid";
+        assert_eq!(
+            group_bot_reply_target(None, chat, Some(pn), Some(lid)),
+            Some(false)
+        );
+        let mut context = wa::ContextInfo {
+            participant: Some(lid.into()),
+            stanza_id: Some("quoted-id".into()),
+            quoted_message: buffa::MessageField::some(wa::Message::default()),
+            ..Default::default()
+        };
+        assert_eq!(
+            group_bot_reply_target(Some(&context), chat, Some(pn), Some(lid)),
+            Some(true)
+        );
+        context.participant = Some("111111111111111@lid".into());
+        assert_eq!(
+            group_bot_reply_target(Some(&context), chat, Some(pn), Some(lid)),
+            None
+        );
+        context.participant = Some(pn.into());
+        context.remote_jid = Some("12036399999@g.us".into());
+        assert_eq!(
+            group_bot_reply_target(Some(&context), chat, Some(pn), Some(lid)),
+            None
+        );
+        let mention = wa::ContextInfo {
+            mentioned_jid: vec![pn.into()],
+            ..Default::default()
+        };
+        assert_eq!(
+            group_bot_reply_target(Some(&mention), chat, Some(pn), Some(lid)),
+            Some(false)
+        );
     }
 
     #[test]
