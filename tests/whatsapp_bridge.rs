@@ -663,7 +663,10 @@ fn verified_group_admin_can_toggle_only_its_group_while_socket_is_powered() {
     let (bridge, activation) = fixture();
     let group = "120363777@g.us";
     let other = "120363888@g.us";
-    let mut admin = frame("group-admin-on", "\u{001f}matter-group-bot:admin-reply:=/>bot on");
+    let mut admin = frame(
+        "group-admin-on",
+        "\u{001f}matter-group-bot:admin-reply:=/>bot on",
+    );
     admin.from_me = false;
     admin.actor_id = "987654321012346@lid".into();
     admin.chat_jid = group.into();

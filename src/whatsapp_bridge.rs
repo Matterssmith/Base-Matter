@@ -262,7 +262,8 @@ impl WhatsAppControlBridge {
             ["=/>bot", "inherit" | "heredar"] => Some(None),
             _ => None,
         };
-        if (target || admin_attested) && (!valid_group_jid(&frame.chat_jid) || group_bot.is_none()) {
+        if (target || admin_attested) && (!valid_group_jid(&frame.chat_jid) || group_bot.is_none())
+        {
             bail!("Invalid group bot attestation");
         }
         if let Some(policy) = group_bot.filter(|_| valid_group_jid(&frame.chat_jid)) {

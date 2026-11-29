@@ -1,3 +1,9 @@
+## 2026-11-28 — Formato de selección del socket
+
+CI 46223216595: rustfmt rechazó dos líneas en src/whatsapp_bridge.rs y tests/whatsapp_bridge.rs. Aplicados literalmente ambos diffs del job 141222359347. Proveedor 46223216551 y Windows stable correctos. El servidor recuperó 112de90 por el gate de formato. Sin cambios semánticos, sin omitir gates ni alterar sesión, Vault o recuperación. CI nuevo pendiente; ambos README revisados.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-11-28 — Selección explícita del socket en grupos
 
 El dueño del socket conserva autoridad directa local; un administrador WA o owner global externo solo modifica bot on/off/inherit del grupo al responder a un mensaje del bot de ese socket. Se compara la identidad PN/LID propia de la sesión con el participante de la cita y el chat, sin aceptar una mención como autorización de cambio. Una mención al propio bot sin cita o un comando sin destinatario devuelve instrucciones al administrador verificado sin mutación; otros destinatarios se ignoran. El HMAC distingue admin-reply, admin-help y reply; no concede roles ni acceso a otros sockets. La cita se valida por metadatos, no por búsqueda histórica del mensaje. Se aplica también el diff de rustfmt del CI anterior en activation.rs. No se altera la precedencia existente de las demás configuraciones, Vault, HTML ni sesión. CI y prueba multibot pendientes; README revisados: 2/2.
