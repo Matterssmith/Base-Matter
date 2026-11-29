@@ -1,3 +1,9 @@
+## 2026-11-29 — Ping: tres niveles y alineación
+
+Por solicitud del propietario, .ping 1 muestra solo TOTAL, .ping 2 Socket/Process/Local/Send y TOTAL, .ping 3 equivale a .ping sin argumentos y conserva Anti, Prep, ACK y edición excluida. Se aceptan los mismos niveles con .p y =/>ping; sin argumentos estos dos conservan el Pong rápido anterior. Alias de Ping insensibles a mayúsculas, argumentos exactos. Los niveles 1–3 envían una plantilla breve de medición y editan el mismo mensaje tras retorno correcto del SDK; si falla la edición puede permanecer la plantilla inicial, no se envía otro mensaje ni se inventa TOTAL. Las etiquetas decorativas usan guías de puntos uniformes y los números normales espacios de cifra U+2007 con ancho mínimo para alinear decimales y porcentajes; WhatsApp usa fuentes proporcionales, la alineación visual exacta depende del cliente. Se conserva curva porcentual, seguridad, sesiones y estilo none. Pruebas de niveles y alias añadidas; CI previo 6c9ebe3 aprobado en núcleo y proveedor. Nuevo CI y comprobación real pendientes. README revisados: 2/2.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-11-29 — Ping detallado: tipografía mixta
 
 Por solicitud del propietario, se conserva la tipografía Matter exclusivamente en encabezado y etiquetas de .ping. Los valores después de los separadores se representan en texto normal: números ASCII, ms, porcentajes, N/A y estados después de dos puntos. No se aplica negrita adicional a dichos valores; TOTAL conserva su última fila y etiqueta destacada. Se retira el conversor de dígitos decorativos y se actualizan las pruebas de presentación. Se conservan las siete categorías de color, la curva porcentual, el modo rápido, el estilo none, el transporte, las mediciones, la seguridad y la sesión. CI del proveedor anterior 46234264011 aprobado; núcleo anterior aún en ejecución al revisar. Nuevo CI y prueba real pendientes. README revisados: 2/2.

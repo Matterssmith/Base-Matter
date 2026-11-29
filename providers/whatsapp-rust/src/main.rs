@@ -758,17 +758,30 @@ fn plain_ping_message(socket: Duration, process: Duration) -> String {
     )
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PingMode {
+    Quick,
+    Total,
+    General,
+    Detail,
+}
+
 /// Only exact, read-only Ping spellings are normalized before signing.
-fn ping_request(text: &str) -> Option<bool> {
+fn ping_request(text: &str) -> Option<PingMode> {
     let mut words = text.split_whitespace();
-    let detailed = match words.next()? {
-        ".ping" => true,
-        "=/>ping" | ".p" => false,
-        _ => return None,
+    let command = words.next()?;
+    let default = if command.eq_ignore_ascii_case(".ping") {
+        PingMode::Detail
+    } else if command.eq_ignore_ascii_case("=/>ping") || command.eq_ignore_ascii_case(".p") {
+        PingMode::Quick
+    } else {
+        return None;
     };
     match (words.next(), words.next()) {
-        (None, None) => Some(detailed),
-        (Some("detail" | "detalle" | "detallado"), None) => Some(true),
+        (None, None) => Some(default),
+        (Some("1"), None) => Some(PingMode::Total),
+        (Some("2"), None) => Some(PingMode::General),
+        (Some("3" | "detail" | "detalle" | "detallado"), None) => Some(PingMode::Detail),
         _ => None,
     }
 }
@@ -830,12 +843,27 @@ fn ping_symbol(score: f64) -> &'static str {
 fn rated_ping_ms(duration: Duration, good_ms: f64) -> String {
     let score = ping_rating(duration, good_ms);
     let symbol = ping_symbol(score);
-    let latency = format!("{:.3}", duration.as_secs_f64() * 1000.0);
-    format!("{latency} ms · {symbol} {score:.1}%")
+    // Figure spaces preserve normal digits while aligning decimal positions.
+    let latency = format!("{:>8.3}", duration.as_secs_f64() * 1000.0).replace(' ', " ");
+    let percent = format!("{score:>5.1}").replace(' ', " ");
+    format!("{latency} ms · {symbol} {percent}%")
 }
 
 impl PingTiming {
-    fn detail(&self, plain: bool) -> String {
+    fn report(&self, mode: PingMode, plain: bool) -> String {
+        let total = rated_ping_ms(self.total, 10.0);
+        if mode == PingMode::Total {
+            return if plain {
+                format!("Pong\nTOTAL: {total}")
+            } else {
+                classic_template::render(
+                    classic_template::layout("pong-total"),
+                    &[("TOTAL", &total)],
+                )
+                .trim_end_matches('\n')
+                .to_owned()
+            };
+        }
         let socket = rated_ping_ms(self.socket, 10.0);
         let process = rated_ping_ms(self.process, 2.0);
         let local = rated_ping_ms(self.socket + self.process, 10.0);
@@ -845,14 +873,22 @@ impl PingTiming {
             .unwrap_or_else(|| "— · ⚪ N/A".to_owned());
         let prepare = rated_ping_ms(self.prepare, 0.5);
         let send = rated_ping_ms(self.send, 10.0);
-        let total = rated_ping_ms(self.total, 10.0);
         if plain {
+            if mode == PingMode::General {
+                return format!(
+                    "Pong\nSocket IPC: {socket}\nProcess: {process}\nTotal local: {local}\nEnvío SDK: {send}\nTOTAL callback → SDK: {total}"
+                );
+            }
             return format!(
                 "Pong · detalle\nSocket IPC: {socket}\nProcess: {process}\nAnti (incluido): {anti}\nTotal local: {local}\nPreparar Pong: {prepare}\nEnvío SDK: {send}\nACK WA: no observado\nEdición excluida\nTOTAL callback → SDK: {total}"
             );
         }
         classic_template::render(
-            classic_template::layout("pong-detail"),
+            classic_template::layout(if mode == PingMode::General {
+                "pong-general"
+            } else {
+                "pong-detail"
+            }),
             &[
                 ("SOCKET", &socket),
                 ("PROCESS", &process),
@@ -1890,7 +1926,13 @@ async fn main() -> Result<ExitCode> {
                         // Diagnostic metadata and the reaction are sent afterward.
                         let prepared_at = Instant::now();
                         let process = prepared_at.duration_since(received_at).saturating_sub(ipc_elapsed);
-                        let pong = if plain_style {
+                        let pong = if matches!(ping_mode, Some(PingMode::Total | PingMode::General | PingMode::Detail)) {
+                            if plain_style {
+                                "Pong · midiendo".to_owned()
+                            } else {
+                                classic_template::expanded_layout("pong-pending").trim_end_matches('\n').to_owned()
+                            }
+                        } else if plain_style {
                             plain_ping_message(ipc_elapsed, process)
                         } else {
                             matter_ping_message(ipc_elapsed, process)
@@ -1919,9 +1961,9 @@ async fn main() -> Result<ExitCode> {
                                 timing.total.as_secs_f64() * 1000.0
                             ));
                         }
-                        if ping_mode == Some(true) {
+                        if let Some(mode @ (PingMode::Total | PingMode::General | PingMode::Detail)) = ping_mode {
                             if let Ok(Ok(result)) = &outcome {
-                                let detail = timing.detail(plain_style);
+                                let detail = timing.report(mode, plain_style);
                                 let _ = trace.send(
                                     "PING EDIT",
                                     ctx.edit_message(result.message_id.clone(), wa::Message::text(detail)),
@@ -2718,16 +2760,22 @@ mod readiness_tests {
 
     #[test]
     fn ping_detail_normalizes_only_exact_readonly_requests() {
-        assert_eq!(ping_request("=/>ping"), Some(false));
-        assert_eq!(ping_request(".p"), Some(false));
-        assert_eq!(ping_request(".ping"), Some(true));
-        assert_eq!(ping_request(".ping detallado"), Some(true));
-        assert_eq!(ping_request("=/>ping detail"), Some(true));
-        assert_eq!(ping_request(".p detalle"), Some(true));
+        assert_eq!(ping_request("=/>ping"), Some(PingMode::Quick));
+        assert_eq!(ping_request(".p"), Some(PingMode::Quick));
+        assert_eq!(ping_request(".ping"), Some(PingMode::Detail));
+        assert_eq!(ping_request(".ping 1"), Some(PingMode::Total));
+        assert_eq!(ping_request(".Ping 2"), Some(PingMode::General));
+        assert_eq!(ping_request(".ping 3"), Some(PingMode::Detail));
+        assert_eq!(ping_request(".ping detallado"), Some(PingMode::Detail));
+        assert_eq!(ping_request("=/>ping detail"), Some(PingMode::Detail));
+        assert_eq!(ping_request(".p detalle"), Some(PingMode::Detail));
         for invalid in [
             "=/>ping detail extra",
             ".p on",
             ".ping on",
+            ".ping 0",
+            ".ping 4",
+            ".ping 1 extra",
             ".ping detalle extra",
             "=/>restart",
             "x .p",
@@ -2746,9 +2794,9 @@ mod readiness_tests {
             send: Duration::from_micros(25_000),
             total: Duration::from_micros(38_100),
         };
-        let plain = timing.detail(true);
+        let plain = timing.report(PingMode::Detail, true);
         assert!(plain.contains("13.023 ms"));
-        assert!(plain.contains("25.000 ms · 🟣 70.0%"));
+        assert!(plain.contains("25.000 ms · 🟣  70.0%"));
         assert!(plain.contains("0.120 ms"));
         assert!(plain.contains("ACK WA: no observado"));
         assert!(plain.contains("Edición excluida"));
@@ -2756,21 +2804,31 @@ mod readiness_tests {
             .lines()
             .last()
             .unwrap()
-            .contains("38.100 ms · 🟡 62.1%"));
-        let styled = timing.detail(false);
-        assert!(styled.contains("12.345 ms · 🔵 82.7%"));
+            .contains("38.100 ms · 🟡  62.1%"));
+        let styled = timing.report(PingMode::Detail, false);
+        assert!(styled.contains("12.345 ms · 🔵  82.7%"));
         assert!(styled.contains("𝐀𝐂𝐊 𝐖𝐀: no observado"));
         assert!(styled.contains("𝐄𝐝𝐢𝐜𝐢𝐨́𝐧: excluida"));
         let total_line = styled.lines().rev().nth(1).unwrap();
         assert!(total_line.contains("𝐓𝐎𝐓𝐀𝐋"));
-        assert!(total_line.ends_with("38.100 ms · 🟡 62.1%"));
+        assert!(total_line.ends_with("38.100 ms · 🟡  62.1%"));
         assert!(!styled.contains('𝟎'));
         assert!(!styled.contains('*'));
         let private = PingTiming {
             anti: None,
             ..timing
         };
-        assert!(private.detail(false).contains("⚪ N/A"));
+        assert!(private.report(PingMode::Detail, false).contains("⚪ N/A"));
+        for plain in [true, false] {
+            let total = timing.report(PingMode::Total, plain);
+            assert_eq!(total.matches(" ms · ").count(), 1);
+            assert!(total.contains("38.100 ms · 🟡  62.1%"));
+            let general = timing.report(PingMode::General, plain);
+            assert_eq!(general.matches(" ms · ").count(), 5);
+            assert!(!general.contains("0.120 ms"));
+            assert!(!general.contains("0.077 ms"));
+            assert!(!general.contains("{{"));
+        }
     }
 
     #[test]
