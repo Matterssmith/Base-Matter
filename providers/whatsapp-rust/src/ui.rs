@@ -153,22 +153,6 @@ pub fn native_menu_message(menu: &str) -> Result<wa::Message> {
 }
 
 pub fn native_navigation_message(menu: &str, request: &str) -> Result<wa::Message> {
-    native_navigation_message_with_web_fallback(menu, request, false)
-}
-
-pub fn web_navigation_notice(unavailable: bool) -> &'static str {
-    if unavailable {
-        "Menú web no disponible. Usa =/>menu classic para verlo en texto."
-    } else {
-        "Menú web: visualización sin verificar. Si no aparece, usa =/>menu classic."
-    }
-}
-
-pub fn native_navigation_message_with_web_fallback(
-    menu: &str,
-    request: &str,
-    web_fallback: bool,
-) -> Result<wa::Message> {
     if menu.is_empty()
         || menu.len() > MAX_MENU_BYTES
         || menu.chars().any(|c| c.is_control() && c != '\n')
@@ -199,7 +183,7 @@ pub fn native_navigation_message_with_web_fallback(
         _ => None,
     };
     let body_text = match current {
-        Some("web") => Some(web_navigation_notice(web_fallback).to_owned()),
+        Some("web") => bail!("Web menu requires RichResponse, not NativeFlow"),
         Some("buttons") => Some("*Menu Buttons*".to_owned()),
         _ => Some(menu.to_owned()),
     };
@@ -228,7 +212,7 @@ pub fn native_navigation_message_with_web_fallback(
             .to_string(),
         ),
     };
-    // Sole button, always last. Web keeps a visible notice independent of HTML.
+    // Sole button, always last. Web never reaches this native builder.
     Ok(wa::Message {
         interactive_message: MessageField::some(wa::message::InteractiveMessage {
             body: match body_text {

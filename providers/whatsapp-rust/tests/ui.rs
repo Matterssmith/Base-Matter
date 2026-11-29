@@ -205,33 +205,16 @@ fn formats_are_readonly_and_selected_through_menu_picker() {
 }
 
 #[test]
-fn web_navigation_can_show_text_after_definite_html_failure() {
-    let message = whatsapp_matter_rust_provider::ui::native_navigation_message_with_web_fallback(
-        "Contenido",
-        "=/>menu web",
-        true,
-    )
-    .unwrap();
-    let interactive = message.interactive_message.as_option().unwrap();
-    assert_eq!(
-        interactive.body.as_option().unwrap().text.as_deref(),
-        Some(whatsapp_matter_rust_provider::ui::web_navigation_notice(
-            true
-        ))
-    );
-}
-
-#[test]
-fn web_navigation_has_visible_notice_without_classic_body() {
+fn web_navigation_is_rejected_by_native_builder() {
     let original = "MARCO CLASICO\nCategorías\n=/>status";
-    let web = native_navigation_message(original, "=/>menu web").unwrap();
-    let interactive = web.interactive_message.as_option().unwrap();
-    assert_eq!(
-        interactive.body.as_option().unwrap().text.as_deref(),
-        Some(whatsapp_matter_rust_provider::ui::web_navigation_notice(
-            false
-        ))
-    );
+    for request in [
+        "=/>menu web",
+        "=/>menú web",
+        "=/>menu modern",
+        "=/>menú modern",
+    ] {
+        assert!(native_navigation_message(original, request).is_err());
+    }
     let classic = native_navigation_message(original, "=/>menu classic").unwrap();
     assert_eq!(
         classic

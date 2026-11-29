@@ -35,8 +35,7 @@ use whatsapp_matter_rust_provider::{
     rich_transport::{experimental_self_chat_rich_message, styled_rich_message},
     ui::{
         button_menu_cards, legacy_row_probe_message, menu_button_selection,
-        native_navigation_message_with_web_fallback, native_ui_probe_message,
-        web_navigation_notice,
+        native_navigation_message, native_ui_probe_message,
     },
     Config, ControlAck, Event, SessionLease,
 };
@@ -2128,8 +2127,7 @@ async fn main() -> Result<ExitCode> {
                                 || actual_command.starts_with("=/>menú ");
                             let is_root = matches!(actual_command, "=/>menu" | "=/>menú");
                             // Classic and buttons use one NativeFlow card.
-                            // Web uses actual RichResponse plus independent native
-                            // navigation; do not disguise classic text as HTML.
+                            // Web uses only RichResponse; no separate native navigation or text.
                             let explicit_classic = matches!(actual_command, "=/>menu classic" | "=/>menú classic" | "=/>menu matter" | "=/>menú matter");
                             let explicit_web = matches!(actual_command, "=/>menu web" | "=/>menú web" | "=/>menu modern" | "=/>menú modern");
                             let explicit_buttons = matches!(actual_command, "=/>menu buttons" | "=/>menú buttons");
@@ -2158,9 +2156,8 @@ async fn main() -> Result<ExitCode> {
                             }
                             let is_classic = explicit_classic
                                 || (is_root && matches!(preferred_menu_mode.as_deref(), Some("classic" | "matter")));
-                            let mut web_submitted = false;
-                            let mut web_uncertain = false;
                             if is_web {
+                                let mut web_submitted = false;
                                 if let Some(reason) = web_html_skip_reason(
                                     rich_html_trial,
                                     rich_html_autosend,
@@ -2176,15 +2173,19 @@ async fn main() -> Result<ExitCode> {
                                             Ok(Ok(_)) => web_submitted = true,
                                             Ok(Err(_)) => trace.stage("WEB: HTML RECHAZADO"),
                                             Err(_) => {
-                                                web_uncertain = true;
                                                 trace.stage("WEB: HTML TIMEOUT (sin reintento)");
                                             }
                                         },
                                         Err(_) => trace.stage("WEB: HTML NO CONSTRUIDO (validación/tamaño)"),
                                     }
                                 }
+                                finish_command(&trace, &ctx, &config.session_db, if web_submitted {
+                                    "HTML ENVIADO (render no verificado)"
+                                } else {
+                                    "HTML SIN ENVÍO CONFIRMADO"
+                                }).await;
+                                return;
                             }
-                            let web_fallback = is_web && !web_submitted && !web_uncertain;
                             // Buttons never copy the classic body. The last card is
                             // the independent format selector, not another category list.
                             if is_buttons && native_buttons {
@@ -2210,21 +2211,15 @@ async fn main() -> Result<ExitCode> {
                                     "=/>menu buttons"
                                 } else if is_classic && is_root {
                                     "=/>menu classic"
-                                } else if is_web {
-                                    "=/>menu web"
                                 } else {
                                     actual_command
                                 };
-                                let navigation_body = if is_web || is_buttons {
+                                let navigation_body = if is_buttons {
                                     "Matter"
                                 } else {
                                     &response
                                 };
-                                match native_navigation_message_with_web_fallback(
-                                    navigation_body,
-                                    navigation_request,
-                                    web_fallback,
-                                ) {
+                                match native_navigation_message(navigation_body, navigation_request) {
                                     Ok(message) => match trace.send("NAVEGACIÓN", ctx.send_message(message)).await {
                                         Ok(Ok(_)) => true,
                                         Ok(Err(_)) => {
@@ -2247,28 +2242,18 @@ async fn main() -> Result<ExitCode> {
                                 false
                             };
                             let sent = if !sent {
-                                if is_web {
-                                    matches!(
-                                        trace.send("AVISO WEB", ctx.reply(web_navigation_notice(web_fallback))).await,
-                                        Ok(Ok(_))
-                                    ) || web_submitted
+                                let fallback = if is_buttons {
+                                    "Los botones no están disponibles en este cliente."
                                 } else {
-                                    let fallback = if is_buttons {
-                                        "Los botones no están disponibles en este cliente."
-                                    } else {
-                                        &response
-                                    };
-                                    matches!(
-                                        trace.send("TEXTO", ctx.reply(fallback)).await,
-                                        Ok(Ok(_))
-                                    )
-                                }
+                                    &response
+                                };
+                                matches!(
+                                    trace.send("TEXTO", ctx.reply(fallback)).await,
+                                    Ok(Ok(_))
+                                )
                             } else {
                                 true
                             };
-                            if web_fallback && sent {
-                                trace.stage("WEB: AVISO Y ACCESO A CLASSIC");
-                            }
                             finish_command(&trace, &ctx, &config.session_db, if sent {
                                 "ENVÍO ACEPTADO (render no verificado)"
                             } else {
