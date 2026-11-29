@@ -59,6 +59,12 @@ jobs:
 
       - name: Test local provider selector (offline)
         run: bash scripts/test-matter-provider.sh
+      - name: Set up Node for offline Baileys adapter tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Test Baileys adapter without installing dependencies
+        run: node --test providers/whatsapp-baileys/tests/*.test.mjs
       - name: Verify mandatory decision and continuity records
         run: python3 scripts/check_continuity.py
 

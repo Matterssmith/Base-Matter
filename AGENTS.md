@@ -1,3 +1,9 @@
+## 2026-11-28 — Adaptador Baileys-next, fase 2 offline
+
+Se fija LuferOS/Baileys-next 7.1.1 (15b5391f95cdae75711f961a32224b6a9c4d8f33), upstream MIT, Node >=20, con puente whatsapp-rust-bridge 0.5.4. Se implementa providers/whatsapp-baileys/src/adapter.mjs: firma HMAC v1 compatible con el vector Rust, cliente TCP loopback con EOF y límites, interpretación de ACK, adaptación de messages.upsert a status/menu classic de chat propio PN exacto. Pruebas Node sin dependencias externas y CI; resultados pendientes. No se ejecuta npm install, no hay lock de dependencias transitivas ni bootstrap de sesión; el adaptador requiere socket autenticado e inyectado. No se habilita arranque real, no se reutilizan credenciales Rust, no se implementa autorización de grupos o cambios remotos todavía. Se conservan supervisor, Vault, pairing y archivos del proveedor Rust. README revisados: 2/2.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-11-28 — Selección local de proveedores, fase 1
 
 Por decisión del propietario, se conserva WhatsApp-Rust como transporte predeterminado y se prepara una entrada separada para Baileys-next de LuferOS. El lanzador Cargo delega en scripts/matter-provider.sh; sin argumentos conserva el supervisor Rust, --check-only/--build-only conservan las verificaciones. --provider rust selecciona Rust; --provider-status/--provider-list muestran selección y disponibilidad del código, no conexión activa. MATTER_WA_PROVIDER es una elección local por proceso, no una preferencia persistente. Baileys se rechaza antes de tocar sesión o Vault hasta integrar y verificar su adaptador; ningún fallback silencioso. No hay comando remoto =/>provider todavía. Los archivos del proveedor Rust quedan intactos y el snapshot de investigación HTML es 4398949d4a131a9fe44492c0e76893adcfc4a41f. Pruebas offline del selector con dobles de lanzador aprobadas localmente; CI completo, compilación y despliegue pendientes. README revisados: 2/2.

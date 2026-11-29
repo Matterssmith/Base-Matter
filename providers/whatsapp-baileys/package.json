@@ -1,0 +1,15 @@
+{
+  "name": "matter-whatsapp-baileys-adapter",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "baileys-next": "git+https://github.com/LuferOS/Baileys-next.git#15b5391f95cdae75711f961a32224b6a9c4d8f33"
+  }
+}
