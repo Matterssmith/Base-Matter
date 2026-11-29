@@ -763,7 +763,6 @@ enum PingMode {
     Quick,
     Total,
     General,
-    Extended,
     Advanced,
     Detail,
 }
@@ -779,9 +778,8 @@ fn ping_request(text: &str) -> Option<PingMode> {
         (Some("quick"), None) => Some(PingMode::Quick),
         (Some("1"), None) => Some(PingMode::Total),
         (Some("2"), None) => Some(PingMode::General),
-        (Some("3"), None) => Some(PingMode::Extended),
-        (Some("4"), None) => Some(PingMode::Advanced),
-        (Some("5" | "detail" | "detalle" | "detallado"), None) => Some(PingMode::Detail),
+        (Some("3"), None) => Some(PingMode::Advanced),
+        (Some("4" | "detail" | "detalle" | "detallado"), None) => Some(PingMode::Detail),
         _ => None,
     }
 }
@@ -878,9 +876,6 @@ impl PingTiming {
                 PingMode::General => format!(
                     "Pong\nSocket IPC: {socket}\nProcess: {process}\nTotal local: {local}\nEnvío SDK: {send}\nTOTAL callback → SDK: {total}"
                 ),
-                PingMode::Extended => format!(
-                    "Pong\nSocket IPC: {socket}\nProcess: {process}\nAnti (incluido): {anti}\nTotal local: {local}\nEnvío SDK: {send}\nTOTAL callback → SDK: {total}"
-                ),
                 PingMode::Advanced => format!(
                     "Pong\nSocket IPC: {socket}\nProcess: {process}\nAnti (incluido): {anti}\nTotal local: {local}\nPreparar Pong: {prepare}\nEnvío SDK: {send}\nTOTAL callback → SDK: {total}"
                 ),
@@ -892,7 +887,6 @@ impl PingTiming {
         classic_template::render(
             classic_template::layout(match mode {
                 PingMode::General => "pong-general",
-                PingMode::Extended => "pong-extended",
                 PingMode::Advanced => "pong-advanced",
                 _ => "pong-detail",
             }),
@@ -2771,13 +2765,13 @@ mod readiness_tests {
         assert_eq!(ping_request("=/>ping quick"), Some(PingMode::Quick));
         assert_eq!(ping_request("=/>ping 1"), Some(PingMode::Total));
         assert_eq!(ping_request("=/>Ping 2"), Some(PingMode::General));
-        assert_eq!(ping_request("=/>ping 3"), Some(PingMode::Extended));
-        assert_eq!(ping_request("=/>ping 4"), Some(PingMode::Advanced));
-        assert_eq!(ping_request("=/>ping 5"), Some(PingMode::Detail));
+        assert_eq!(ping_request("=/>ping 3"), Some(PingMode::Advanced));
+        assert_eq!(ping_request("=/>ping 4"), Some(PingMode::Detail));
         assert_eq!(ping_request("=/>ping detail"), Some(PingMode::Detail));
         for invalid in [
             "=/>ping detail extra",
             "=/>ping 0",
+            "=/>ping 5",
             "=/>ping 6",
             "=/>ping 1 extra",
             "=/>restart",
@@ -2837,10 +2831,6 @@ mod readiness_tests {
             assert!(!general.contains("0.120 ms"));
             assert!(!general.contains("0.077 ms"));
             assert!(!general.contains("{{"));
-            let extended = timing.report(PingMode::Extended, plain);
-            assert_eq!(extended.matches(" ms · ").count(), 6);
-            assert!(extended.contains("0.120 ms"));
-            assert!(!extended.contains("0.077 ms"));
             let advanced = timing.report(PingMode::Advanced, plain);
             assert_eq!(advanced.matches(" ms · ").count(), 7);
             assert!(advanced.contains("0.120 ms"));

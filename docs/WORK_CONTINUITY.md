@@ -1,3 +1,9 @@
+## 2026-11-29 — Ping: cuatro niveles definitivos
+
+Por solicitud del propietario se reduce =/>ping a cuatro niveles. Nivel 1 TOTAL; nivel 2 Socket/Process/Local/Send y TOTAL; nivel 3 añade Anti y Prep; nivel 4 añade estados ACK no observado y edición excluida. =/>ping sin argumentos y detalle equivalen al nivel 4. Nivel 5 ya no se admite. Se conserva =/>ping quick para comparación local sin edición; prefijo único =/>. Sin cambios en métricas, curva porcentual, estilo, permisos, sesiones ni seguridad. Se retira la plantilla intermedia redundante y se actualizan las pruebas. CI y prueba real del nuevo commit pendientes. README revisados: 2/2.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-11-29 — Ping: cinco niveles de detalle
 
 Por solicitud del propietario se amplía =/>ping a cinco niveles con el único prefijo =/>. Nivel 1 TOTAL; nivel 2 Socket/Process/Local/Send y TOTAL; nivel 3 añade Anti; nivel 4 añade Prep; nivel 5 añade estados ACK no observado y edición excluida. =/>ping sin argumentos y detalle equivalen al nivel 5. =/>ping quick conserva la medición local sin edición para comparación diagnóstica. Todos los niveles conservan los valores reales disponibles, porcentajes, alineación y estilo Matter; las fases internas no instrumentadas no se inventan. No se cambia la ruta autenticada, permisos, sesiones ni seguridad. Se añaden pruebas de niveles, rechazo de argumentos inválidos y presentación; CI previo 0011516 aprobado en núcleo y proveedor. Nuevo CI y prueba real pendientes. README revisados: 2/2.
