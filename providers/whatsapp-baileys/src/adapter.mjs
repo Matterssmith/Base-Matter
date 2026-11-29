@@ -33,8 +33,9 @@ export function signFrame(frame, key) {
 }
 
 function validateConfig(config) {
-  if (!config || !PN.test(config.ownerJid) || !ID.test(config.socketId) ||
-      !ID.test(config.actorId) || !Number.isInteger(config.port) ||
+  if (!config || typeof config.ownerJid !== 'string' || !PN.test(config.ownerJid) ||
+      typeof config.socketId !== 'string' || !ID.test(config.socketId) ||
+      typeof config.actorId !== 'string' || !ID.test(config.actorId) || !Number.isInteger(config.port) ||
       config.port < 1024 || config.port > 65535) {
     throw new Error('Invalid isolated bridge configuration');
   }

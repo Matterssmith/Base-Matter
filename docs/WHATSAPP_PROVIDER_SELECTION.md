@@ -1,8 +1,8 @@
-# Selección de proveedores WhatsApp — fase 1
+# Selección de proveedores WhatsApp — fases 1 y 2
 
 Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
-El núcleo y el controlador de Base-Matter permanecen en Rust. El selector local admite dos identificadores fijos, rust y baileys. Rust utiliza los lanzadores supervisado y verificado existentes. Baileys-next de LuferOS es una integración futura, no instalada ni habilitada.
+El núcleo y el controlador de Base-Matter permanecen en Rust. El selector local admite dos identificadores fijos, rust y baileys. Rust utiliza los lanzadores supervisado y verificado existentes. Baileys-next de LuferOS tiene un adaptador IPC offline; la dependencia no está instalada ni habilitada para conexión real.
 
 ## Uso local
 
@@ -13,7 +13,8 @@ El núcleo y el controlador de Base-Matter permanecen en Rust. El selector local
 - `bash scripts/matter-provider.sh --provider-status`: consulta sin compilar ni conectar.
 - `bash scripts/test-matter-provider.sh`: prueba offline con lanzadores simulados.
 - `MATTER_WA_PROVIDER=rust cargo run`: elección local por proceso; la opción explícita tiene precedencia.
-- `cargo run -- --provider baileys`: rechazo explícito con estado NOT_IMPLEMENTED, sin modificar sesión.
+- `cargo run -- --provider baileys --check-only`: pruebas offline del adaptador con Node.js; no es preflight de sesión.
+- `cargo run -- --provider baileys`: rechazo explícito con estado LIVE_DISABLED, sin modificar sesión.
 
 El selector no arranca dos procesos proveedores, no acepta rutas o comandos arbitrarios y no cambia credenciales. Los mecanismos actuales de exclusión y recuperación de Rust siguen siendo responsabilidad del supervisor. No se modifica el proveedor Rust ni se garantiza que su HTML se renderice.
 

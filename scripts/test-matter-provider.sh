@@ -16,8 +16,8 @@ bash -n "$selector"
 [[ "$(bash "$selector" --provider rust --check-only)" == *'MOCK=matter-verified-run.sh:--check-only' ]]
 [[ "$(bash "$selector" --build-only)" == *'MOCK=matter-verified-run.sh:--build-only' ]]
 [[ "$(MATTER_WA_PROVIDER=baileys bash "$selector" --provider rust)" == *'MOCK=matter-supervised-run.sh:' ]]
-[[ "$(bash "$selector" --provider baileys --provider-status)" == *'MATTER_PROVIDER_BAILEYS=NOT_IMPLEMENTED'* ]]
-for action in '' --check-only --build-only; do
+[[ "$(bash "$selector" --provider baileys --provider-status)" == *'MATTER_PROVIDER_BAILEYS=ADAPTER_OFFLINE'* ]]
+for action in '' --build-only; do
   args=(--provider baileys)
   [[ -z "$action" ]] || args+=("$action")
   result=0

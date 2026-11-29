@@ -26,10 +26,10 @@ main() {
     --check-only|--build-only) action="$1" ;;
     --provider-status|--provider-list)
       printf 'MATTER_PROVIDER_SELECTED=%s\n' "$selected"
-      printf '%s\n' 'MATTER_PROVIDER_RUST=AVAILABLE' 'MATTER_PROVIDER_BAILEYS=NOT_IMPLEMENTED' 'MATTER_PROVIDER_LIVE_STATUS=NOT_CHECKED'
+      printf '%s\n' 'MATTER_PROVIDER_RUST=AVAILABLE' 'MATTER_PROVIDER_BAILEYS=ADAPTER_OFFLINE' 'MATTER_PROVIDER_LIVE_STATUS=NOT_CHECKED'
       return 0 ;;
     --help)
-      printf '%s\n' 'cargo run -- [--provider rust|baileys] [--check-only|--build-only|--provider-status|--provider-list|--help]' 'Default: rust. Baileys cannot start until its adapter is verified.'
+      printf '%s\n' 'cargo run -- [--provider rust|baileys] [--check-only|--build-only|--provider-status|--provider-list|--help]' 'Default: rust. Baileys --check-only runs offline adapter tests; live startup is disabled.'
       return 0 ;;
     *) printf '%s\n' 'Accion desconocida; use --help' >&2; return 2 ;;
   esac
@@ -43,7 +43,16 @@ main() {
         set -- "$action"
       fi ;;
     baileys)
-      printf '%s\n' 'MATTER_PROVIDER_BAILEYS=NOT_IMPLEMENTED; no se inicio ni se modifico ninguna sesion' >&2
+      if [[ "$action" == --check-only ]]; then
+        if ! command -v node >/dev/null 2>&1; then
+          printf '%s\n' 'Node.js 20+ requerido para las pruebas offline' >&2
+          return 3
+        fi
+        printf '%s\n' 'MATTER_PROVIDER_SELECTED=baileys' 'MATTER_BAILEYS_CHECK=OFFLINE_ONLY'
+        node --test "$root/providers/whatsapp-baileys/tests/adapter.test.mjs"
+        return
+      fi
+      printf '%s\n' 'MATTER_PROVIDER_BAILEYS=LIVE_DISABLED; no se inicio ni se modifico ninguna sesion' >&2
       return 3 ;;
   esac
   if [[ ! -f "$launcher" || -L "$launcher" ]]; then

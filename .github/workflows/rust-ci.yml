@@ -20,6 +20,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  baileys-offline:
+    name: Baileys adapter offline verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: bash scripts/test-matter-provider.sh
+      - run: bash scripts/matter-provider.sh --provider baileys --check-only
+
   rust:
     name: Format, check, test, Clippy
     runs-on: ubuntu-latest
@@ -59,12 +73,6 @@ jobs:
 
       - name: Test local provider selector (offline)
         run: bash scripts/test-matter-provider.sh
-      - name: Set up Node for offline Baileys adapter tests
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Test Baileys adapter without installing dependencies
-        run: node --test providers/whatsapp-baileys/tests/*.test.mjs
       - name: Verify mandatory decision and continuity records
         run: python3 scripts/check_continuity.py
 

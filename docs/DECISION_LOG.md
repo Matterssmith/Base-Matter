@@ -1,3 +1,9 @@
+## 2026-11-28 — Selector Baileys con comprobación offline
+
+El selector distingue ADAPTER_OFFLINE de LIVE_DISABLED. --provider baileys --check-only ejecuta únicamente pruebas locales Node del adaptador; run/build-only quedan bloqueados, sin conectar ni tocar Vault o sesiones. El adaptador valida tipos de identidad explícitamente. Las pruebas del proveedor y selector se ejecutan en un job CI independiente, sin instalar upstream ni esperar la compilación Rust. CI del commit anterior 9a8d210: pruebas offline, selector, Rust Linux y Windows aprobados (run 46227874198); verificación del nuevo commit y despliegue pendientes. No afirmar render HTML ni conexión. README revisados: 2/2.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-11-28 — Adaptador Baileys-next, fase 2 offline
 
 Se fija LuferOS/Baileys-next 7.1.1 (15b5391f95cdae75711f961a32224b6a9c4d8f33), upstream MIT, Node >=20, con puente whatsapp-rust-bridge 0.5.4. Se implementa providers/whatsapp-baileys/src/adapter.mjs: firma HMAC v1 compatible con el vector Rust, cliente TCP loopback con EOF y límites, interpretación de ACK, adaptación de messages.upsert a status/menu classic de chat propio PN exacto. Pruebas Node sin dependencias externas y CI; resultados pendientes. No se ejecuta npm install, no hay lock de dependencias transitivas ni bootstrap de sesión; el adaptador requiere socket autenticado e inyectado. No se habilita arranque real, no se reutilizan credenciales Rust, no se implementa autorización de grupos o cambios remotos todavía. Se conservan supervisor, Vault, pairing y archivos del proveedor Rust. README revisados: 2/2.
