@@ -299,9 +299,7 @@ pub fn completion(state: &str) -> Option<Kind> {
         {
             Some(Kind::Admission)
         }
-        _ if state.starts_with("ENVÍO ACEPTADO")
-            || state.starts_with("ENVIADO") =>
-        {
+        _ if state.starts_with("ENVÍO ACEPTADO") || state.starts_with("ENVIADO") => {
             Some(Kind::Success)
         }
         _ => Some(Kind::Error),
