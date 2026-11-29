@@ -784,39 +784,97 @@ struct PingTiming {
     total: Duration,
 }
 
-/// Phase-specific latency budgets, not measured network quality or a SLA.
-fn ping_rating(duration: Duration, limits_ms: [f64; 4]) -> u8 {
-    let ms = duration.as_secs_f64() * 1000.0;
-    5 - limits_ms.iter().filter(|limit| ms > **limit).count() as u8
+/// Continuous, monotone latency index; 10 normalized ms means 85%.
+/// It is an operator-defined target, not an availability percentage.
+fn ping_rating(duration: Duration, good_ms: f64) -> f64 {
+    const POINTS: [(f64, f64); 8] = [
+        (0.0, 100.0),
+        (1.0, 98.0),
+        (10.0, 85.0),
+        (25.0, 70.0),
+        (50.0, 55.0),
+        (100.0, 40.0),
+        (250.0, 20.0),
+        (1000.0, 0.0),
+    ];
+    let ms = duration.as_secs_f64() * 1000.0 * (10.0 / good_ms);
+    for pair in POINTS.windows(2) {
+        let (left, high) = pair[0];
+        let (right, low) = pair[1];
+        if ms <= right {
+            let score = high - (high - low) * (ms - left) / (right - left);
+            return (score * 10.0).round() / 10.0;
+        }
+    }
+    0.0
 }
 
-fn rated_ping_ms(duration: Duration, limits_ms: [f64; 4]) -> String {
-    let score = ping_rating(duration, limits_ms);
-    let symbol = match score {
-        5 => "🟢",
-        4 => "🔵",
-        3 => "🟡",
-        2 => "🟠",
-        _ => "🔴",
-    };
-    format!(
-        "{:.3} ms · {symbol} {score}/5",
-        duration.as_secs_f64() * 1000.0
-    )
+fn ping_symbol(score: f64) -> &'static str {
+    if score >= 95.0 {
+        "🟢"
+    } else if score >= 80.0 {
+        "🔵"
+    } else if score >= 65.0 {
+        "🟣"
+    } else if score >= 50.0 {
+        "🟡"
+    } else if score >= 30.0 {
+        "🟠"
+    } else if score >= 10.0 {
+        "🔴"
+    } else {
+        "⚫"
+    }
+}
+
+fn ping_matter_digits(value: &str) -> String {
+    const DIGITS: [char; 10] = ['𝟎', '𝟏', '𝟐', '𝟑', '𝟒', '𝟓', '𝟔', '𝟕', '𝟖', '𝟗'];
+    value
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii_digit() {
+                DIGITS[(ch as u8 - b'0') as usize]
+            } else {
+                ch
+            }
+        })
+        .collect()
+}
+
+fn rated_ping_ms(duration: Duration, good_ms: f64, plain: bool) -> String {
+    let score = ping_rating(duration, good_ms);
+    let symbol = ping_symbol(score);
+    let latency = format!("{:.3}", duration.as_secs_f64() * 1000.0);
+    let percent = format!("{score:.1}%");
+    if plain {
+        format!("{latency} ms · {symbol} {percent}")
+    } else {
+        format!(
+            "{} 𝐦𝐬 · {symbol} {}",
+            ping_matter_digits(&latency),
+            ping_matter_digits(&percent)
+        )
+    }
 }
 
 impl PingTiming {
     fn detail(&self, plain: bool) -> String {
-        let socket = rated_ping_ms(self.socket, [5.0, 15.0, 30.0, 60.0]);
-        let process = rated_ping_ms(self.process, [1.0, 5.0, 15.0, 30.0]);
-        let local = rated_ping_ms(self.socket + self.process, [5.0, 15.0, 30.0, 60.0]);
+        let socket = rated_ping_ms(self.socket, 10.0, plain);
+        let process = rated_ping_ms(self.process, 2.0, plain);
+        let local = rated_ping_ms(self.socket + self.process, 10.0, plain);
         let anti = self
             .anti
-            .map(|value| rated_ping_ms(value, [1.0, 5.0, 15.0, 30.0]))
-            .unwrap_or_else(|| "— · ⚪ N/A".to_owned());
-        let prepare = rated_ping_ms(self.prepare, [0.5, 1.0, 3.0, 10.0]);
-        let send = rated_ping_ms(self.send, [50.0, 150.0, 350.0, 750.0]);
-        let total = rated_ping_ms(self.total, [60.0, 200.0, 400.0, 850.0]);
+            .map(|value| rated_ping_ms(value, 2.0, plain))
+            .unwrap_or_else(|| {
+                if plain {
+                    "— · ⚪ N/A".to_owned()
+                } else {
+                    "— · ⚪ 𝐍/𝐀".to_owned()
+                }
+            });
+        let prepare = rated_ping_ms(self.prepare, 0.5, plain);
+        let send = rated_ping_ms(self.send, 10.0, plain);
+        let total = rated_ping_ms(self.total, 10.0, plain);
         if plain {
             return format!(
                 "Pong · detalle\nSocket IPC: {socket}\nProcess: {process}\nAnti (incluido): {anti}\nTotal local: {local}\nPreparar Pong: {prepare}\nEnvío SDK: {send}\nACK WA: no observado\nEdición excluida\nTOTAL callback → SDK: {total}"
@@ -2717,52 +2775,55 @@ mod readiness_tests {
             send: Duration::from_micros(25_000),
             total: Duration::from_micros(38_100),
         };
-        for plain in [false, true] {
-            let pong = timing.detail(plain);
-            assert!(pong.contains("13.023 ms"));
-            assert!(pong.contains("25.000 ms"));
-            assert!(pong.contains("38.100 ms"));
-            assert!(pong.contains("0.120 ms"));
-            assert!(pong.contains("ACK WA: no observado"));
-            assert!(pong.contains("Edición excluida"));
-            assert!(pong.contains("12.345 ms · 🔵 4/5"));
-            assert!(pong.contains("38.100 ms · 🟢 5/5"));
-            let total_line = pong
-                .lines()
-                .find(|line| line.contains("38.100 ms"))
-                .unwrap();
-            assert_eq!(
-                total_line,
-                pong.lines().rev().find(|line| line.contains(" ms")).unwrap()
-            );
-        }
+        let plain = timing.detail(true);
+        assert!(plain.contains("13.023 ms"));
+        assert!(plain.contains("25.000 ms · 🟣 70.0%"));
+        assert!(plain.contains("0.120 ms"));
+        assert!(plain.contains("ACK WA: no observado"));
+        assert!(plain.contains("Edición excluida"));
+        assert!(plain
+            .lines()
+            .last()
+            .unwrap()
+            .contains("38.100 ms · 🟡 62.1%"));
+        let styled = timing.detail(false);
+        assert!(styled.contains("𝟏𝟐.𝟑𝟒𝟓 𝐦𝐬 · 🔵 𝟖𝟐.𝟕%"));
+        assert!(styled.contains("𝐀𝐂𝐊 𝐖𝐀: 𝐧𝐨 𝐨𝐛𝐬𝐞𝐫𝐯𝐚𝐝𝐨"));
+        let total_line = styled.lines().rev().nth(1).unwrap();
+        assert!(total_line.contains("𝐓𝐎𝐓𝐀𝐋"));
+        assert!(total_line.contains("𝟑𝟖.𝟏𝟎𝟎 𝐦𝐬 · 🟡 𝟔𝟐.𝟏%"));
         let private = PingTiming {
             anti: None,
             ..timing
         };
-        assert!(private.detail(false).contains("⚪ N/A"));
+        assert!(private.detail(false).contains("⚪ 𝐍/𝐀"));
     }
 
     #[test]
-    fn ping_rating_uses_phase_specific_inclusive_budgets() {
-        let limits = [5.0, 15.0, 30.0, 60.0];
+    fn ping_rating_interpolates_and_clamps_latency_index() {
         for (ms, expected) in [
-            (0, 5),
-            (5, 5),
-            (6, 4),
-            (15, 4),
-            (16, 3),
-            (30, 3),
-            (31, 2),
-            (60, 2),
-            (61, 1),
+            (0, 100.0),
+            (1, 98.0),
+            (10, 85.0),
+            (25, 70.0),
+            (50, 55.0),
+            (100, 40.0),
+            (250, 20.0),
+            (1000, 0.0),
+            (2000, 0.0),
         ] {
-            assert_eq!(ping_rating(Duration::from_millis(ms), limits), expected);
+            assert_eq!(ping_rating(Duration::from_millis(ms), 10.0), expected);
         }
-        assert_eq!(
-            ping_rating(Duration::from_millis(50), [50.0, 150.0, 350.0, 750.0]),
-            5
-        );
+        assert_eq!(ping_rating(Duration::from_millis(2), 2.0), 85.0);
+        assert_eq!(ping_rating(Duration::from_millis(5), 10.0), 92.2);
+        assert_eq!(ping_symbol(95.0), "🟢");
+        assert_eq!(ping_symbol(80.0), "🔵");
+        assert_eq!(ping_symbol(65.0), "🟣");
+        assert_eq!(ping_symbol(50.0), "🟡");
+        assert_eq!(ping_symbol(30.0), "🟠");
+        assert_eq!(ping_symbol(10.0), "🔴");
+        assert_eq!(ping_symbol(0.0), "⚫");
+        assert_eq!(ping_matter_digits("10.5%"), "𝟏𝟎.𝟓%");
     }
 
     #[test]
