@@ -4,7 +4,7 @@ use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, OpenOptions},
-    io::Write,
+    io::{Read, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
     process::Command,
     time::{Instant, SystemTime, UNIX_EPOCH},
@@ -372,6 +372,152 @@ pub struct RestartReport {
     pub kind: super::command_alerts::Kind,
 }
 
+// Never relay raw compiler output, absolute paths, environment or source lines.
+fn failure_gate(gate: &str) -> Option<(&'static str, &'static str)> {
+    Some(match gate {
+        "PRECHECK" => ("Preverificación", "Requisitos o estado local no válidos"),
+        "FORMAT" | "BASE_FORMAT" => ("Formato / Base", "rustfmt rechazó el formato"),
+        "PROVIDER_FORMAT" => ("Formato / WhatsApp", "rustfmt rechazó el formato"),
+        "BASE_CHECK" => ("Check / Base", "Cargo check falló"),
+        "PROVIDER_CHECK" => ("Check / WhatsApp", "Cargo check falló"),
+        "BASE_TEST" => ("Pruebas / Base", "Cargo test falló"),
+        "PROVIDER_TEST" => ("Pruebas / WhatsApp", "Cargo test falló"),
+        "BASE_CLIPPY" => ("Clippy / Base", "Cargo clippy falló"),
+        "PROVIDER_CLIPPY" => ("Clippy / WhatsApp", "Cargo clippy falló"),
+        "BASE_BUILD" => ("Compilación / Base", "Cargo build falló"),
+        "PROVIDER_BUILD" => ("Compilación / WhatsApp", "Cargo build falló"),
+        "BASE_CHECK_TEST_CLIPPY" => ("Verificación / Base", "Check, test o Clippy falló"),
+        "PROVIDER_CHECK_TEST_CLIPPY" => ("Verificación / WhatsApp", "Check, test o Clippy falló"),
+        "BUILD" => ("Compilación", "Cargo build falló"),
+        "INTEGRITY" => ("Integridad", "No se verificó el artefacto nuevo"),
+        _ => return None,
+    })
+}
+
+fn safe_source_location(raw: &str, root: &Path) -> Option<String> {
+    let (file, line) = raw.trim().trim_end_matches(':').rsplit_once(':')?;
+    let line = line.parse::<u32>().ok().filter(|line| *line > 0)?;
+    let path = Path::new(file);
+    let path = if path.is_absolute() {
+        path.strip_prefix(root).ok()?
+    } else {
+        path
+    };
+    let path = path.to_str()?;
+    if !(path.starts_with("src/")
+        || path.starts_with("tests/")
+        || path.starts_with("providers/whatsapp-rust/src/")
+        || path.starts_with("providers/whatsapp-rust/tests/"))
+        || !path.ends_with(".rs")
+        || path.len() > 100
+        || path.contains("..")
+        || !path
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"/_-.".contains(&byte))
+    {
+        return None;
+    }
+    Some(format!("{path}:{line}"))
+}
+
+fn build_failure_summary(log: &str, root: &Path) -> Option<String> {
+    let status = log
+        .lines()
+        .rev()
+        .find_map(|line| line.strip_prefix("MATTER_BUILD_STATUS="))?
+        .parse::<u8>()
+        .ok()
+        .filter(|status| *status != 0)?;
+    let gate = log
+        .lines()
+        .rev()
+        .find_map(|line| line.strip_prefix("MATTER_BUILD_LAST_GATE="))
+        .or_else(|| {
+            log.lines()
+                .rev()
+                .find_map(|line| line.strip_prefix("MATTER_GATE="))
+        })?;
+    let (stage, reason) = failure_gate(gate)?;
+    let mut report = format!("Etapa: {stage}\nMotivo: {reason}\nCódigo de salida: {status}");
+    if let Some(revision) = log
+        .lines()
+        .rev()
+        .find_map(|line| line.strip_prefix("MATTER_BUILD_REVISION="))
+        .filter(|sha| sha.len() == 40 && sha.bytes().all(|byte| byte.is_ascii_hexdigit()))
+    {
+        report.push_str(&format!("\nVersión rechazada: {}", &revision[..7]));
+    }
+    if let Some(code) = log.lines().find_map(|line| {
+        let code = line.trim().strip_prefix("error[")?.split_once(']')?.0;
+        (code.len() == 5
+            && code.starts_with('E')
+            && code[1..].bytes().all(|byte| byte.is_ascii_digit()))
+        .then_some(code)
+    }) {
+        report.push_str(&format!("\nError Rust: {code}"));
+    }
+    let mut locations = Vec::new();
+    for line in log.lines() {
+        let line = line.trim();
+        let location = if let Some(raw) = line.strip_prefix("Diff in ") {
+            safe_source_location(raw, root)
+        } else if let Some(raw) = line.strip_prefix("--> ") {
+            raw.rsplit_once(':')
+                .and_then(|(raw, col)| col.parse::<u32>().ok().map(|_| raw))
+                .and_then(|raw| safe_source_location(raw, root))
+        } else {
+            None
+        };
+        if let Some(location) = location {
+            if !locations.contains(&location) {
+                locations.push(location);
+            }
+        }
+        if locations.len() == 3 {
+            break;
+        }
+    }
+    for location in locations {
+        report.push_str(&format!("\nArchivo: {location}"));
+    }
+    Some(report)
+}
+
+fn recent_build_failure(started_ms: Option<u64>) -> Option<String> {
+    let started = started_ms?;
+    let root = PathBuf::from(std::env::var_os("MATTER_WA_RECOVERY_ROOT")?);
+    let path = PathBuf::from(std::env::var_os("HOME")?)
+        .join(".local/state/base-matter/build-logs/last-failed.log");
+    let metadata = fs::symlink_metadata(&path).ok()?;
+    if !metadata.is_file() {
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if metadata.permissions().mode() & 0o077 != 0 {
+            return None;
+        }
+    }
+    let modified = metadata
+        .modified()
+        .ok()?
+        .duration_since(UNIX_EPOCH)
+        .ok()?
+        .as_millis();
+    if modified < u128::from(started) {
+        return None;
+    }
+    // Bound memory and disclosure even for very large compiler logs.
+    const LIMIT: u64 = 256 * 1024;
+    let mut file = fs::File::open(path).ok()?;
+    file.seek(SeekFrom::End(-i64::try_from(metadata.len().min(LIMIT)).ok()?))
+        .ok()?;
+    let mut bytes = Vec::new();
+    file.take(LIMIT).read_to_end(&mut bytes).ok()?;
+    build_failure_summary(&String::from_utf8_lossy(&bytes), &root)
+}
+
 pub fn restart_report(session: &Path) -> Result<Option<RestartReport>> {
     let (request, result) = paths(session)?;
     if !request.is_file() || !result.is_file() {
@@ -420,6 +566,20 @@ pub fn restart_report(session: &Path) -> Result<Option<RestartReport>> {
         _ => bail!("Unknown maintenance result"),
     };
     let mut body = body.to_owned();
+    if let Ok(revision) = std::env::var("MATTER_WA_RUNNING_REVISION") {
+        if revision.len() == 40 && revision.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            body.push_str(&format!("\nVersión activa: {}", &revision[..7]));
+        }
+    }
+    if matches!(status.trim(), "build-failed" | "build-failed-recovered") {
+        if let Some(summary) = recent_build_failure(pending.started_ms) {
+            body.push('\n');
+            body.push_str(&summary);
+        } else {
+            body.push_str("\nDetalle técnico: no disponible para este intento.");
+        }
+        body.push_str("\nRegistro completo: last-failed.log (local)");
+    }
     if let Some(elapsed) = pending
         .started_ms
         .and_then(|started| unix_ms()?.checked_sub(started))
@@ -484,6 +644,24 @@ mod tests {
         set_update(&session, "=/>set update none").unwrap();
         assert_eq!(update_policy(&session).unwrap(), "manual");
         fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn build_failure_report_is_specific_and_does_not_disclose_raw_output() {
+        let log = "MATTER_GATE=BASE_FORMAT\nDiff in /private/repo/src/whatsapp_bridge.rs:598:\n-secret=do-not-send\nDiff in /etc/private.rs:8:\nMATTER_BUILD_LAST_GATE=BASE_FORMAT\nMATTER_BUILD_STATUS=1\n";
+        let report = build_failure_summary(log, Path::new("/private/repo")).unwrap();
+        assert!(report.contains("Etapa: Formato / Base"));
+        assert!(report.contains("Archivo: src/whatsapp_bridge.rs:598"));
+        assert!(report.contains("Código de salida: 1"));
+        assert!(!report.contains("secret"));
+        assert!(!report.contains("/private/"));
+        assert!(!report.contains("/etc/"));
+        let compiler = "MATTER_GATE=PROVIDER_CHECK\nerror[E0308]: private text\n --> providers/whatsapp-rust/src/main.rs:123:4\nMATTER_BUILD_STATUS=101\n";
+        let report = build_failure_summary(compiler, Path::new("/repo")).unwrap();
+        assert!(report.contains("Error Rust: E0308"));
+        assert!(report.contains("Archivo: providers/whatsapp-rust/src/main.rs:123"));
+        assert!(!report.contains("private text"));
+        assert!(build_failure_summary("MATTER_BUILD_STATUS=0", Path::new("/repo")).is_none());
     }
 
     #[test]

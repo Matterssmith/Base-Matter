@@ -598,12 +598,7 @@ impl WhatsAppControlBridge {
             ));
         }
         // The default Pong level is socket-local, not an authorization rule.
-        if frame
-            .text
-            .split_whitespace()
-            .take(2)
-            .eq(["=/>set", "ping"])
-        {
+        if frame.text.split_whitespace().take(2).eq(["=/>set", "ping"]) {
             let words: Vec<_> = frame.text.split_whitespace().collect();
             if !matches!(
                 words.as_slice(),

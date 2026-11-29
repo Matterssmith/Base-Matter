@@ -969,9 +969,8 @@ mod presentation_ack_tests {
 
     #[test]
     fn ping_level_is_valid_only_for_applied_ping_ack() {
-        let (ack, _, _, level) = parse_control_ack_with_ping_level(
-            br#"{"ok":true,"outcome":"applied","ping_level":3}"#,
-        );
+        let (ack, _, _, level) =
+            parse_control_ack_with_ping_level(br#"{"ok":true,"outcome":"applied","ping_level":3}"#);
         assert!(ack.is_ok());
         assert_eq!(level, Some(3));
         for input in [

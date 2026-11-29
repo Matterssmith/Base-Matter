@@ -1,3 +1,9 @@
+## 2026-11-29 — Diagnóstico de actualización por etapa
+
+Se aplican las tres diferencias exactas de rustfmt reportadas por CI del SHA 7626fad (núcleo job 141412026000; proveedor job 141412026361). El build supervisado distingue precheck, format, check, test, Clippy, build por componente e integridad, conservando todos los gates y rollback. El proveedor informa etapa, motivo técnico controlado, código de salida, revisión rechazada y activa, código Rust y hasta tres ubicaciones relativas cuando el registro reciente lo permite; no envía salida cruda, rutas absolutas ni secretos. Si el log no corresponde al intento o no está disponible se indica explícitamente. El registro completo permanece local. El primer despliegue de esta mejora debe compilar correctamente para que la versión recuperable también pueda informar el diagnóstico ampliado; el binario anterior sigue usando su reporte histórico. Sin cambios en sesión, permisos o Vault. CI y prueba real pendientes. README revisados: 2/2.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-11-29 — Ping predeterminado configurable
 
 =/>ping sin argumentos utiliza el nivel 2 de fábrica y admite una preferencia por socket con =/>set ping [1|2|3|4]. La consulta =/>set ping no modifica la configuración. Dueño del socket u owner global autenticado; se conserva la política de chat y antirreplay. Vault-Matter guarda ping-level-v1 cifrado mediante la API get/put existente, sin cambiar su servicio; una escritura fallida no modifica la caché ni confirma el cambio. El controlador conserva la lectura autenticada en memoria y entrega metadata validada al proveedor; ante ausencia de preferencia se usa 2. Los niveles explícitos y quick no cambian la preferencia ni se ven sustituidos por ella. Se añaden ayuda, catálogo y regresiones de validación y permisos. CI y prueba real de persistencia pendientes. README revisados: 2/2.

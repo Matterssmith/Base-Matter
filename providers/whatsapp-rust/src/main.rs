@@ -2818,7 +2818,10 @@ mod readiness_tests {
 
     #[test]
     fn ping_default_does_not_override_explicit_levels() {
-        assert_eq!(effective_ping_mode("=/>ping", None), Some(PingMode::General));
+        assert_eq!(
+            effective_ping_mode("=/>ping", None),
+            Some(PingMode::General)
+        );
         for (level, mode) in [
             (1, PingMode::Total),
             (2, PingMode::General),

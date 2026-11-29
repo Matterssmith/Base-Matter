@@ -89,20 +89,27 @@ main() {
   if [[ "${1-}" == "--build-only" ]]; then
     mkdir -p -- "$target_dir"
     rm -f -- "$stamp"
-    printf '%s\n' 'MATTER_GATE=FORMAT'
+    printf '%s\n' 'MATTER_GATE=BASE_FORMAT'
     cargo fmt --all -- --check
+    printf '%s\n' 'MATTER_GATE=PROVIDER_FORMAT'
     cargo fmt --manifest-path providers/whatsapp-rust/Cargo.toml --all -- --check
-    printf '%s\n' 'MATTER_GATE=BASE_CHECK_TEST_CLIPPY'
+    printf '%s\n' 'MATTER_GATE=BASE_CHECK'
     "${base_cargo[@]}" check --locked --all-targets
+    printf '%s\n' 'MATTER_GATE=BASE_TEST'
     "${base_cargo[@]}" test --locked --all-targets
+    printf '%s\n' 'MATTER_GATE=BASE_CLIPPY'
     "${base_cargo[@]}" clippy --locked --all-targets -- -D warnings
-    printf '%s\n' 'MATTER_GATE=PROVIDER_CHECK_TEST_CLIPPY'
+    printf '%s\n' 'MATTER_GATE=PROVIDER_CHECK'
     "${provider_cargo[@]}" check --manifest-path providers/whatsapp-rust/Cargo.toml --all-targets
+    printf '%s\n' 'MATTER_GATE=PROVIDER_TEST'
     "${provider_cargo[@]}" test --manifest-path providers/whatsapp-rust/Cargo.toml --all-targets
+    printf '%s\n' 'MATTER_GATE=PROVIDER_CLIPPY'
     "${provider_cargo[@]}" clippy --manifest-path providers/whatsapp-rust/Cargo.toml --all-targets -- -D warnings
-    printf '%s\n' 'MATTER_GATE=BUILD'
+    printf '%s\n' 'MATTER_GATE=BASE_BUILD'
     "${base_cargo[@]}" build --release --locked --bins
+    printf '%s\n' 'MATTER_GATE=PROVIDER_BUILD'
     "${provider_cargo[@]}" build --release --locked --manifest-path providers/whatsapp-rust/Cargo.toml --bin whatsapp-matter-rust-provider
+    printf '%s\n' 'MATTER_GATE=INTEGRITY'
     if [[ "$(git rev-parse HEAD)" != "$revision" ]] || ! git diff --quiet HEAD --; then
       fail 'Source changed during verification; no build stamp published'
       return 1
@@ -150,7 +157,7 @@ main() {
 
 # Capture build output only; never log session/Vault preflight or runtime here.
 logged_build() {
-  local dir log failed rc
+  local dir log failed rc gate revision
   local -a statuses
   dir="$HOME/.local/state/base-matter/build-logs"
   mkdir -p -m 700 -- "$dir" || return 1
@@ -163,14 +170,16 @@ logged_build() {
   # Do not place the pipeline in an if/! condition: that would disable errexit
   # inside main and could let failed verification gates publish a stamp.
   set +e
-  (set -Eeuo pipefail; export CARGO_TERM_COLOR=never; main "$@") 2>&1 | tee "$log"
+  (set -Eeuo pipefail; export CARGO_TERM_COLOR=never; printf '%s\n' 'MATTER_GATE=PRECHECK'; main "$@") 2>&1 | tee "$log"
   statuses=("${PIPESTATUS[@]}")
   set -e
   rc="${statuses[0]}"
   if (( statuses[1] != 0 )); then
     rc=1
   fi
-  printf '\nMATTER_BUILD_STATUS=%s\n' "$rc" >> "$log" || return 1
+  gate="$(awk '/^MATTER_GATE=(PRECHECK|BASE_FORMAT|PROVIDER_FORMAT|BASE_CHECK|BASE_TEST|BASE_CLIPPY|PROVIDER_CHECK|PROVIDER_TEST|PROVIDER_CLIPPY|BASE_BUILD|PROVIDER_BUILD|INTEGRITY)$/ { gate=substr($0,13) } END { print gate }' "$log")"
+  revision="$(git -C "$(dirname -- "${BASH_SOURCE[0]}")/.." rev-parse HEAD 2>/dev/null)" || revision=""
+  printf '\nMATTER_BUILD_LAST_GATE=%s\nMATTER_BUILD_REVISION=%s\nMATTER_BUILD_STATUS=%s\n' "$gate" "$revision" "$rc" >> "$log" || return 1
   mv -T -- "$log" "$dir/latest.log" || return 1
   if (( rc != 0 )); then
     failed="$(mktemp "$dir/.failed.XXXXXX")" || return 1
