@@ -634,9 +634,16 @@ impl CommandTrace {
                 ("BLOQUEADO", "warning")
             } else if state == "MANTENIMIENTO SIN CAMBIOS" {
                 ("SIN CAMBIOS", "muted")
+            } else if state == "HTML ENVIADO (render no verificado)" {
+                ("HTML SIN VERIFICAR", "warning")
+            } else if state == "HTML TIMEOUT" {
+                ("HTML INCIERTO", "warning")
+            } else if state == "HTML BLOQUEADO" {
+                ("HTML BLOQUEADO", "warning")
+            } else if matches!(state, "HTML RECHAZADO" | "HTML NO CONSTRUIDO") {
+                (state, "error")
             } else if state.starts_with("ENVÍO ACEPTADO")
                 || state.starts_with("ENVIADO")
-                || state.starts_with("HTML ENVIADO")
             {
                 ("ACEPTADO", "success")
             } else if state == "IGNORADO" || state == "DUPLICADO" {
@@ -679,7 +686,7 @@ impl CommandTrace {
                     ));
                 }
             }
-            if label == "ACEPTADO" {
+            if matches!(label, "ACEPTADO" | "HTML SIN VERIFICAR") {
                 lines.push(classic_template::console_layout("client", &[]));
             }
             let last = lines.len().saturating_sub(1);
@@ -705,6 +712,7 @@ impl CommandTrace {
         let start = Instant::now();
         let result = timeout(Duration::from_secs(8), future).await;
         let (status, color) = match &result {
+            Ok(Ok(_)) if matches!(kind, "HTML" | "HTML TEST") => ("ACEPTADO", "warning"),
             Ok(Ok(_)) => ("OK", "tx_ok"),
             Ok(Err(_)) => ("ERROR", "tx_error"),
             Err(_) => ("TIMEOUT?", "tx_timeout"),
@@ -835,7 +843,9 @@ async fn command_alert(
             // Native reactions replace the previous reaction on the same message.
             // Never fall back to text when a reaction cannot be sent.
             let sent = matches!(
-                trace.send("REACCIÓN", ctx.react(kind.emoji())).await,
+                trace
+                    .send(&format!("REACCIÓN {}", kind.emoji()), ctx.react(kind.emoji()))
+                    .await,
                 Ok(Ok(_))
             );
             if sent {
@@ -2230,8 +2240,7 @@ async fn main() -> Result<ExitCode> {
                             let is_classic = explicit_classic
                                 || (is_root && matches!(preferred_menu_mode.as_deref(), Some("classic" | "matter")));
                             if is_web {
-                                let mut web_submitted = false;
-                                if let Some(reason) = web_html_skip_reason(
+                                let state = if let Some(reason) = web_html_skip_reason(
                                     rich_html_trial,
                                     rich_html_autosend,
                                     is_root,
@@ -2240,23 +2249,18 @@ async fn main() -> Result<ExitCode> {
                                     frame.chat_jid == config.owner_jid,
                                 ) {
                                     trace.stage(&format!("WEB: {reason}"));
+                                    "HTML BLOQUEADO"
                                 } else {
                                     match styled_rich_message(&response, plain_style) {
                                         Ok(message) => match trace.send("HTML", ctx.send_message(message)).await {
-                                            Ok(Ok(_)) => web_submitted = true,
-                                            Ok(Err(_)) => trace.stage("WEB: HTML RECHAZADO"),
-                                            Err(_) => {
-                                                trace.stage("WEB: HTML TIMEOUT (sin reintento)");
-                                            }
+                                            Ok(Ok(_)) => "HTML ENVIADO (render no verificado)",
+                                            Ok(Err(_)) => "HTML RECHAZADO",
+                                            Err(_) => "HTML TIMEOUT",
                                         },
-                                        Err(_) => trace.stage("WEB: HTML NO CONSTRUIDO (validación/tamaño)"),
+                                        Err(_) => "HTML NO CONSTRUIDO",
                                     }
-                                }
-                                finish_command(&trace, &ctx, &config.session_db, if web_submitted {
-                                    "HTML ENVIADO (render no verificado)"
-                                } else {
-                                    "HTML SIN ENVÍO CONFIRMADO"
-                                }).await;
+                                };
+                                finish_command(&trace, &ctx, &config.session_db, state).await;
                                 return;
                             }
                             // Buttons never copy the classic body. The last card is

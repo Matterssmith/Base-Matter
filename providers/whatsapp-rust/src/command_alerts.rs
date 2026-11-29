@@ -40,6 +40,8 @@ pub enum Kind {
     Processing,
     Success,
     Admission,
+    HtmlUnverified,
+    HtmlTimeout,
     Denied,
     Error,
 }
@@ -49,7 +51,7 @@ impl Kind {
         let name = match self {
             Self::Processing => "processing",
             Self::Success => "success",
-            Self::Admission | Self::Denied => "warning",
+            Self::Admission | Self::HtmlUnverified | Self::HtmlTimeout | Self::Denied => "warning",
             Self::Error => "error",
         };
         whatsapp_matter_rust_provider::classic_template::alert_emoji(name)
@@ -60,6 +62,8 @@ impl Kind {
             Self::Processing => "Procesando comando.",
             Self::Success => "Comando completado.",
             Self::Admission => "Comando reconocido, no disponible en este contexto.",
+            Self::HtmlUnverified => "HTML enviado; visualización en WhatsApp sin verificar.",
+            Self::HtmlTimeout => "HTML: tiempo de espera agotado; envío sin confirmar.",
             Self::Denied => "Comando denegado o servicio no disponible.",
             Self::Error => "No se pudo completar el comando.",
         }
@@ -125,7 +129,7 @@ pub fn mode(session: &Path, kind: Kind) -> Mode {
     match kind {
         Kind::Processing => policy.processing.unwrap_or(policy.error),
         Kind::Success => policy.success.unwrap_or(policy.error),
-        Kind::Admission => policy.admission,
+        Kind::Admission | Kind::HtmlUnverified | Kind::HtmlTimeout => policy.admission,
         Kind::Denied => policy.denied,
         Kind::Error => policy.error,
     }
@@ -285,6 +289,10 @@ pub fn completion(state: &str) -> Option<Kind> {
             Some(Kind::Admission)
         }
         "MANTENIMIENTO COMPLETADO" | "MANTENIMIENTO SIN CAMBIOS" => Some(Kind::Success),
+        "HTML ENVIADO (render no verificado)" => Some(Kind::HtmlUnverified),
+        "HTML TIMEOUT" => Some(Kind::HtmlTimeout),
+        "HTML BLOQUEADO" => Some(Kind::Admission),
+        "HTML RECHAZADO" | "HTML NO CONSTRUIDO" => Some(Kind::Error),
         _ if state.starts_with("NO ADMITIDO")
             || state.starts_with("TIMEOUT")
             || state.starts_with("SIN ENVÍO") =>
@@ -292,8 +300,7 @@ pub fn completion(state: &str) -> Option<Kind> {
             Some(Kind::Admission)
         }
         _ if state.starts_with("ENVÍO ACEPTADO")
-            || state.starts_with("ENVIADO")
-            || state.starts_with("HTML ENVIADO") =>
+            || state.starts_with("ENVIADO") =>
         {
             Some(Kind::Success)
         }
@@ -370,5 +377,15 @@ mod tests {
         assert_eq!(completion("RECARGA PARCIAL"), Some(Kind::Admission));
         assert_eq!(completion("MANTENIMIENTO COMPLETADO"), Some(Kind::Success));
         assert_eq!(completion("IPC ERROR TRANSPORTE"), Some(Kind::Error));
+        assert_eq!(
+            completion("HTML ENVIADO (render no verificado)"),
+            Some(Kind::HtmlUnverified)
+        );
+        assert_eq!(completion("HTML TIMEOUT"), Some(Kind::HtmlTimeout));
+        assert_eq!(completion("HTML BLOQUEADO"), Some(Kind::Admission));
+        assert_eq!(completion("HTML RECHAZADO"), Some(Kind::Error));
+        assert_eq!(completion("HTML NO CONSTRUIDO"), Some(Kind::Error));
+        assert_eq!(Kind::HtmlUnverified.emoji(), "⚠️");
+        assert_eq!(Kind::HtmlTimeout.emoji(), "⚠️");
     }
 }
