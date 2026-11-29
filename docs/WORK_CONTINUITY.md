@@ -1,3 +1,9 @@
+## 2026-11-29 — Reparación de gates del diagnóstico de actualización
+
+Se aplica la diferencia exacta de rustfmt del proveedor (CI 46284316628, job 141413369646, maintenance.rs:511). El núcleo de 7e9834b superó formato, check, pruebas, Clippy y smoke de proveedor; Windows y Baileys aprobaron. El gate final de continuidad (CI 46284316615, job 141413369733) rechazó la ausencia de tres documentos obligatorios en ese commit; se actualizan los cuatro registros de continuidad sin desactivar el gate. Quedan vigentes el Pong compacto con símbolos, nivel 2 de fábrica, set ping 1–4 persistido por socket en Vault y diagnóstico seguro por etapa en Update/Restart. No se cambian permisos, sesión, pairing, transporte ni mediciones. Nuevo CI y activación real pendientes. README revisados: 2/2.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-11-29 — Diagnóstico de actualización por etapa
 
 Se aplican las tres diferencias exactas de rustfmt reportadas por CI del SHA 7626fad (núcleo job 141412026000; proveedor job 141412026361). El build supervisado distingue precheck, format, check, test, Clippy, build por componente e integridad, conservando todos los gates y rollback. El proveedor informa etapa, motivo técnico controlado, código de salida, revisión rechazada y activa, código Rust y hasta tres ubicaciones relativas cuando el registro reciente lo permite; no envía salida cruda, rutas absolutas ni secretos. Si el log no corresponde al intento o no está disponible se indica explícitamente. El registro completo permanece local. El primer despliegue de esta mejora debe compilar correctamente para que la versión recuperable también pueda informar el diagnóstico ampliado; el binario anterior sigue usando su reporte histórico. Sin cambios en sesión, permisos o Vault. CI y prueba real pendientes. README revisados: 2/2.

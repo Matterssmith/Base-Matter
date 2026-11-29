@@ -1,3 +1,9 @@
+## 2026-11-29 — Reparación de gates del diagnóstico de actualización
+
+Se aplica la diferencia exacta de rustfmt del proveedor (CI 46284316628, job 141413369646, maintenance.rs:511). El núcleo de 7e9834b superó formato, check, pruebas, Clippy y smoke de proveedor; Windows y Baileys aprobaron. El gate final de continuidad (CI 46284316615, job 141413369733) rechazó la ausencia de tres documentos obligatorios en ese commit; se actualizan los cuatro registros de continuidad sin desactivar el gate. Quedan vigentes el Pong compacto con símbolos, nivel 2 de fábrica, set ping 1–4 persistido por socket en Vault y diagnóstico seguro por etapa en Update/Restart. No se cambian permisos, sesión, pairing, transporte ni mediciones. Nuevo CI y activación real pendientes. README revisados: 2/2.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-11-29 — Ping: cuatro niveles definitivos
 
 Por solicitud del propietario se reduce =/>ping a cuatro niveles. Nivel 1 TOTAL; nivel 2 Socket/Process/Local/Send y TOTAL; nivel 3 añade Anti y Prep; nivel 4 añade estados ACK no observado y edición excluida. =/>ping sin argumentos y detalle equivalen al nivel 4. Nivel 5 ya no se admite. Se conserva =/>ping quick para comparación local sin edición; prefijo único =/>. Sin cambios en métricas, curva porcentual, estilo, permisos, sesiones ni seguridad. Se retira la plantilla intermedia redundante y se actualizan las pruebas. CI y prueba real del nuevo commit pendientes. README revisados: 2/2.

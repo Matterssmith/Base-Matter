@@ -511,8 +511,10 @@ fn recent_build_failure(started_ms: Option<u64>) -> Option<String> {
     // Bound memory and disclosure even for very large compiler logs.
     const LIMIT: u64 = 256 * 1024;
     let mut file = fs::File::open(path).ok()?;
-    file.seek(SeekFrom::End(-i64::try_from(metadata.len().min(LIMIT)).ok()?))
-        .ok()?;
+    file.seek(SeekFrom::End(
+        -i64::try_from(metadata.len().min(LIMIT)).ok()?,
+    ))
+    .ok()?;
     let mut bytes = Vec::new();
     file.take(LIMIT).read_to_end(&mut bytes).ok()?;
     build_failure_summary(&String::from_utf8_lossy(&bytes), &root)
