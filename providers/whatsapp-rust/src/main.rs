@@ -758,6 +758,63 @@ fn plain_ping_message(socket: Duration, process: Duration) -> String {
     )
 }
 
+/// Only exact, read-only Ping spellings are normalized before signing.
+fn ping_request(text: &str) -> Option<bool> {
+    let mut words = text.split_whitespace();
+    match words.next()? {
+        "=/>ping" | ".p" => {}
+        _ => return None,
+    }
+    match (words.next(), words.next()) {
+        (None, None) => Some(false),
+        (Some("detail" | "detalle"), None) => Some(true),
+        _ => None,
+    }
+}
+
+/// Monotonic measurements of the original response, not its later edit.
+/// Anti is a subphase of process. The SDK return is not a server ACK.
+struct PingTiming {
+    socket: Duration,
+    process: Duration,
+    anti: Duration,
+    prepare: Duration,
+    send: Duration,
+    total: Duration,
+}
+
+impl PingTiming {
+    fn detail(&self, plain: bool) -> String {
+        let ms = |duration: Duration| format!("{:.3}", duration.as_secs_f64() * 1000.0);
+        let socket = ms(self.socket);
+        let process = ms(self.process);
+        let local = ms(self.socket + self.process);
+        let anti = ms(self.anti);
+        let prepare = ms(self.prepare);
+        let send = ms(self.send);
+        let total = ms(self.total);
+        if plain {
+            return format!(
+                "Pong · detalle\nSocket IPC: {socket} ms\nProcess: {process} ms\nAnti (incluido): {anti} ms\nTotal local: {local} ms\nPreparar Pong: {prepare} ms\nEnvío SDK: {send} ms\nCallback → retorno SDK: {total} ms\nACK WA: no observado\nEdición excluida"
+            );
+        }
+        classic_template::render(
+            classic_template::layout("pong-detail"),
+            &[
+                ("SOCKET", &socket),
+                ("PROCESS", &process),
+                ("ANTI", &anti),
+                ("LOCAL", &local),
+                ("PREPARE", &prepare),
+                ("SEND", &send),
+                ("TOTAL", &total),
+            ],
+        )
+        .trim_end_matches('\n')
+        .to_owned()
+    }
+}
+
 async fn deliver(
     address: std::net::SocketAddrV4,
     frame: &whatsapp_matter_rust_provider::SignedFrame,
@@ -1525,6 +1582,7 @@ async fn main() -> Result<ExitCode> {
                     ("original", ctx.message.text_content().unwrap_or_default())
                 };
 
+                let anti_started = Instant::now();
                 if source.is_group {
                     let observation = Event {
                         chat_jid: &chat,
@@ -1552,21 +1610,28 @@ async fn main() -> Result<ExitCode> {
                         }
                     }
                 }
+                let anti_elapsed = if source.is_group {
+                    anti_started.elapsed()
+                } else {
+                    Duration::ZERO
+                };
                 // Edited messages may be inspected but must never trigger
                 // the normal control dispatcher as new executable commands.
                 if edit_state != "original" {
                     return;
                 }
+                let incoming_command = selected_button
+                    .as_ref()
+                    .map(|(command, _)| command.as_str())
+                    .or(reply_help.as_deref())
+                    .or_else(|| ctx.message.text_content())
+                    .unwrap_or_default();
+                let ping_mode = ping_request(incoming_command);
                 let data = Event {
                     chat_jid: &chat,
                     sender_jid: &sender,
                     message_id: &ctx.info.id,
-                    text: selected_button
-                        .as_ref()
-                        .map(|(command, _)| command.as_str())
-                        .or(reply_help.as_deref())
-                        .or_else(|| ctx.message.text_content())
-                        .unwrap_or_default(),
+                    text: if ping_mode.is_some() { "=/>ping" } else { incoming_command },
                     from_me: source.is_from_me,
                     is_group: source.is_group,
                     timestamp: ctx.info.timestamp.timestamp(),
@@ -1774,16 +1839,46 @@ async fn main() -> Result<ExitCode> {
                         // Measure the entire callback up to response preparation,
                         // including Anti observation, signing and controller RTT.
                         // Diagnostic metadata and the reaction are sent afterward.
-                        let process = received_at.elapsed().saturating_sub(ipc_elapsed);
+                        let prepared_at = Instant::now();
+                        let process = prepared_at.duration_since(received_at).saturating_sub(ipc_elapsed);
                         let pong = if plain_style {
                             plain_ping_message(ipc_elapsed, process)
                         } else {
                             matter_ping_message(ipc_elapsed, process)
                         };
-                        let sent = matches!(
-                            trace.send("PING", ctx.reply(&pong)).await,
-                            Ok(Ok(_))
-                        );
+                        let send_started = Instant::now();
+                        let outcome = trace.send("PING", ctx.reply(&pong)).await;
+                        let send_finished = Instant::now();
+                        let timing = PingTiming {
+                            socket: ipc_elapsed,
+                            process,
+                            anti: anti_elapsed,
+                            prepare: send_started.duration_since(prepared_at),
+                            send: send_finished.duration_since(send_started),
+                            total: send_finished.duration_since(received_at),
+                        };
+                        let sent = matches!(&outcome, Ok(Ok(_)));
+                        if diagnostic_messages {
+                            trace.stage(&format!(
+                                "PING LOCAL {:.3}ms · ANTI {:.3}ms",
+                                (timing.socket + timing.process).as_secs_f64() * 1000.0,
+                                timing.anti.as_secs_f64() * 1000.0
+                            ));
+                            trace.stage(&format!(
+                                "PONG PREP {:.3}ms · TOTAL SDK {:.3}ms",
+                                timing.prepare.as_secs_f64() * 1000.0,
+                                timing.total.as_secs_f64() * 1000.0
+                            ));
+                        }
+                        if ping_mode == Some(true) {
+                            if let Ok(Ok(result)) = &outcome {
+                                let detail = timing.detail(plain_style);
+                                let _ = trace.send(
+                                    "PING EDIT",
+                                    ctx.edit_message(result.message_id.clone(), wa::Message::text(detail)),
+                                ).await;
+                            }
+                        }
                         let state = if sent {
                             "ENVÍO ACEPTADO (render no verificado)"
                         } else {
@@ -2570,6 +2665,38 @@ mod readiness_tests {
             "╭─ 💠 𝐏𝐨𝐧𝐠\n│·♪·╠[ ⴵ · 𝐒𝐨𝐜𝐤𝐞𝐭 ···· *12.345 ms*\n│·♪·╠[ ⚙︎  𝐏𝐫𝐨𝐜𝐞𝐬𝐬 · *0.678 ms*\n│·♪·╚[ ✧  𝐓𝐨𝐭𝐚𝐥 ········ *13.023 ms*\n╰───────────⟨ 🌀"
         );
         assert_eq!(pong.lines().count(), 5);
+    }
+
+    #[test]
+    fn ping_detail_normalizes_only_exact_readonly_requests() {
+        assert_eq!(ping_request("=/>ping"), Some(false));
+        assert_eq!(ping_request(".p"), Some(false));
+        assert_eq!(ping_request("=/>ping detail"), Some(true));
+        assert_eq!(ping_request(".p detalle"), Some(true));
+        for invalid in ["=/>ping detail extra", ".p on", "=/>restart", "x .p"] {
+            assert_eq!(ping_request(invalid), None);
+        }
+    }
+
+    #[test]
+    fn ping_detail_reports_original_sdk_timing_without_claiming_ack() {
+        let timing = PingTiming {
+            socket: Duration::from_micros(12_345),
+            process: Duration::from_micros(678),
+            anti: Duration::from_micros(120),
+            prepare: Duration::from_micros(77),
+            send: Duration::from_micros(25_000),
+            total: Duration::from_micros(38_100),
+        };
+        for plain in [false, true] {
+            let pong = timing.detail(plain);
+            assert!(pong.contains("13.023 ms"));
+            assert!(pong.contains("25.000 ms"));
+            assert!(pong.contains("38.100 ms"));
+            assert!(pong.contains("0.120 ms"));
+            assert!(pong.contains("ACK WA: no observado"));
+            assert!(pong.contains("Edición excluida"));
+        }
     }
 
     #[test]

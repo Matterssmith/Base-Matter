@@ -1,3 +1,9 @@
+## 2026-11-29 — Ping: diagnóstico por fases y alias
+
+Se conserva =/>ping como ruta rápida y .p como alias exacto. =/>ping detail y =/>ping detalle (también .p detail/detalle) se normalizan antes de firmar al mismo comando de solo lectura: mismos permisos, Anti, antirreplay y política de chat. El proveedor mide con reloj monotónico IPC, procesamiento local (Anti incluido), preparación, retorno del SDK y callback→retorno original; la consola registra las fases incluso en Ping rápido cuando DIAG está habilitado. En modo detalle solamente se intenta editar el Pong original una vez tras un retorno correcto del SDK, sin mensaje adicional ni reintento. El SDK no certifica ACK del servidor ni entrega/render; se muestra ACK WA no observado. La edición se excluye de las mediciones. Sin cambios en transporte, sesiones, Vault, claves o persistencia. Las fases internas del SDK, cola anterior al callback y ACK requieren instrumentación adicional; no se inventan tiempos. Se añaden pruebas de normalización, formato y semántica. Compilación, CI y mediciones reales pendientes. README revisados: 2/2.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-11-28 — Registro persistente de compilación y reparación HTML
 
 CI 46224861076 (job 141227513358): aplicados los dos diffs exactos de rustfmt en main.rs. CI 46224861067: restaurados los cuatro registros de continuidad. Se registra stdout/stderr de --build-only en ~/.local/state/base-matter/build-logs/latest.log y se conserva last-failed.log tras fallos, incluso si una compilación posterior resulta correcta. Se preserva el código de retorno de Cargo y tee, los gates y la recuperación. El supervisor intenta verificar una revisión nueva también al arrancar manualmente tras git pull; no registra sesión, Vault ni tráfico WA. Directorio 0700, archivos privados. Render Android y nuevo CI pendientes. README revisados: 2/2.
