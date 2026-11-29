@@ -1,3 +1,9 @@
+## 2026-11-29 — Ping detallado: tipografía mixta
+
+Por solicitud del propietario, se conserva la tipografía Matter exclusivamente en encabezado y etiquetas de .ping. Los valores después de los separadores se representan en texto normal: números ASCII, ms, porcentajes, N/A y estados después de dos puntos. No se aplica negrita adicional a dichos valores; TOTAL conserva su última fila y etiqueta destacada. Se retira el conversor de dígitos decorativos y se actualizan las pruebas de presentación. Se conservan las siete categorías de color, la curva porcentual, el modo rápido, el estilo none, el transporte, las mediciones, la seguridad y la sesión. CI del proveedor anterior 46234264011 aprobado; núcleo anterior aún en ejecución al revisar. Nuevo CI y prueba real pendientes. README revisados: 2/2.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-11-29 — Ping: índice porcentual continuo y tipografía Matter
 
 Se sustituye la escala 1/5 por un índice orientativo de 0.0–100.0% con interpolación lineal y siete colores. TOTAL, IPC, local y envío: puntos (ms, %) 0/100, 1/98, 10/85, 25/70, 50/55, 100/40, 250/20, 1000/0; proceso y Anti normalizan 2 ms a 10 ms, preparación 0.5 ms a 10 ms. Colores verde >=95, azul >=80, violeta >=65, amarillo >=50, naranja >=30, rojo >=10, negro <10; gris/blanco N/A sin puntuación. No es porcentaje de disponibilidad ni reducción medida, no se promedian fases. Se conserva el marco original, negrita matemática en etiquetas, números y unidad del modo Matter, y ASCII en estilo none. TOTAL sigue al final; ACK no observado y edición excluida. Se reemplaza el test que falló rustfmt en CI 46233939404 (job 141255648640); núcleo anterior aprobado. Se añaden pruebas de interpolación, límites, colores y tipografía. Sin cambios en permisos, cifrado, sesión, transporte o mediciones. Nuevo CI y prueba real pendientes. README revisados: 2/2.
