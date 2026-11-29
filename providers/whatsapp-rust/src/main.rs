@@ -761,13 +761,14 @@ fn plain_ping_message(socket: Duration, process: Duration) -> String {
 /// Only exact, read-only Ping spellings are normalized before signing.
 fn ping_request(text: &str) -> Option<bool> {
     let mut words = text.split_whitespace();
-    match words.next()? {
-        "=/>ping" | ".p" => {}
+    let detailed = match words.next()? {
+        ".ping" => true,
+        "=/>ping" | ".p" => false,
         _ => return None,
-    }
+    };
     match (words.next(), words.next()) {
-        (None, None) => Some(false),
-        (Some("detail" | "detalle"), None) => Some(true),
+        (None, None) => Some(detailed),
+        (Some("detail" | "detalle" | "detallado"), None) => Some(true),
         _ => None,
     }
 }
@@ -777,25 +778,48 @@ fn ping_request(text: &str) -> Option<bool> {
 struct PingTiming {
     socket: Duration,
     process: Duration,
-    anti: Duration,
+    anti: Option<Duration>,
     prepare: Duration,
     send: Duration,
     total: Duration,
 }
 
+/// Phase-specific latency budgets, not measured network quality or a SLA.
+fn ping_rating(duration: Duration, limits_ms: [f64; 4]) -> u8 {
+    let ms = duration.as_secs_f64() * 1000.0;
+    5 - limits_ms.iter().filter(|limit| ms > **limit).count() as u8
+}
+
+fn rated_ping_ms(duration: Duration, limits_ms: [f64; 4]) -> String {
+    let score = ping_rating(duration, limits_ms);
+    let symbol = match score {
+        5 => "🟢",
+        4 => "🔵",
+        3 => "🟡",
+        2 => "🟠",
+        _ => "🔴",
+    };
+    format!(
+        "{:.3} ms · {symbol} {score}/5",
+        duration.as_secs_f64() * 1000.0
+    )
+}
+
 impl PingTiming {
     fn detail(&self, plain: bool) -> String {
-        let ms = |duration: Duration| format!("{:.3}", duration.as_secs_f64() * 1000.0);
-        let socket = ms(self.socket);
-        let process = ms(self.process);
-        let local = ms(self.socket + self.process);
-        let anti = ms(self.anti);
-        let prepare = ms(self.prepare);
-        let send = ms(self.send);
-        let total = ms(self.total);
+        let socket = rated_ping_ms(self.socket, [5.0, 15.0, 30.0, 60.0]);
+        let process = rated_ping_ms(self.process, [1.0, 5.0, 15.0, 30.0]);
+        let local = rated_ping_ms(self.socket + self.process, [5.0, 15.0, 30.0, 60.0]);
+        let anti = self
+            .anti
+            .map(|value| rated_ping_ms(value, [1.0, 5.0, 15.0, 30.0]))
+            .unwrap_or_else(|| "— · ⚪ N/A".to_owned());
+        let prepare = rated_ping_ms(self.prepare, [0.5, 1.0, 3.0, 10.0]);
+        let send = rated_ping_ms(self.send, [50.0, 150.0, 350.0, 750.0]);
+        let total = rated_ping_ms(self.total, [60.0, 200.0, 400.0, 850.0]);
         if plain {
             return format!(
-                "Pong · detalle\nSocket IPC: {socket} ms\nProcess: {process} ms\nAnti (incluido): {anti} ms\nTotal local: {local} ms\nPreparar Pong: {prepare} ms\nEnvío SDK: {send} ms\nCallback → retorno SDK: {total} ms\nACK WA: no observado\nEdición excluida"
+                "Pong · detalle\nSocket IPC: {socket}\nProcess: {process}\nAnti (incluido): {anti}\nTotal local: {local}\nPreparar Pong: {prepare}\nEnvío SDK: {send}\nACK WA: no observado\nEdición excluida\nTOTAL callback → SDK: {total}"
             );
         }
         classic_template::render(
@@ -1610,11 +1634,7 @@ async fn main() -> Result<ExitCode> {
                         }
                     }
                 }
-                let anti_elapsed = if source.is_group {
-                    anti_started.elapsed()
-                } else {
-                    Duration::ZERO
-                };
+                let anti_elapsed = source.is_group.then(|| anti_started.elapsed());
                 // Edited messages may be inspected but must never trigger
                 // the normal control dispatcher as new executable commands.
                 if edit_state != "original" {
@@ -1860,9 +1880,9 @@ async fn main() -> Result<ExitCode> {
                         let sent = matches!(&outcome, Ok(Ok(_)));
                         if diagnostic_messages {
                             trace.stage(&format!(
-                                "PING LOCAL {:.3}ms · ANTI {:.3}ms",
+                                "PING LOCAL {:.3}ms · ANTI {}",
                                 (timing.socket + timing.process).as_secs_f64() * 1000.0,
-                                timing.anti.as_secs_f64() * 1000.0
+                                timing.anti.map(|value| format!("{:.3}ms", value.as_secs_f64() * 1000.0)).unwrap_or_else(|| "N/A".to_owned())
                             ));
                             trace.stage(&format!(
                                 "PONG PREP {:.3}ms · TOTAL SDK {:.3}ms",
@@ -2671,9 +2691,18 @@ mod readiness_tests {
     fn ping_detail_normalizes_only_exact_readonly_requests() {
         assert_eq!(ping_request("=/>ping"), Some(false));
         assert_eq!(ping_request(".p"), Some(false));
+        assert_eq!(ping_request(".ping"), Some(true));
+        assert_eq!(ping_request(".ping detallado"), Some(true));
         assert_eq!(ping_request("=/>ping detail"), Some(true));
         assert_eq!(ping_request(".p detalle"), Some(true));
-        for invalid in ["=/>ping detail extra", ".p on", "=/>restart", "x .p"] {
+        for invalid in [
+            "=/>ping detail extra",
+            ".p on",
+            ".ping on",
+            ".ping detalle extra",
+            "=/>restart",
+            "x .p",
+        ] {
             assert_eq!(ping_request(invalid), None);
         }
     }
@@ -2683,7 +2712,7 @@ mod readiness_tests {
         let timing = PingTiming {
             socket: Duration::from_micros(12_345),
             process: Duration::from_micros(678),
-            anti: Duration::from_micros(120),
+            anti: Some(Duration::from_micros(120)),
             prepare: Duration::from_micros(77),
             send: Duration::from_micros(25_000),
             total: Duration::from_micros(38_100),
@@ -2696,7 +2725,44 @@ mod readiness_tests {
             assert!(pong.contains("0.120 ms"));
             assert!(pong.contains("ACK WA: no observado"));
             assert!(pong.contains("Edición excluida"));
+            assert!(pong.contains("12.345 ms · 🔵 4/5"));
+            assert!(pong.contains("38.100 ms · 🟢 5/5"));
+            let total_line = pong
+                .lines()
+                .find(|line| line.contains("38.100 ms"))
+                .unwrap();
+            assert_eq!(
+                total_line,
+                pong.lines().rev().find(|line| line.contains(" ms")).unwrap()
+            );
         }
+        let private = PingTiming {
+            anti: None,
+            ..timing
+        };
+        assert!(private.detail(false).contains("⚪ N/A"));
+    }
+
+    #[test]
+    fn ping_rating_uses_phase_specific_inclusive_budgets() {
+        let limits = [5.0, 15.0, 30.0, 60.0];
+        for (ms, expected) in [
+            (0, 5),
+            (5, 5),
+            (6, 4),
+            (15, 4),
+            (16, 3),
+            (30, 3),
+            (31, 2),
+            (60, 2),
+            (61, 1),
+        ] {
+            assert_eq!(ping_rating(Duration::from_millis(ms), limits), expected);
+        }
+        assert_eq!(
+            ping_rating(Duration::from_millis(50), [50.0, 150.0, 350.0, 750.0]),
+            5
+        );
     }
 
     #[test]
