@@ -642,9 +642,7 @@ impl CommandTrace {
                 ("HTML BLOQUEADO", "warning")
             } else if matches!(state, "HTML RECHAZADO" | "HTML NO CONSTRUIDO") {
                 (state, "error")
-            } else if state.starts_with("ENVÍO ACEPTADO")
-                || state.starts_with("ENVIADO")
-            {
+            } else if state.starts_with("ENVÍO ACEPTADO") || state.starts_with("ENVIADO") {
                 ("ACEPTADO", "success")
             } else if state == "IGNORADO" || state == "DUPLICADO" {
                 (state, "muted")
@@ -844,7 +842,10 @@ async fn command_alert(
             // Never fall back to text when a reaction cannot be sent.
             let sent = matches!(
                 trace
-                    .send(&format!("REACCIÓN {}", kind.emoji()), ctx.react(kind.emoji()))
+                    .send(
+                        &format!("REACCIÓN {}", kind.emoji()),
+                        ctx.react(kind.emoji())
+                    )
                     .await,
                 Ok(Ok(_))
             );

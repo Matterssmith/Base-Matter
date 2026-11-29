@@ -149,9 +149,16 @@ main() {
   fi
   active="$(git rev-parse HEAD)" || return 1
   if ! save_snapshot "$root" "$recovery" "$active"; then
-    [[ -n "$good" ]] || { printf '%s\n' 'MATTER_RECOVERY=NO_VERIFIED_RUNTIME' >&2; return 1; }
-    active="$good"
-    printf '%s\n' 'MATTER_RECOVERY=LAST_GOOD'
+    # A manual supervisor start after git pull also verifies a new revision.
+    if bash "$root/scripts/matter-verified-run.sh" --build-only &&
+       save_snapshot "$root" "$recovery" "$active"; then
+      printf '%s\n' 'MATTER_RECOVERY=VERIFIED_NEW_RUNTIME'
+    else
+      printf 'MATTER_BUILD_FAILED_LOG=%s/.local/state/base-matter/build-logs/last-failed.log\n' "$HOME" >&2
+      [[ -n "$good" ]] || { printf '%s\n' 'MATTER_RECOVERY=NO_VERIFIED_RUNTIME' >&2; return 1; }
+      active="$good"
+      printf '%s\n' 'MATTER_RECOVERY=LAST_GOOD'
+    fi
   fi
   while true; do
     no_runtime || return 1

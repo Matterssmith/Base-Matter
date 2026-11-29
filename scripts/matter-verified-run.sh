@@ -92,10 +92,11 @@ main() {
     printf '%s\n' 'MATTER_GATE=FORMAT'
     cargo fmt --all -- --check
     cargo fmt --manifest-path providers/whatsapp-rust/Cargo.toml --all -- --check
-    printf '%s\n' 'MATTER_GATE=CHECK_TEST_CLIPPY'
+    printf '%s\n' 'MATTER_GATE=BASE_CHECK_TEST_CLIPPY'
     "${base_cargo[@]}" check --locked --all-targets
     "${base_cargo[@]}" test --locked --all-targets
     "${base_cargo[@]}" clippy --locked --all-targets -- -D warnings
+    printf '%s\n' 'MATTER_GATE=PROVIDER_CHECK_TEST_CLIPPY'
     "${provider_cargo[@]}" check --manifest-path providers/whatsapp-rust/Cargo.toml --all-targets
     "${provider_cargo[@]}" test --manifest-path providers/whatsapp-rust/Cargo.toml --all-targets
     "${provider_cargo[@]}" clippy --manifest-path providers/whatsapp-rust/Cargo.toml --all-targets -- -D warnings
@@ -147,4 +148,41 @@ main() {
   "${launcher[@]}" --resume-only "$controller" "$provider" "${vault[@]}"
 }
 
-main "$@"
+# Capture build output only; never log session/Vault preflight or runtime here.
+logged_build() {
+  local dir log failed rc
+  local -a statuses
+  dir="$HOME/.local/state/base-matter/build-logs"
+  mkdir -p -m 700 -- "$dir" || return 1
+  if [[ -L "$dir" || ! -d "$dir" || "$(stat -c '%a:%u' "$dir")" != "700:$(id -u)" ]]; then
+    fail 'Unsafe build log directory'
+    return 1
+  fi
+  log="$(mktemp "$dir/.build.XXXXXX")" || return 1
+  printf 'MATTER_BUILD_LOG=%s/latest.log\n' "$dir"
+  # Do not place the pipeline in an if/! condition: that would disable errexit
+  # inside main and could let failed verification gates publish a stamp.
+  set +e
+  (set -Eeuo pipefail; export CARGO_TERM_COLOR=never; main "$@") 2>&1 | tee "$log"
+  statuses=("${PIPESTATUS[@]}")
+  set -e
+  rc="${statuses[0]}"
+  if (( statuses[1] != 0 )); then
+    rc=1
+  fi
+  printf '\nMATTER_BUILD_STATUS=%s\n' "$rc" >> "$log" || return 1
+  mv -T -- "$log" "$dir/latest.log" || return 1
+  if (( rc != 0 )); then
+    failed="$(mktemp "$dir/.failed.XXXXXX")" || return 1
+    cp -- "$dir/latest.log" "$failed" && mv -T -- "$failed" "$dir/last-failed.log" || return 1
+    printf 'MATTER_BUILD_FAILED_LOG=%s/last-failed.log\n' "$dir" >&2
+    printf 'MATTER_BUILD_STATUS=%s\n' "$rc" >&2
+  fi
+  return "$rc"
+}
+
+if [[ "$#" == 1 && "${1-}" == "--build-only" ]]; then
+  logged_build "$@"
+else
+  main "$@"
+fi
