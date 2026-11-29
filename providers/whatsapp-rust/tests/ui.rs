@@ -91,8 +91,8 @@ fn root_menu_has_only_the_final_menu_format_selector() {
 }
 
 #[test]
-fn each_mode_links_only_to_the_other_two_and_roundtrips() {
-    for mode in ["classic", "web", "buttons"] {
+fn native_modes_link_only_to_the_other_two_and_roundtrip() {
+    for mode in ["classic", "buttons"] {
         let request = format!("=/>menu {mode}");
         let message = native_navigation_message("Contenido", &request).unwrap();
         let interactive = message.interactive_message.as_option().unwrap();
@@ -112,8 +112,21 @@ fn each_mode_links_only_to_the_other_two_and_roundtrips() {
             let command = readonly_button_command(&native_click(id, "single_select")).unwrap();
             assert_ne!(command, request);
             assert_eq!(readonly_button_command(&list_click(id)), Some(command));
-            let next = native_navigation_message("Contenido siguiente", command).unwrap();
-            assert!(next.interactive_message.as_option().is_some());
+            if command == "=/>menu web" {
+                assert!(native_navigation_message("Contenido siguiente", command).is_err());
+                let next = whatsapp_matter_rust_provider::rich_transport::styled_rich_message(
+                    "Contenido siguiente",
+                    false,
+                )
+                .unwrap();
+                assert!(next.bot_forwarded_message.as_option().is_some());
+                assert!(next.interactive_message.as_option().is_none());
+                assert!(next.conversation.is_none());
+                assert!(next.extended_text_message.as_option().is_none());
+            } else {
+                let next = native_navigation_message("Contenido siguiente", command).unwrap();
+                assert!(next.interactive_message.as_option().is_some());
+            }
         }
     }
 }

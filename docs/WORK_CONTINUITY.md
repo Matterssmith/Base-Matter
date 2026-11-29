@@ -1,3 +1,9 @@
+## 2026-11-28 — Verificación de navegación Web sin NativeFlow
+
+CI del proveedor 46219181958: formato y compilación correctos, 13/14 pruebas UI correctas; la prueba each_mode_links_only_to_the_other_two_and_roundtrips todavía exigía construir NativeFlow para Web. Se corrige el contrato: Classic/Buttons conservan dos destinos, Web se resuelve como RichResponse sin conversación, texto extendido ni InteractiveMessage. Se conserva la prueba explícita de rechazo de Web/modern por NativeFlow. No se omiten gates ni se modifica el transporte, la sesión o Vault. El supervisor puede recuperar un ejecutable anterior ante un fallo de pruebas; comprobar MATTER_RUNTIME antes de probar. Nuevo CI y render Android pendientes. README revisados: 2/2.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-11-28 — Menú Web exclusivamente Rich HTML
 
 El propietario confirma que Android solo muestra el aviso de NativeFlow, aunque el proveedor registra HTML:OK. Se elimina la segunda navegación y todo aviso textual de Web, tanto en envío aceptado como en fallo, timeout o HTML desactivado. La ruta Web termina antes de Classic/Buttons y el constructor NativeFlow rechaza explícitamente web/modern. El selector nativo sigue disponible en Classic y Buttons; el render HTML no se presume confirmado y los errores quedan en consola. Prueba de regresión sustituye la expectativa anterior de aviso. No se modifica el envoltorio experimental, Vault, permisos ni sesión. CI y prueba Android pendientes; README revisados: 2/2.
