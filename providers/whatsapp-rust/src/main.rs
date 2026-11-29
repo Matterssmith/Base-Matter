@@ -763,6 +763,8 @@ enum PingMode {
     Quick,
     Total,
     General,
+    Extended,
+    Advanced,
     Detail,
 }
 
@@ -777,7 +779,9 @@ fn ping_request(text: &str) -> Option<PingMode> {
         (Some("quick"), None) => Some(PingMode::Quick),
         (Some("1"), None) => Some(PingMode::Total),
         (Some("2"), None) => Some(PingMode::General),
-        (Some("3" | "detail" | "detalle" | "detallado"), None) => Some(PingMode::Detail),
+        (Some("3"), None) => Some(PingMode::Extended),
+        (Some("4"), None) => Some(PingMode::Advanced),
+        (Some("5" | "detail" | "detalle" | "detallado"), None) => Some(PingMode::Detail),
         _ => None,
     }
 }
@@ -870,20 +874,27 @@ impl PingTiming {
         let prepare = rated_ping_ms(self.prepare, 0.5);
         let send = rated_ping_ms(self.send, 10.0);
         if plain {
-            if mode == PingMode::General {
-                return format!(
+            return match mode {
+                PingMode::General => format!(
                     "Pong\nSocket IPC: {socket}\nProcess: {process}\nTotal local: {local}\nEnvío SDK: {send}\nTOTAL callback → SDK: {total}"
-                );
-            }
-            return format!(
-                "Pong · detalle\nSocket IPC: {socket}\nProcess: {process}\nAnti (incluido): {anti}\nTotal local: {local}\nPreparar Pong: {prepare}\nEnvío SDK: {send}\nACK WA: no observado\nEdición excluida\nTOTAL callback → SDK: {total}"
-            );
+                ),
+                PingMode::Extended => format!(
+                    "Pong\nSocket IPC: {socket}\nProcess: {process}\nAnti (incluido): {anti}\nTotal local: {local}\nEnvío SDK: {send}\nTOTAL callback → SDK: {total}"
+                ),
+                PingMode::Advanced => format!(
+                    "Pong\nSocket IPC: {socket}\nProcess: {process}\nAnti (incluido): {anti}\nTotal local: {local}\nPreparar Pong: {prepare}\nEnvío SDK: {send}\nTOTAL callback → SDK: {total}"
+                ),
+                _ => format!(
+                    "Pong · detalle\nSocket IPC: {socket}\nProcess: {process}\nAnti (incluido): {anti}\nTotal local: {local}\nPreparar Pong: {prepare}\nEnvío SDK: {send}\nACK WA: no observado\nEdición excluida\nTOTAL callback → SDK: {total}"
+                ),
+            };
         }
         classic_template::render(
-            classic_template::layout(if mode == PingMode::General {
-                "pong-general"
-            } else {
-                "pong-detail"
+            classic_template::layout(match mode {
+                PingMode::General => "pong-general",
+                PingMode::Extended => "pong-extended",
+                PingMode::Advanced => "pong-advanced",
+                _ => "pong-detail",
             }),
             &[
                 ("SOCKET", &socket),
@@ -1922,7 +1933,7 @@ async fn main() -> Result<ExitCode> {
                         // Diagnostic metadata and the reaction are sent afterward.
                         let prepared_at = Instant::now();
                         let process = prepared_at.duration_since(received_at).saturating_sub(ipc_elapsed);
-                        let pong = if matches!(ping_mode, Some(PingMode::Total | PingMode::General | PingMode::Detail)) {
+                        let pong = if ping_mode.is_some_and(|mode| mode != PingMode::Quick) {
                             if plain_style {
                                 "Pong · midiendo".to_owned()
                             } else {
@@ -1957,7 +1968,7 @@ async fn main() -> Result<ExitCode> {
                                 timing.total.as_secs_f64() * 1000.0
                             ));
                         }
-                        if let Some(mode @ (PingMode::Total | PingMode::General | PingMode::Detail)) = ping_mode {
+                        if let Some(mode) = ping_mode.filter(|mode| *mode != PingMode::Quick) {
                             if let Ok(Ok(result)) = &outcome {
                                 let detail = timing.report(mode, plain_style);
                                 let _ = trace.send(
@@ -2760,12 +2771,14 @@ mod readiness_tests {
         assert_eq!(ping_request("=/>ping quick"), Some(PingMode::Quick));
         assert_eq!(ping_request("=/>ping 1"), Some(PingMode::Total));
         assert_eq!(ping_request("=/>Ping 2"), Some(PingMode::General));
-        assert_eq!(ping_request("=/>ping 3"), Some(PingMode::Detail));
+        assert_eq!(ping_request("=/>ping 3"), Some(PingMode::Extended));
+        assert_eq!(ping_request("=/>ping 4"), Some(PingMode::Advanced));
+        assert_eq!(ping_request("=/>ping 5"), Some(PingMode::Detail));
         assert_eq!(ping_request("=/>ping detail"), Some(PingMode::Detail));
         for invalid in [
             "=/>ping detail extra",
             "=/>ping 0",
-            "=/>ping 4",
+            "=/>ping 6",
             "=/>ping 1 extra",
             "=/>restart",
             ".p",
@@ -2824,6 +2837,19 @@ mod readiness_tests {
             assert!(!general.contains("0.120 ms"));
             assert!(!general.contains("0.077 ms"));
             assert!(!general.contains("{{"));
+            let extended = timing.report(PingMode::Extended, plain);
+            assert_eq!(extended.matches(" ms · ").count(), 6);
+            assert!(extended.contains("0.120 ms"));
+            assert!(!extended.contains("0.077 ms"));
+            let advanced = timing.report(PingMode::Advanced, plain);
+            assert_eq!(advanced.matches(" ms · ").count(), 7);
+            assert!(advanced.contains("0.120 ms"));
+            assert!(advanced.contains("0.077 ms"));
+            assert!(!advanced.contains("no observado"));
+            let detail = timing.report(PingMode::Detail, plain);
+            assert_eq!(detail.matches(" ms · ").count(), 7);
+            assert!(detail.contains("no observado"));
+            assert!(!detail.contains("{{"));
         }
     }
 
