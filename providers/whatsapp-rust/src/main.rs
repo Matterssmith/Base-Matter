@@ -838,12 +838,13 @@ fn ping_symbol(score: f64) -> &'static str {
     }
 }
 
-fn rated_ping_ms(duration: Duration, good_ms: f64, plain: bool) -> String {
+fn rated_ping_ms(duration: Duration, good_ms: f64, plain: bool, width: usize) -> String {
     let score = ping_rating(duration, good_ms);
     let symbol = ping_symbol(score);
     if !plain {
-        let latency = duration.as_secs_f64() * 1000.0;
-        return format!("{latency:.3}\u{202f}ms {symbol}{score:.1}%");
+        let latency =
+            format!("{:>width$.3}", duration.as_secs_f64() * 1000.0).replace(' ', "\u{2007}");
+        return format!("{latency}\u{202f}ms {symbol}{score:.1}%");
     }
     // Preserve the existing plain-style alignment.
     let latency = format!("{:>8.3}", duration.as_secs_f64() * 1000.0).replace(' ', " ");
@@ -853,7 +854,11 @@ fn rated_ping_ms(duration: Duration, good_ms: f64, plain: bool) -> String {
 
 impl PingTiming {
     fn report(&self, mode: PingMode, plain: bool) -> String {
-        let total = rated_ping_ms(self.total, 10.0, plain);
+        // Align ordinary millisecond values without widening every row for long delays.
+        let width = format!("{:.3}", self.total.as_secs_f64() * 1000.0)
+            .len()
+            .clamp(5, 7);
+        let total = rated_ping_ms(self.total, 10.0, plain, width);
         if mode == PingMode::Total {
             return if plain {
                 format!("Pong\nTOTAL: {total}")
@@ -866,15 +871,15 @@ impl PingTiming {
                 .to_owned()
             };
         }
-        let socket = rated_ping_ms(self.socket, 10.0, plain);
-        let process = rated_ping_ms(self.process, 2.0, plain);
-        let local = rated_ping_ms(self.socket + self.process, 10.0, plain);
+        let socket = rated_ping_ms(self.socket, 10.0, plain, width);
+        let process = rated_ping_ms(self.process, 2.0, plain, width);
+        let local = rated_ping_ms(self.socket + self.process, 10.0, plain, width);
         let anti = self
             .anti
-            .map(|value| rated_ping_ms(value, 2.0, plain))
+            .map(|value| rated_ping_ms(value, 2.0, plain, width))
             .unwrap_or_else(|| "— · ⚪ N/A".to_owned());
-        let prepare = rated_ping_ms(self.prepare, 0.5, plain);
-        let send = rated_ping_ms(self.send, 10.0, plain);
+        let prepare = rated_ping_ms(self.prepare, 0.5, plain, width);
+        let send = rated_ping_ms(self.send, 10.0, plain, width);
         if plain {
             return match mode {
                 PingMode::General => format!(
@@ -2814,7 +2819,15 @@ mod readiness_tests {
             .contains("38.100 ms · 🟡  62.1%"));
         let styled = timing.report(PingMode::Detail, false);
         assert!(styled.contains("12.345\u{202f}ms 🔵82.7%"));
-        assert!(!styled.contains('\u{2007}'));
+        assert!(styled.contains("\u{2007}0.678\u{202f}ms"));
+        assert!(styled.contains("ⴵ 𝐒𝐨𝐜𝐤𝐞𝐭:"));
+        assert!(styled.contains("⚙︎ 𝐏𝐫𝐨𝐜𝐞𝐬𝐬:"));
+        assert!(styled.contains("⚿ 𝐀𝐧𝐭𝐢:"));
+        assert!(styled.contains("✧ 𝐋𝐨𝐜𝐚𝐥:"));
+        assert!(styled.contains("⧖ 𝐏𝐫𝐞𝐩:"));
+        assert!(styled.contains("⇄ 𝐒𝐞𝐧𝐝:"));
+        assert!(styled.contains("⚪ 𝐀𝐂𝐊 𝐖𝐀:"));
+        assert!(styled.contains("◇ 𝐄𝐝𝐢𝐜𝐢𝐨́𝐧:"));
         assert!(styled.lines().all(|line| line.chars().count() <= 40));
         assert!(styled.contains("𝐀𝐂𝐊 𝐖𝐀: no observado"));
         assert!(styled.contains("𝐄𝐝𝐢𝐜𝐢𝐨́𝐧: excluida"));

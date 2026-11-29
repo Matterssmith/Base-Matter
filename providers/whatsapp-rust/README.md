@@ -1,3 +1,9 @@
+## 2026-11-29 — Pong: símbolos y alineación compacta
+
+Se recuperan los símbolos originales de Socket, Process, Anti, Local, Prep, Send, ACK, Edición y TOTAL en los cuatro niveles de =/>ping. Se mantienen las filas compactas sin guías de puntos; se usan espacios de cifra para compensar aproximadamente el ancho de las etiquetas y un ancho numérico adaptable de 5 a 7 caracteres, sin truncar valores mayores ni introducir saltos explícitos. El engranaje usa variante de texto para ahorrar ancho. Las cifras, unidades y porcentajes conservan tipografía normal, tres decimales en ms, un decimal en el índice y siete colores. Estilo none, quick, mediciones, seguridad, sesión y permisos sin cambios. Se añaden aserciones de símbolos y alineación. El render proporcional del cliente no permite garantizar columnas exactas ni ausencia de ajuste en toda pantalla. CI y comprobación visual pendientes. README revisados: 2/2.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-11-29 — Ping compacto para WhatsApp
 
 Se compactan los cuatro niveles de =/>ping en estilo Matter: una fila por métrica, sin guías de puntos ni espacios de cifra; etiquetas decorativas con dos puntos, cifras ASCII con tres decimales y espacio estrecho no separable entre cifra y ms, color unido al porcentaje de un decimal. Se conserva el marco, TOTAL final destacado, semántica ACK/edición, curvas, permisos, sesión y ruta de medición. El estilo none y el modo quick histórico no cambian. Pruebas de longitud de filas representativas y contenido añadidas. WhatsApp decide los saltos visuales según dispositivo, tamaño de fuente y valores; comprobación en Android y CI pendientes. README revisados: 2/2.
