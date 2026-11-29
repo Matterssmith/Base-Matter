@@ -838,10 +838,14 @@ fn ping_symbol(score: f64) -> &'static str {
     }
 }
 
-fn rated_ping_ms(duration: Duration, good_ms: f64) -> String {
+fn rated_ping_ms(duration: Duration, good_ms: f64, plain: bool) -> String {
     let score = ping_rating(duration, good_ms);
     let symbol = ping_symbol(score);
-    // Figure spaces preserve normal digits while aligning decimal positions.
+    if !plain {
+        let latency = duration.as_secs_f64() * 1000.0;
+        return format!("{latency:.3}\u{202f}ms {symbol}{score:.1}%");
+    }
+    // Preserve the existing plain-style alignment.
     let latency = format!("{:>8.3}", duration.as_secs_f64() * 1000.0).replace(' ', " ");
     let percent = format!("{score:>5.1}").replace(' ', " ");
     format!("{latency} ms · {symbol} {percent}%")
@@ -849,7 +853,7 @@ fn rated_ping_ms(duration: Duration, good_ms: f64) -> String {
 
 impl PingTiming {
     fn report(&self, mode: PingMode, plain: bool) -> String {
-        let total = rated_ping_ms(self.total, 10.0);
+        let total = rated_ping_ms(self.total, 10.0, plain);
         if mode == PingMode::Total {
             return if plain {
                 format!("Pong\nTOTAL: {total}")
@@ -862,15 +866,15 @@ impl PingTiming {
                 .to_owned()
             };
         }
-        let socket = rated_ping_ms(self.socket, 10.0);
-        let process = rated_ping_ms(self.process, 2.0);
-        let local = rated_ping_ms(self.socket + self.process, 10.0);
+        let socket = rated_ping_ms(self.socket, 10.0, plain);
+        let process = rated_ping_ms(self.process, 2.0, plain);
+        let local = rated_ping_ms(self.socket + self.process, 10.0, plain);
         let anti = self
             .anti
-            .map(|value| rated_ping_ms(value, 2.0))
+            .map(|value| rated_ping_ms(value, 2.0, plain))
             .unwrap_or_else(|| "— · ⚪ N/A".to_owned());
-        let prepare = rated_ping_ms(self.prepare, 0.5);
-        let send = rated_ping_ms(self.send, 10.0);
+        let prepare = rated_ping_ms(self.prepare, 0.5, plain);
+        let send = rated_ping_ms(self.send, 10.0, plain);
         if plain {
             return match mode {
                 PingMode::General => format!(
@@ -2809,12 +2813,14 @@ mod readiness_tests {
             .unwrap()
             .contains("38.100 ms · 🟡  62.1%"));
         let styled = timing.report(PingMode::Detail, false);
-        assert!(styled.contains("12.345 ms · 🔵  82.7%"));
+        assert!(styled.contains("12.345\u{202f}ms 🔵82.7%"));
+        assert!(!styled.contains('\u{2007}'));
+        assert!(styled.lines().all(|line| line.chars().count() <= 40));
         assert!(styled.contains("𝐀𝐂𝐊 𝐖𝐀: no observado"));
         assert!(styled.contains("𝐄𝐝𝐢𝐜𝐢𝐨́𝐧: excluida"));
         let total_line = styled.lines().rev().nth(1).unwrap();
         assert!(total_line.contains("𝐓𝐎𝐓𝐀𝐋"));
-        assert!(total_line.ends_with("38.100 ms · 🟡  62.1%"));
+        assert!(total_line.ends_with("38.100\u{202f}ms 🟡62.1%"));
         assert!(!styled.contains('𝟎'));
         assert!(!styled.contains('*'));
         let private = PingTiming {
@@ -2823,21 +2829,26 @@ mod readiness_tests {
         };
         assert!(private.report(PingMode::Detail, false).contains("⚪ N/A"));
         for plain in [true, false] {
+            let unit = if plain { " ms · " } else { "\u{202f}ms " };
             let total = timing.report(PingMode::Total, plain);
-            assert_eq!(total.matches(" ms · ").count(), 1);
-            assert!(total.contains("38.100 ms · 🟡  62.1%"));
+            assert_eq!(total.matches(unit).count(), 1);
+            assert!(total.contains(if plain {
+                "38.100 ms · 🟡  62.1%"
+            } else {
+                "38.100\u{202f}ms 🟡62.1%"
+            }));
             let general = timing.report(PingMode::General, plain);
-            assert_eq!(general.matches(" ms · ").count(), 5);
-            assert!(!general.contains("0.120 ms"));
-            assert!(!general.contains("0.077 ms"));
+            assert_eq!(general.matches(unit).count(), 5);
+            assert!(!general.contains("0.120"));
+            assert!(!general.contains("0.077"));
             assert!(!general.contains("{{"));
             let advanced = timing.report(PingMode::Advanced, plain);
-            assert_eq!(advanced.matches(" ms · ").count(), 7);
-            assert!(advanced.contains("0.120 ms"));
-            assert!(advanced.contains("0.077 ms"));
+            assert_eq!(advanced.matches(unit).count(), 7);
+            assert!(advanced.contains("0.120"));
+            assert!(advanced.contains("0.077"));
             assert!(!advanced.contains("no observado"));
             let detail = timing.report(PingMode::Detail, plain);
-            assert_eq!(detail.matches(" ms · ").count(), 7);
+            assert_eq!(detail.matches(unit).count(), 7);
             assert!(detail.contains("no observado"));
             assert!(!detail.contains("{{"));
         }

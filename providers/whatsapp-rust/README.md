@@ -1,3 +1,9 @@
+## 2026-11-29 — Ping compacto para WhatsApp
+
+Se compactan los cuatro niveles de =/>ping en estilo Matter: una fila por métrica, sin guías de puntos ni espacios de cifra; etiquetas decorativas con dos puntos, cifras ASCII con tres decimales y espacio estrecho no separable entre cifra y ms, color unido al porcentaje de un decimal. Se conserva el marco, TOTAL final destacado, semántica ACK/edición, curvas, permisos, sesión y ruta de medición. El estilo none y el modo quick histórico no cambian. Pruebas de longitud de filas representativas y contenido añadidas. WhatsApp decide los saltos visuales según dispositivo, tamaño de fuente y valores; comprobación en Android y CI pendientes. README revisados: 2/2.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-11-29 — Ping: cuatro niveles definitivos
 
 Por solicitud del propietario se reduce =/>ping a cuatro niveles. Nivel 1 TOTAL; nivel 2 Socket/Process/Local/Send y TOTAL; nivel 3 añade Anti y Prep; nivel 4 añade estados ACK no observado y edición excluida. =/>ping sin argumentos y detalle equivalen al nivel 4. Nivel 5 ya no se admite. Se conserva =/>ping quick para comparación local sin edición; prefijo único =/>. Sin cambios en métricas, curva porcentual, estilo, permisos, sesiones ni seguridad. Se retira la plantilla intermedia redundante y se actualizan las pruebas. CI y prueba real del nuevo commit pendientes. README revisados: 2/2.
