@@ -77,7 +77,7 @@ main() {
         fi
         return
       fi
-      bash "$root/scripts/matter-baileys-pilot.sh" --run
+      bash "$root/scripts/matter-baileys-maintenance.sh" --run
       return ;;
   esac
   if [[ ! -f "$launcher" || -L "$launcher" ]]; then
