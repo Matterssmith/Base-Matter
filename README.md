@@ -3344,3 +3344,10 @@ El propietario solicita que =/>set sin cita en grupos consulte el chat; cita del
 
 Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
+
+
+## 2026-11-30 — Baileys pilot: consultas de estado
+
+Se amplía la lista estricta del piloto con `=/>anti`, `=/>anti --chat`, `=/>bot` y `=/>vault status` / `=/>vault` (Vault únicamente en self-chat). La autorización y firma permanecen en el controlador compartido. No se habilitan mutaciones ni mantenimiento; CI y prueba real pendientes. README raíz y del proveedor anterior revisados; el proveedor activo no cambia.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

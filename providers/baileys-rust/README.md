@@ -89,3 +89,10 @@ Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 ## Piloto aislado (no producción)
 
 `cargo run --manifest-path providers/baileys-rust/Cargo.toml -- --help` no abre conexión. `--check` exige variables del contrato IPC y MATTER_WA_BAILEYS_AUTH_DIR, una carpeta privada con credenciales Baileys registradas y ya verificadas localmente. No convierte SQLite ni crea credenciales. `--resume-only` exige opt-in adicional MATTER_WA_BAILEYS_PILOT=1 y que el proveedor anterior esté detenido; se adquiere su mismo lease y otro propio. Debe ejecutarse con umask 077 y un controlador local activo. Sólo se aceptan lecturas del dueño en self-chat. No iniciar en producción ni usar como actualización automática. HTML exige opt-in adicional MATTER_WA_BAILEYS_HTML_PILOT=1 y la confirmación visual independiente del envío. No se habilita pairing. No se toca Vault.
+
+
+## 2026-11-30 — Baileys pilot: consultas de estado
+
+Se amplía la lista estricta del piloto con `=/>anti`, `=/>anti --chat`, `=/>bot` y `=/>vault status` / `=/>vault` (Vault únicamente en self-chat). La autorización y firma permanecen en el controlador compartido. No se habilitan mutaciones ni mantenimiento; CI y prueba real pendientes. README raíz y del proveedor anterior revisados; el proveedor activo no cambia.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

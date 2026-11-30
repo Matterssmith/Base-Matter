@@ -29,6 +29,9 @@ fn pilot_readonly(command: &str) -> bool {
     }
     let parts: Vec<_> = command.split_whitespace().collect();
     match parts.as_slice() {
+        ["=/>anti"] | ["=/>anti", "--chat"] => true,
+        ["=/>bot"] => true,
+        ["=/>vault"] | ["=/>vault", "status"] => true,
         ["=/>status" | "=/>estado" | "=/>menu" | "=/>menú" | "=/>help" | "=/>h" | "=/>ayuda" | "=/>credits" | "=/>creditos" | "=/>créditos"] => true,
         ["=/>menu" | "=/>menú", "web" | "classic" | "matter" | "buttons" | "all" | "ia" | "anti" | "antis" | "config" | "downloads" | "economy" | "fun" | "gacha" | "games" | "group" | "info" | "links" | "main" | "mode" | "owner" | "profile" | "reactions" | "search" | "sockets" | "system" | "utils" | "set"] => true,
         ["=/>menu" | "=/>menú", "page", "1" | "2" | "3"] => true,
@@ -129,7 +132,7 @@ async fn handle(
     let Some(text) = message_text(&message) else {
         return Ok(());
     };
-    if !pilot_readonly(text) {
+    if !pilot_readonly(text) || (chat.ends_with("@g.us") && text.split_whitespace().next() == Some("=/>vault")) {
         return Ok(());
     }
     let Some(frame) = admit_text(config, &message, false, &pn, lid.as_deref())? else {
@@ -326,6 +329,13 @@ mod tests {
         }
         assert!(pilot_readonly("=/>menu web"));
         assert!(pilot_readonly("=/>status"));
+        assert!(pilot_readonly("=/>anti"));
+        assert!(pilot_readonly("=/>anti --chat"));
+        assert!(pilot_readonly("=/>bot"));
+        assert!(pilot_readonly("=/>vault status"));
+        assert!(!pilot_readonly("=/>anti on"));
+        assert!(!pilot_readonly("=/>anti --global"));
+        assert!(!pilot_readonly("=/>vault test"));
         assert!(pilot_readonly("=/>menu ia"));
         assert!(pilot_readonly("=/>help ping"));
         assert!(pilot_readonly("=/>ping 1"));
