@@ -54,5 +54,9 @@
   [
     "                    creds.registered = true;",
     "                    creds.registered = true;\n                    creds.pairing_code = None;"
+  ],
+  [
+    "                let _ = self.send_passive_iq(true).await;",
+    "                // The reader must remain free to receive the IQ response.\n                let passive_socket = self.clone();\n                tokio::spawn(async move {\n                    let _ = passive_socket.send_passive_iq(true).await;\n                });"
   ]
 ]
