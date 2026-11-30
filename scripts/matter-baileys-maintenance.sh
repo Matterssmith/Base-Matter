@@ -47,7 +47,7 @@ stage() {
   case "$url" in https://github.com/Matterssmith/Base-Matter|https://github.com/Matterssmith/Base-Matter.git|git@github.com:Matterssmith/Base-Matter.git) ;; *) return 1;; esac
   before="$(git -C "$root" rev-parse HEAD)" || return 1
   printf '%s\n' FETCH > "$recovery/update.phase"
-  if ! (cd "$root" && GIT_TERMINAL_PROMPT=0 git fetch origin alpha && git merge --ff-only FETCH_HEAD) >"$recovery/update.log" 2>&1; then return 1; fi
+  if ! (cd "$root" && GIT_TERMINAL_PROMPT=0 timeout 60s git fetch --no-tags origin refs/heads/alpha:refs/remotes/origin/alpha && git merge-base --is-ancestor HEAD refs/remotes/origin/alpha && git merge --ff-only refs/remotes/origin/alpha) >"$recovery/update.log" 2>&1; then return 1; fi
   after="$(git -C "$root" rev-parse HEAD)" || return 1
   printf '%s\n' BUILD > "$recovery/update.phase"
   if ! snapshot "$after"; then
