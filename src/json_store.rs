@@ -146,10 +146,24 @@ impl JsonStore {
     where
         T: DeserializeOwned + Serialize,
     {
+        self.transaction_if_changed(|state| change(state).map(|result| (result, true)))
+    }
+
+    /// A false change flag leaves the original document untouched.
+    /// The callback must not perform external side effects.
+    pub fn transaction_if_changed<T, R>(
+        &self,
+        change: impl FnOnce(&mut T) -> Result<(R, bool)>,
+    ) -> Result<R>
+    where
+        T: DeserializeOwned + Serialize,
+    {
         let _lock = self.lock()?;
         let mut state: T = self.read()?;
-        let result = change(&mut state)?;
-        self.write(&state)?;
+        let (result, changed) = change(&mut state)?;
+        if changed {
+            self.write(&state)?;
+        }
         Ok(result)
     }
 }

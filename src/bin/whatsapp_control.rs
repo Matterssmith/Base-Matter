@@ -145,12 +145,12 @@ fn private_database(name: &str) -> Result<PathBuf> {
 fn main() -> Result<()> {
     let action = env::args().nth(1).unwrap_or_else(|| "--help".into());
     if action == "--help" {
-        println!("Base-Matter WhatsApp control: --check, --init once, then --serve on loopback. No QR or Bot-Matter runtime. Only status responds in disabled chats. Local recovery: --set-chat-policy self|group|private|channel|community|--mod|GROUP_JID on|off|inherit.");
+        println!("Base-Matter WhatsApp control: --check, --init once, then --serve on loopback. No QR or Bot-Matter runtime. Only status responds in disabled chats. Local recovery: --set-chat-policy self|group|private|channel|community|--mod|GROUP_JID on|off|inherit. Offline migration: --import-replay-json (all writers stopped; never activates JSON).");
         return Ok(());
     }
     if !matches!(
         action.as_str(),
-        "--init" | "--serve" | "--check" | "--set-chat-policy"
+        "--init" | "--serve" | "--check" | "--set-chat-policy" | "--import-replay-json"
     ) {
         bail!("Unknown controller operation");
     }
@@ -213,6 +213,15 @@ fn main() -> Result<()> {
     // has been published remotely.
     let lock = activation_path.with_extension("controller.lock");
     let _lease = ExclusiveLock::acquire(lock)?;
+    if action == "--import-replay-json" {
+        if env::args().len() != 2 || !replay_path.is_file() {
+            bail!("Offline import requires an existing replay database and no extra arguments");
+        }
+        let target = replay_path.with_extension("json");
+        InboundReplayStore::import_sqlite_to_json(&replay_path, &target, replay_key)?;
+        println!("MATTER_INBOUND_REPLAY_JSON=IMPORTED_VERIFIED_NOT_ACTIVE");
+        return Ok(());
+    }
     if action == "--set-chat-policy" {
         let arguments: Vec<_> = env::args().skip(2).collect();
         let [scope, value] = arguments.as_slice() else {
