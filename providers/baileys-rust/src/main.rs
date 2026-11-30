@@ -20,7 +20,7 @@ use matter_baileys_rust::{
     rich_menu_fixture,
     session::{read_existing, verify_identity},
 };
-use std::{env, path::PathBuf, sync::Arc, time::{Duration, Instant}};
+use std::{collections::VecDeque, env, path::PathBuf, sync::Arc, time::{Duration, Instant}};
 use tokio::{net::TcpStream, time::timeout};
 
 fn pilot_readonly(command: &str) -> bool {
@@ -105,6 +105,55 @@ async fn send_pong(
     Ok(())
 }
 
+// Correlate only messages emitted by this pilot. Never print IDs or server error strings.
+#[derive(Default)]
+struct RichDiagnostics {
+    pending: VecDeque<(String, String, &'static str)>,
+}
+
+impl RichDiagnostics {
+    fn remember(&mut self, chat: &str, id: &str, kind: &'static str) {
+        if id.is_empty() {
+            return;
+        }
+        if self.pending.len() >= 128 {
+            self.pending.pop_front();
+        }
+        self.pending.push_back((chat.to_owned(), id.to_owned(), kind));
+    }
+
+    fn lookup(&self, chat: Option<&str>, id: Option<&str>, from_me: Option<bool>) -> Option<&'static str> {
+        if from_me != Some(true) {
+            return None;
+        }
+        self.pending.iter().rev().find_map(|(c, i, kind)| {
+            (Some(c.as_str()) == chat && Some(i.as_str()) == id).then_some(*kind)
+        })
+    }
+
+    fn observe(&self, event: &RecvEvent) {
+        let (key, state) = match event {
+            RecvEvent::BadAck { key, .. } => (key, "SERVER_REJECTED"),
+            RecvEvent::MessageStatusUpdate { key, status, .. } => {
+                use baileys_rs::proto::web_message_info::Status;
+                let state = match *status {
+                    x if x == Status::ServerAck as i32 => "SERVER_ACK",
+                    x if x == Status::DeliveryAck as i32 => "DELIVERY_ACK",
+                    x if x == Status::Read as i32 => "READ_ACK",
+                    x if x == Status::Played as i32 => "PLAYED_ACK",
+                    _ => return,
+                };
+                (key, state)
+            }
+            RecvEvent::MessageReceiptUpdate { key, .. } => (key, "PARTICIPANT_RECEIPT"),
+            _ => return,
+        };
+        if let Some(kind) = self.lookup(key.remote_jid.as_deref(), key.id.as_deref(), key.from_me) {
+            println!("MATTER_BAILEYS_RICH={kind}:{state}; RENDER_UNVERIFIED");
+        }
+    }
+}
+
 async fn handle(
     messages: &MessagesSocket,
     config: &Config,
@@ -113,6 +162,7 @@ async fn handle(
     html: bool,
     buttons: bool,
     test_group: Option<&str>,
+    diagnostics: &mut RichDiagnostics,
 ) -> Result<()> {
     let received_at = Instant::now();
     if is_offline {
@@ -158,10 +208,15 @@ async fn handle(
     if buttons && matches!(mode.as_deref(), Some("classic" | "matter" | "buttons")) {
         let cards = matter_baileys_rust::ui::navigation_cards(&body, mode.as_deref().unwrap_or("classic"), &items)?;
         for card in cards {
-            timeout(
+            let sent = timeout(
                 Duration::from_secs(20),
                 messages.send_message(&chat, AnyMessageContent::Raw(card), MessageGenerationOptions::default()),
             ).await?.map_err(|_| anyhow!("Baileys native menu send rejected"))?;
+            if sent.key.from_me == Some(true) && sent.key.remote_jid.as_deref() == Some(chat.as_str()) {
+                if let Some(id) = sent.key.id.as_deref() {
+                    diagnostics.remember(&chat, id, "BUTTONS");
+                }
+            }
         }
         println!("MATTER_BAILEYS_BUTTONS=SDK_RETURNED_RENDER_UNVERIFIED");
         return Ok(());
@@ -175,13 +230,18 @@ async fn handle(
     } else {
         AnyMessageContent::Text(body)
     };
-    timeout(
+    let sent = timeout(
         Duration::from_secs(20),
         messages.send_message(&chat, content, MessageGenerationOptions::default()),
     )
     .await?
     .map_err(|_| anyhow!("Baileys send rejected"))?;
     if wants_html {
+        if sent.key.from_me == Some(true) && sent.key.remote_jid.as_deref() == Some(chat.as_str()) {
+            if let Some(id) = sent.key.id.as_deref() {
+                diagnostics.remember(&chat, id, "HTML");
+            }
+        }
         println!("MATTER_BAILEYS_HTML=SDK_RETURNED_RENDER_UNVERIFIED");
     } else {
         println!("MATTER_BAILEYS_TEXT=SDK_RETURNED");
@@ -259,6 +319,7 @@ async fn run() -> Result<()> {
     let html = env::var("MATTER_WA_BAILEYS_HTML_PILOT").as_deref() == Ok("1");
     let buttons = env::var("MATTER_WA_BAILEYS_BUTTONS_PILOT").as_deref() == Ok("1");
     let mut opened = false;
+    let mut diagnostics = RichDiagnostics::default();
     let deadline = tokio::time::sleep(Duration::from_secs(60));
     tokio::pin!(deadline);
     let (node_tx, mut node_rx) = tokio::sync::mpsc::channel(128);
@@ -307,8 +368,10 @@ async fn run() -> Result<()> {
                     }
                 },
                 event = recv_rx.recv(), if opened => {
-                    if let RecvEvent::MessageUpsert { message, is_offline } = event? {
-                        if handle(&messages, &config, message, is_offline, html, buttons, test_group.as_deref()).await.is_err() {
+                    let event = event?;
+                    diagnostics.observe(&event);
+                    if let RecvEvent::MessageUpsert { message, is_offline } = event {
+                        if handle(&messages, &config, message, is_offline, html, buttons, test_group.as_deref(), &mut diagnostics).await.is_err() {
                             eprintln!("MATTER_BAILEYS_COMMAND=REJECTED_OR_UNCERTAIN");
                         }
                     }
@@ -334,6 +397,22 @@ async fn main() -> std::process::ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rich_diagnostics_are_bounded_and_match_own_destination() {
+        let mut d = RichDiagnostics::default();
+        d.remember("a", "id", "HTML");
+        assert_eq!(d.lookup(Some("a"), Some("id"), Some(true)), Some("HTML"));
+        assert_eq!(d.lookup(Some("b"), Some("id"), Some(true)), None);
+        assert_eq!(d.lookup(Some("a"), Some("id"), Some(false)), None);
+        assert_eq!(d.lookup(Some("a"), None, Some(true)), None);
+        for i in 0..128 {
+            d.remember("a", &i.to_string(), "BUTTONS");
+        }
+        assert_eq!(d.pending.len(), 128);
+        assert_eq!(d.lookup(Some("a"), Some("id"), Some(true)), None);
+        assert_eq!(d.lookup(Some("a"), Some("127"), Some(true)), Some("BUTTONS"));
+    }
 
     #[test]
     fn pilot_rejects_mutations_and_global_operations() {
