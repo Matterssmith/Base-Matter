@@ -36,22 +36,27 @@ snapshot() {
   snapshot_valid "$d"
 }
 stage() {
-  local fd after url
-  [[ ! -L "$recovery/stage.lock" && ! -L "$recovery/update.log" ]] || return 1
+  local fd before after url active
+  [[ ! -L "$recovery/stage.lock" && ! -L "$recovery/update.log" && ! -L "$recovery/update.phase" ]] || return 1
   exec {fd}>"$recovery/stage.lock"
   flock -n "$fd" || return 1
   [[ "$(git -C "$root" symbolic-ref --quiet --short HEAD)" == alpha ]] || return 1
+  printf '%s\n' PREFLIGHT > "$recovery/update.phase"
   git -C "$root" diff --quiet HEAD -- || return 1
   url="$(git -C "$root" remote get-url origin)" || return 1
   case "$url" in https://github.com/Matterssmith/Base-Matter|https://github.com/Matterssmith/Base-Matter.git|git@github.com:Matterssmith/Base-Matter.git) ;; *) return 1;; esac
+  before="$(git -C "$root" rev-parse HEAD)" || return 1
+  printf '%s\n' FETCH > "$recovery/update.phase"
   if ! (cd "$root" && GIT_TERMINAL_PROMPT=0 git fetch origin alpha && git merge --ff-only FETCH_HEAD) >"$recovery/update.log" 2>&1; then return 1; fi
   after="$(git -C "$root" rev-parse HEAD)" || return 1
+  printf '%s\n' BUILD > "$recovery/update.phase"
   if ! snapshot "$after"; then
     bash "$root/scripts/matter-baileys-pilot.sh" --pilot-build >>"$recovery/update.log" 2>&1 || return 1
     snapshot "$after" >>"$recovery/update.log" 2>&1 || return 1
   fi
   atomic_text "$recovery/staged" "$after" || return 1
-  printf '%s\n' "$after"
+  printf '%s\n' VERIFIED > "$recovery/update.phase"
+  printf '%s\n%s\n' "$before" "$after"
 }
 run_snapshot() {
   local sha="$1" d="$recovery/$1"
@@ -97,7 +102,7 @@ main() {
         next="$active"
         if [[ "$status" == 75 ]] && safe_file "$recovery/staged"; then
           next="$(cat "$recovery/staged")"
-          if ! valid_sha "$next" || ! snapshot_valid "$recovery/$next"; then next="$active"; atomic_text "$result" failed; else atomic_text "$result" restarted; fi
+          if ! valid_sha "$next" || ! snapshot_valid "$recovery/$next" || [[ "$next" != "$(git -C "$root" rev-parse HEAD)" ]]; then next="$active"; atomic_text "$result" failed; else atomic_text "$result" restarted; fi
         elif [[ "$status" == 77 ]]; then atomic_text "$result" reloaded
         else atomic_text "$result" restarted
         fi
