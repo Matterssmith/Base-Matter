@@ -1,4 +1,4 @@
-//! Isolated read-only transport pilot for self-chat and one explicitly selected test group.
+//! Authenticated Baileys transport with normal chat routing and optional restricted pilot.
 //! Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 use anyhow::{anyhow, bail, Result};
@@ -55,6 +55,14 @@ fn pilot_destination(raw: &str, from_me: bool, pn: &str, lid: Option<&str>, test
     }
     let chat = matter_baileys_rust::admission::canonical_user(raw)?;
     (chat == pn || lid == Some(chat.as_str())).then_some(chat)
+}
+
+fn normal_destination(raw: &str, from_me: bool, pn: &str, lid: Option<&str>) -> Option<String> {
+    if valid_test_group(raw) {
+        return Some(raw.to_owned());
+    }
+    let chat = matter_baileys_rust::admission::canonical_user(raw)?;
+    (!from_me || chat == pn || lid == Some(chat.as_str())).then_some(chat)
 }
 
 async fn send_pong(
@@ -162,6 +170,7 @@ async fn handle(
     html: bool,
     buttons: bool,
     test_group: Option<&str>,
+    normal: bool,
     diagnostics: &mut RichDiagnostics,
 ) -> Result<()> {
     let received_at = Instant::now();
@@ -176,13 +185,18 @@ async fn handle(
     let Some(from_me) = message.key.from_me else {
         return Ok(());
     };
-    let Some(chat) = pilot_destination(chat, from_me, &pn, lid.as_deref(), test_group) else {
+    let destination = if normal {
+        normal_destination(chat, from_me, &pn, lid.as_deref())
+    } else {
+        pilot_destination(chat, from_me, &pn, lid.as_deref(), test_group)
+    };
+    let Some(chat) = destination else {
         return Ok(());
     };
     let Some(text) = message_text(&message) else {
         return Ok(());
     };
-    if !pilot_readonly(text) || (chat.ends_with("@g.us") && text.split_whitespace().next() == Some("=/>vault")) {
+    if (!normal && !pilot_readonly(text)) || (chat.ends_with("@g.us") && text.split_whitespace().next() == Some("=/>vault")) {
         return Ok(());
     }
     let Some(frame) = admit_text(config, &message, false, &pn, lid.as_deref())? else {
@@ -205,7 +219,13 @@ async fn handle(
         ControlAck::AppliedWithMenuItems { message, mode, items } => (message, mode, items),
         _ => return Ok(()),
     };
-    if buttons && matches!(mode.as_deref(), Some("classic" | "matter" | "buttons")) {
+    if normal && matches!(text.trim(), "=/>update" | "=/>restart" | "=/>reload") {
+        let notice = "Mantenimiento autorizado; el supervisor Baileys aún no ejecuta esta operación. Usa la consola local.";
+        timeout(Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Text(notice.into()), MessageGenerationOptions::default())).await?.map_err(|_| anyhow!("Maintenance notice send rejected"))?;
+        return Ok(());
+    }
+    let explicit_classic = matches!(text.trim(), "=/>menu classic" | "=/>menú classic");
+    if buttons && !explicit_classic && matches!(mode.as_deref(), Some("classic" | "matter" | "buttons")) {
         let cards = matter_baileys_rust::ui::navigation_cards(&body, mode.as_deref().unwrap_or("classic"), &items)?;
         for card in cards {
             let sent = timeout(
@@ -221,9 +241,8 @@ async fn handle(
         println!("MATTER_BAILEYS_BUTTONS=SDK_RETURNED_RENDER_UNVERIFIED");
         return Ok(());
     }
-    // HTML remains restricted to the authenticated owner's self-chat until
-    // client rendering is verified. Group replies are plain text.
-    let wants_html = mode.as_deref() == Some("web") && html && !chat.ends_with("@g.us");
+    // Normal mode attempts native HTML in any authorized chat; render is unverified.
+    let wants_html = mode.as_deref() == Some("web") && html && (normal || !chat.ends_with("@g.us"));
     let content = if wants_html {
         let rich = rich_menu_fixture(&body).ok_or_else(|| anyhow!("HTML fixture rejected"))?;
         AnyMessageContent::Raw(rich)
@@ -261,6 +280,7 @@ async fn run() -> Result<()> {
         bail!("Explicit --check, --resume-only or --pair-code required");
     }
     let config = Config::from_env()?;
+    let normal = env::var("MATTER_WA_BAILEYS_NORMAL").as_deref() == Ok("1");
     let test_group = match env::var("MATTER_WA_BAILEYS_TEST_GROUP") {
         Ok(value) if valid_test_group(&value) => Some(value),
         Err(env::VarError::NotPresent) => None,
@@ -284,7 +304,7 @@ async fn run() -> Result<()> {
         println!("MATTER_BAILEYS_PREFLIGHT=STORED_IDENTITY_ONLY; no connection opened");
         return Ok(());
     }
-    if env::var("MATTER_WA_BAILEYS_PILOT").as_deref() != Ok("1") {
+    if !normal && env::var("MATTER_WA_BAILEYS_PILOT").as_deref() != Ok("1") {
         bail!("Explicit pilot opt-in missing");
     }
     let _shared = SessionLease::acquire(&config.session_db)?;
@@ -349,7 +369,9 @@ async fn run() -> Result<()> {
                             Some(ConnectionState::Open) => {
                                 verify_identity(&messages.socket.creds().await, &config)?;
                                 opened = true;
-                                if test_group.is_some() {
+                                if normal {
+                                    println!("MATTER_BAILEYS=CONNECTED_NORMAL");
+                                } else if test_group.is_some() {
                                     println!("MATTER_BAILEYS_PILOT=CONNECTED_READONLY_SELF_AND_TEST_GROUP");
                                 } else {
                                     println!("MATTER_BAILEYS_PILOT=CONNECTED_READONLY_SELF_CHAT");
@@ -371,7 +393,7 @@ async fn run() -> Result<()> {
                     let event = event?;
                     diagnostics.observe(&event);
                     if let RecvEvent::MessageUpsert { message, is_offline } = event {
-                        if handle(&messages, &config, message, is_offline, html, buttons, test_group.as_deref(), &mut diagnostics).await.is_err() {
+                        if handle(&messages, &config, message, is_offline, html, buttons, test_group.as_deref(), normal, &mut diagnostics).await.is_err() {
                             eprintln!("MATTER_BAILEYS_COMMAND=REJECTED_OR_UNCERTAIN");
                         }
                     }
@@ -436,6 +458,18 @@ mod tests {
         assert!(!pilot_readonly("=/>help --quoted payload"));
         assert!(!pilot_readonly("=/>status --global"));
         assert!(!pilot_readonly("=/>menu owner extra"));
+    }
+
+    #[test]
+    fn normal_destinations_accept_groups_and_incoming_private_chats() {
+        let pn = "5215512345678@s.whatsapp.net";
+        let group = "120363123456789@g.us";
+        let other = "123456789@lid";
+        assert_eq!(normal_destination(group, false, pn, None).as_deref(), Some(group));
+        assert_eq!(normal_destination(group, true, pn, None).as_deref(), Some(group));
+        assert_eq!(normal_destination(other, false, pn, None).as_deref(), Some(other));
+        assert!(normal_destination(other, true, pn, None).is_none());
+        assert!(normal_destination("status@broadcast", false, pn, None).is_none());
     }
 
     #[test]
