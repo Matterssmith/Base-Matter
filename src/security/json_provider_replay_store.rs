@@ -53,7 +53,10 @@ pub struct JsonProviderAssertionReplayStore {
 impl JsonProviderAssertionReplayStore {
     pub fn initialize(path: impl AsRef<Path>) -> Result<Self> {
         let store = JsonStore::new(path)?;
-        store.initialize(&State { version: 1, entries: Vec::new() })?;
+        store.initialize(&State {
+            version: 1,
+            entries: Vec::new(),
+        })?;
         Ok(Self { store })
     }
 
@@ -78,7 +81,10 @@ impl JsonProviderAssertionReplayStore {
                 expires_at: row.get(3)?,
             })
         })?;
-        let state = State { version: 1, entries: rows.collect::<rusqlite::Result<Vec<_>>>()? };
+        let state = State {
+            version: 1,
+            entries: rows.collect::<rusqlite::Result<Vec<_>>>()?,
+        };
         validate(&state)?;
         let store = JsonStore::new(target)?;
         store.initialize(&state)?;
@@ -96,8 +102,11 @@ impl ProviderAssertionReplayStore for JsonProviderAssertionReplayStore {
         now: i64,
         capacity: usize,
     ) -> Result<()> {
-        if !valid_identifier(vault_id) || !valid_identifier(audience)
-            || !valid_identifier(assertion_id) || expires_at <= now || capacity == 0
+        if !valid_identifier(vault_id)
+            || !valid_identifier(audience)
+            || !valid_identifier(assertion_id)
+            || expires_at <= now
+            || capacity == 0
         {
             bail!("Invalid replay record");
         }
@@ -105,10 +114,17 @@ impl ProviderAssertionReplayStore for JsonProviderAssertionReplayStore {
             validate(state)?;
             state.entries.retain(|entry| entry.expires_at > now);
             let scope = |entry: &&Entry| entry.vault_id == vault_id && entry.audience == audience;
-            if state.entries.iter().filter(scope).any(|entry| entry.assertion_id == assertion_id) {
+            if state
+                .entries
+                .iter()
+                .filter(scope)
+                .any(|entry| entry.assertion_id == assertion_id)
+            {
                 bail!("Provider assertion replay detected");
             }
-            if state.entries.iter().filter(scope).count() >= capacity || state.entries.len() >= MAX_ENTRIES {
+            if state.entries.iter().filter(scope).count() >= capacity
+                || state.entries.len() >= MAX_ENTRIES
+            {
                 bail!("Provider replay capacity reached");
             }
             state.entries.push(Entry {

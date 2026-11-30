@@ -46,7 +46,9 @@ impl JsonStore {
     /// Only an existing, canonical, private directory is accepted.
     pub fn new(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref();
-        let parent = path.parent().ok_or_else(|| anyhow!("Missing JSON storage directory"))?;
+        let parent = path
+            .parent()
+            .ok_or_else(|| anyhow!("Missing JSON storage directory"))?;
         if !path.is_absolute() || fs::canonicalize(parent)? != parent || !parent.is_dir() {
             bail!("JSON storage directory must be absolute and canonical");
         }
@@ -57,7 +59,10 @@ impl JsonStore {
                 bail!("JSON storage directory must be private");
             }
         }
-        let name = path.file_name().and_then(|s| s.to_str()).ok_or_else(|| anyhow!("Invalid JSON file name"))?;
+        let name = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .ok_or_else(|| anyhow!("Invalid JSON file name"))?;
         if !name.ends_with(".json") {
             bail!("JSON storage filename must end in .json");
         }
@@ -82,7 +87,9 @@ impl JsonStore {
     fn read<T: DeserializeOwned>(&self) -> Result<T> {
         private_file(&self.path)?;
         let mut bytes = Vec::new();
-        File::open(&self.path)?.take(MAX_BYTES + 1).read_to_end(&mut bytes)?;
+        File::open(&self.path)?
+            .take(MAX_BYTES + 1)
+            .read_to_end(&mut bytes)?;
         if bytes.len() as u64 > MAX_BYTES {
             bail!("JSON storage exceeds size limit");
         }
@@ -96,7 +103,10 @@ impl JsonStore {
         }
         let mut nonce = [0u8; 16];
         getrandom::fill(&mut nonce).map_err(|_| anyhow!("JSON storage nonce unavailable"))?;
-        let parent = self.path.parent().ok_or_else(|| anyhow!("Missing JSON directory"))?;
+        let parent = self
+            .path
+            .parent()
+            .ok_or_else(|| anyhow!("Missing JSON directory"))?;
         let tmp = parent.join(format!(".matter-json-{}.tmp", hex::encode(nonce)));
         let mut file = private_open(&tmp, true)?;
         let result = (|| -> Result<()> {
