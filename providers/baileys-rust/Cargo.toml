@@ -16,3 +16,6 @@ serde = { version = "1.0", features = ["derive"] }
 sha2 = "0.10"
 tokio = { version = "1", features = ["net", "io-util", "time", "sync", "macros", "rt-multi-thread"] }
 zeroize = "1.8"
+
+base64 = "0.22"
+rand = "0.8"

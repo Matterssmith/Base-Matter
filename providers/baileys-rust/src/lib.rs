@@ -7,6 +7,7 @@ pub mod admission;
 pub mod ipc;
 pub mod ping;
 pub mod pairing_gate;
+pub mod pairing_wire;
 pub mod session;
 pub mod ui;
 pub mod wallpaper;
