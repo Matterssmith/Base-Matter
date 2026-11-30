@@ -9,3 +9,10 @@ license = "MIT"
 baileys-rs = { git = "https://github.com/LuferOS/Baileys-Rust.git", rev = "d8e1d41d1b2bb2301385aaa28e196c0fb6855367" }
 prost = "0.13"
 serde_json = "1"
+anyhow = "1.0"
+hex = "0.4"
+hmac = "0.12"
+serde = { version = "1.0", features = ["derive"] }
+sha2 = "0.10"
+tokio = { version = "1", features = ["net", "io-util", "time", "macros", "rt-multi-thread"] }
+zeroize = "1.8"

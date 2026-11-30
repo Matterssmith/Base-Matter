@@ -1,5 +1,10 @@
-//! Offline Rich HTML compatibility probe. No socket, credentials or send.
+//! Offline Rich HTML and signed control bridge. No live WhatsApp socket.
 //! Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+#[path = "../../common/control.rs"]
+pub mod control;
+pub mod admission;
+pub mod ipc;
 
 use baileys_rs::proto::Message;
 use baileys_rs::utils::{attach_experimental_context, AiRichBuilder};

@@ -20,6 +20,19 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  baileys-rust-offline:
+    name: LuferOS Baileys-Rust provider checks (offline)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - run: cargo check --manifest-path providers/baileys-rust/Cargo.toml --all-targets
+      - run: cargo test --manifest-path providers/baileys-rust/Cargo.toml --all-targets
+
   baileys-offline:
     name: Baileys adapter offline verification
     runs-on: ubuntu-latest
