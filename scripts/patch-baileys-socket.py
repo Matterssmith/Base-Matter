@@ -12,8 +12,8 @@ BLOB = "b0d92f274886118ac5a92bb451f76a130dd38568"
 REL = "src/Socket/socket.rs"
 
 def main():
-    if len(sys.argv) != 3 or sys.argv[2] not in ("--apply", "--check"):
-        raise SystemExit("Usage: patch-baileys-socket.py SDK_DIR --apply|--check")
+    if len(sys.argv) != 3 or sys.argv[2] not in ("--apply", "--check", "--upgrade"):
+        raise SystemExit("Usage: patch-baileys-socket.py SDK_DIR --apply|--check|--upgrade")
     root = pathlib.Path(sys.argv[1]).resolve(strict=True)
     def git(*args):
         return subprocess.check_output(["git", "-C", str(root), *args])
@@ -25,7 +25,10 @@ def main():
         raise SystemExit("Unexpected SDK socket source")
     expected = original.decode("utf-8")
     pairs = json.loads((pathlib.Path(__file__).resolve().parent / "baileys-code-only-overlay.json").read_text())
+    previous = None
     for source, replacement in pairs:
+        if source == '                let _ = self.send_passive_iq(true).await;':
+            previous = expected.encode("utf-8")
         if expected.count(source) != 1:
             raise SystemExit("Overlay source mismatch")
         expected = expected.replace(source, replacement, 1)
@@ -37,6 +40,10 @@ def main():
     if sys.argv[2] == "--apply":
         if git("status", "--porcelain", "--untracked-files=all"):
             raise SystemExit("SDK checkout must be clean before overlay")
+        path.write_bytes(expected.encode("utf-8"))
+    if sys.argv[2] == "--upgrade" and previous is not None and path.read_bytes() == previous:
+        if git("status", "--porcelain", "--untracked-files=all").decode().splitlines() != [" M " + REL]:
+            raise SystemExit("Unexpected SDK changes before upgrade")
         path.write_bytes(expected.encode("utf-8"))
     if path.read_bytes() != expected.encode("utf-8"):
         raise SystemExit("SDK overlay mismatch")
