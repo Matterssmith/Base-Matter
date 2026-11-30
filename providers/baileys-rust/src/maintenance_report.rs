@@ -1,0 +1,224 @@
+//! Shared Matter maintenance reports and existing socket update policy.
+//! Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+use anyhow::{bail, Result};
+use std::{fs::{self, OpenOptions}, io::Write, path::{Path, PathBuf}};
+use matter_baileys_rust::classic_template::{self, ReportBlock, ReportRow};
+
+fn styled_sections(sections: &[(&str, &str)], plain: bool) -> Result<String> {
+    if sections
+        .iter()
+        .any(|(_, body)| body.is_empty() || body.chars().any(|c| c.is_control() && c != '\n'))
+    {
+        bail!("Invalid maintenance report");
+    }
+    let text = if plain {
+        sections
+            .iter()
+            .map(|(title, body)| format!("{title}\n{body}"))
+            .collect::<Vec<_>>()
+            .join("\n\n")
+    } else {
+        matter_baileys_rust::classic_template::maintenance_reports(sections)
+            .ok_or_else(|| anyhow::anyhow!("Invalid maintenance layout"))?
+    };
+    if text.len() > 3800 {
+        bail!("Maintenance report exceeds transport limit");
+    }
+    Ok(text)
+}
+
+pub fn styled(title: &str, body: &str, plain: bool) -> Result<String> {
+    styled_sections(&[(title, body)], plain)
+}
+
+/// The execution path, not the wording of a notice, decides which blocks exist.
+pub enum UpdateAction {
+    None,
+    Note(String),
+    Reload(String),
+}
+
+fn render_update_blocks(blocks: &[ReportBlock<'_>], plain: bool) -> Result<String> {
+    for block in blocks {
+        for row in &block.rows {
+            if std::iter::once(row.text)
+                .chain(row.children.iter().copied())
+                .any(|line| line.chars().any(char::is_control))
+            {
+                bail!("Invalid maintenance row");
+            }
+        }
+    }
+    let text = if plain {
+        let mut sections = Vec::new();
+        for block in blocks {
+            let mut lines = vec![block.title.to_owned()];
+            for row in &block.rows {
+                lines.push(row.text.to_owned());
+                lines.extend(row.children.iter().map(|line| format!("  {line}")));
+            }
+            sections.push(lines.join("\n"));
+        }
+        sections.join("\n\n")
+    } else {
+        classic_template::render_report_blocks(blocks)
+            .ok_or_else(|| anyhow::anyhow!("Invalid maintenance layout"))?
+    };
+    if text.len() > 3800 {
+        bail!("Maintenance report exceeds transport limit");
+    }
+    Ok(text)
+}
+
+fn update_blocks<'a>(
+    body: &'a str,
+    verification: Option<&'a str>,
+    action: &'a UpdateAction,
+    plain: bool,
+) -> Vec<ReportBlock<'a>> {
+    let mut summary = Vec::new();
+    let mut changes = Vec::new();
+    let mut tail = Vec::new();
+    let mut reading_changes = false;
+    let mut applied = false;
+    for line in body.lines() {
+        if line == "Cambios (máx. 5):" {
+            reading_changes = true;
+        } else if let Some(change) = line.strip_prefix("• ").filter(|_| reading_changes) {
+            changes.push(change);
+        } else {
+            reading_changes = false;
+            if let Some(count) = line.strip_prefix("Commits aplicados: ") {
+                applied = count.trim().parse::<u64>().is_ok_and(|count| count > 0);
+            }
+            if line.starts_with("Bot:") || line.starts_with("Duración:") {
+                tail.push(line);
+            } else {
+                summary.push(line);
+            }
+        }
+    }
+    let mut rows = summary.into_iter().map(ReportRow::line).collect::<Vec<_>>();
+    if applied {
+        if !changes.is_empty() {
+            rows.push(ReportRow {
+                text: if plain {
+                    "Cambios"
+                } else {
+                    classic_template::report_section_label("changes").unwrap_or("Cambios")
+                },
+                children: changes,
+            });
+        }
+        if let Some(verification) = verification.filter(|value| !value.trim().is_empty()) {
+            rows.push(ReportRow {
+                text: if plain {
+                    "Verificación"
+                } else {
+                    classic_template::report_section_label("verification").unwrap_or("Verificación")
+                },
+                children: verification.lines().collect(),
+            });
+        }
+    }
+    if let UpdateAction::Note(note) = action {
+        rows.extend(note.lines().map(ReportRow::line));
+    }
+    rows.extend(tail.into_iter().map(ReportRow::line));
+    let mut blocks = vec![ReportBlock {
+        title: "Update",
+        rows,
+    }];
+    match action {
+        UpdateAction::Reload(body) => blocks.push(ReportBlock {
+            title: "Reload",
+            rows: body.lines().map(ReportRow::line).collect(),
+        }),
+        UpdateAction::None | UpdateAction::Note(_) => {}
+    }
+    blocks
+}
+
+pub fn update_message(
+    body: &str,
+    verification: Option<&str>,
+    action: &UpdateAction,
+    plain: bool,
+) -> Result<String> {
+    render_update_blocks(&update_blocks(body, verification, action, plain), plain)
+}
+
+fn policy_path(session: &Path) -> Result<PathBuf> {
+    Ok(session
+        .parent()
+        .ok_or_else(|| anyhow::anyhow!("Missing private state"))?
+        .join("maintenance-update-policy"))
+}
+
+pub fn update_policy(session: &Path) -> Result<String> {
+    let path = policy_path(session)?;
+    match fs::symlink_metadata(&path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok("reload".into()),
+        Err(error) => Err(error.into()),
+        Ok(meta) => {
+            if !meta.is_file() || meta.len() > 16 {
+                bail!("Invalid policy file");
+            }
+            let value = fs::read_to_string(path)?;
+            match value.trim() {
+                "manual" | "restart" | "reload" => Ok(value.trim().to_owned()),
+                _ => bail!("Invalid update policy"),
+            }
+        }
+    }
+}
+
+/// Read the same persisted values as the individual set commands. The
+/// fixed query has no value argument and never writes alert configuration.
+pub fn set_update(session: &Path, command: &str) -> Result<String> {
+    let words: Vec<_> = command.split_whitespace().collect();
+    match words.as_slice() {
+        ["=/>set", "update"] => {}
+        ["=/>set", "update", mode @ ("manual" | "none" | "restart" | "reload")] => {
+            let mode = if *mode == "none" { "manual" } else { *mode };
+            let path = policy_path(session)?;
+            let _ = update_policy(session)?;
+            let temporary = path.with_extension("tmp");
+            let mut options = OpenOptions::new();
+            options.write(true).create_new(true);
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::OpenOptionsExt;
+                options.mode(0o600);
+            }
+            let mut file = options.open(&temporary)?;
+            let written = file
+                .write_all(mode.as_bytes())
+                .and_then(|()| file.sync_all())
+                .and_then(|()| fs::rename(&temporary, &path));
+            if let Err(error) = written {
+                let _ = fs::remove_file(temporary);
+                return Err(error.into());
+            }
+        }
+        _ => bail!("Invalid update policy command"),
+    }
+    let policy = update_policy(session)?;
+    Ok(format!(
+        "Modo: {policy}\nmanual: actualizar sin reiniciar.\nrestart: verificar y reiniciar automáticamente.\nreload (predeterminado): reconectar el socket con la misma versión; código Rust nuevo requiere restart."
+    ))
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn update_report_keeps_original_sections() {
+        let body = "Estado: Código actualizado\nCommits aplicados: 1\nCambios (máx. 5):\n• abc1234 fix: prueba\nDuración: 1s";
+        let output = update_message(body, Some("Integridad: OK"), &UpdateAction::Note("Activar: =/>restart".into()), false).unwrap();
+        assert!(output.contains("abc1234 fix: prueba"));
+        assert!(output.contains("Integridad: OK"));
+        assert!(output.contains("=/>restart"));
+    }
+}
