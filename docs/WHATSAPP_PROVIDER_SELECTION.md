@@ -1,3 +1,9 @@
+## 2026-11-29 — Selector de compilación Baileys-Rust
+
+Se corrige la diferencia exacta de rustfmt del replay inbound en CI 46337956737, job 141582571403. El selector `--provider baileys --check-only` ahora verifica y prueba la crate LuferOS Baileys-Rust, y `--build-only` compila su piloto sin conexión. Node.js deja de ser requisito de estas rutas; se conserva su prueba histórica aislada en CI hasta retirar el adaptador antiguo. El arranque operativo sigue bloqueado para Baileys mientras falte paridad, sesión y recuperación verificadas. No se toca ninguna sesión ni se cambia el backend activo. README revisados: 2/2. Nuevo CI pendiente.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-11-29 — Sustitución definitiva por Baileys-Rust
 
 Por decisión del propietario, el destino único de WhatsApp es LuferOS/Baileys-Rust (crate baileys-rs 0.1.0), revisión d8e1d41d1b2bb2301385aaa28e196c0fb6855367, Apache-2.0. El adaptador Node.js offline anterior no es el proveedor elegido. Se inicia una crate independiente sin conexión con pruebas del constructor AiRichBuilder, HTML nativo, serialización y nodo experimental. No se declara migración operativa ni render confirmado. Conservar temporalmente el último runtime funcional y respaldo privado; no abrir dos sesiones ni copiar SQLite a auth_info. Portar IPC firmado, identidad PN/LID, roles, Vault, comandos, grupos, botones, mantenimiento, métricas, supervisión y recuperación antes de cambiar el selector y retirar whatsapp-rust y buffa del código activo, CI y dependencias. Validar compilación, paridad, autenticación y render Android real. No suplantar origen Meta AI. Se requerirá vinculación explícita si no existe migración de sesión segura y verificada. No tocar Vault ni las sesiones existentes en esta etapa. README raíz y proveedor revisados. CI de la nueva crate pendiente.

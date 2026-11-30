@@ -322,7 +322,9 @@ impl InboundReplayStore {
                 return store.transaction_if_changed(|state: &mut ReplayState| {
                     validate_replay_state(state, &self.key)?;
                     let before = state.records.len();
-                    state.records.retain(|record| record.recorded_at >= timestamp);
+                    state
+                        .records
+                        .retain(|record| record.recorded_at >= timestamp);
                     let removed = before - state.records.len();
                     Ok((removed, removed != 0))
                 });

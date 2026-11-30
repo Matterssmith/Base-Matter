@@ -30,8 +30,7 @@ jobs:
           persist-credentials: false
       - uses: dtolnay/rust-toolchain@stable
       - run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
-      - run: cargo check --manifest-path providers/baileys-rust/Cargo.toml --all-targets
-      - run: cargo test --manifest-path providers/baileys-rust/Cargo.toml --all-targets
+      - run: bash scripts/matter-provider.sh --provider baileys --check-only
       - run: cargo run --manifest-path providers/baileys-rust/Cargo.toml -- --help
 
   baileys-offline:
@@ -46,7 +45,7 @@ jobs:
         with:
           node-version: '22'
       - run: bash scripts/test-matter-provider.sh
-      - run: bash scripts/matter-provider.sh --provider baileys --check-only
+      - run: node --test providers/whatsapp-baileys/tests/adapter.test.mjs
 
   rust:
     name: Format, check, test, Clippy

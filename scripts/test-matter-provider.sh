@@ -4,7 +4,12 @@ set -Eeuo pipefail
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 tmp="$(mktemp -d)"
 trap 'rm -rf -- "$tmp"' EXIT
-mkdir "$tmp/scripts"
+mkdir -p "$tmp/scripts" "$tmp/providers/baileys-rust" "$tmp/bin"
+cp "$root/providers/baileys-rust/Cargo.toml" "$tmp/providers/baileys-rust/"
+printf '%s\n' '#!/usr/bin/env bash' 'printf "MOCK_CARGO=%s\n" "$*"' > "$tmp/bin/cargo"
+printf '%s\n' '#!/usr/bin/env bash' 'printf "MOCK_PROTOC\n"' > "$tmp/bin/protoc"
+chmod +x "$tmp/bin/cargo" "$tmp/bin/protoc"
+export PATH="$tmp/bin:$PATH"
 cp "$root/scripts/matter-provider.sh" "$tmp/scripts/"
 for kind in supervised verified; do
   printf '%s\n' '#!/usr/bin/env bash' 'printf "MOCK=%s:%s\n" "$(basename "$0")" "$*"' > "$tmp/scripts/matter-$kind-run.sh"
@@ -16,14 +21,16 @@ bash -n "$selector"
 [[ "$(bash "$selector" --provider rust --check-only)" == *'MOCK=matter-verified-run.sh:--check-only' ]]
 [[ "$(bash "$selector" --build-only)" == *'MOCK=matter-verified-run.sh:--build-only' ]]
 [[ "$(MATTER_WA_PROVIDER=baileys bash "$selector" --provider rust)" == *'MOCK=matter-supervised-run.sh:' ]]
-[[ "$(bash "$selector" --provider baileys --provider-status)" == *'MATTER_PROVIDER_BAILEYS=ADAPTER_OFFLINE'* ]]
-for action in '' --build-only; do
-  args=(--provider baileys)
-  [[ -z "$action" ]] || args+=("$action")
-  result=0
-  output="$(bash "$selector" "${args[@]}" 2>&1)" || result=$?
-  [[ "$result" == 3 && "$output" != *MOCK=* ]]
-done
+[[ "$(bash "$selector" --provider baileys --provider-status)" == *'MATTER_PROVIDER_BAILEYS=RUST_PILOT_OFFLINE'* ]]
+output="$(bash "$selector" --provider baileys --check-only)"
+[[ "$output" == *'MOCK_CARGO=check --manifest-path '*'/providers/baileys-rust/Cargo.toml --all-targets'* ]]
+[[ "$output" == *'MOCK_CARGO=test --manifest-path '*'/providers/baileys-rust/Cargo.toml --all-targets'* ]]
+output="$(bash "$selector" --provider baileys --build-only)"
+[[ "$output" == *'MOCK_CARGO=build --manifest-path '*'/providers/baileys-rust/Cargo.toml --release'* ]]
+[[ "$output" == *'MATTER_BAILEYS_BUILD=PILOT_ONLY'* ]]
+result=0
+output="$(bash "$selector" --provider baileys 2>&1)" || result=$?
+[[ "$result" == 3 && "$output" != *MOCK_CARGO=* && "$output" != *MOCK=* ]]
 for invalid in 'unknown' '../../tmp' ''; do
   result=0
   output="$(bash "$selector" --provider "$invalid" 2>&1)" || result=$?
