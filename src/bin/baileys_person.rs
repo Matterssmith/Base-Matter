@@ -1,14 +1,17 @@
 //! Local, explicitly authorized alpha person/session bootstrap.
 //! Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{bail, Result};
 use std::path::{Path, PathBuf};
 
 #[cfg(unix)]
 mod unix {
     use super::*;
+    use anyhow::anyhow;
     use matter_base::{
-        users::{ExternalIdentity, UserAction, UserAuthorizationRequest, UserAuthorizer, UserPrincipal},
+        users::{
+            ExternalIdentity, UserAction, UserAuthorizationRequest, UserAuthorizer, UserPrincipal,
+        },
         SessionRegistry, UserRegistry,
     };
     use std::{
@@ -129,11 +132,15 @@ mod unix {
             }
             (*stored_session).to_owned()
         } else {
-            sessions.register_person_session(&person, "whatsapp")?.socket_id
+            sessions
+                .register_person_session(&person, "whatsapp")?
+                .socket_id
         };
         let relative = sessions.baileys_auth_namespace(&session, &person)?;
         let path = root.join(relative);
-        let session_root = path.parent().ok_or_else(|| anyhow!("Missing session directory"))?;
+        let session_root = path
+            .parent()
+            .ok_or_else(|| anyhow!("Missing session directory"))?;
         let relative_parent = session_root.strip_prefix(root)?;
         let mut parent = root.to_path_buf();
         for component in relative_parent.components() {
