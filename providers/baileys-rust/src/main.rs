@@ -220,6 +220,8 @@ async fn run() -> Result<()> {
     let _shared = SessionLease::acquire(&config.session_db)?;
     let _own = SessionLease::acquire(&auth_db)?;
     let expected = read_existing(&auth_dir, &config)?;
+    matter_baileys_rust::session::snapshot_auth(&auth_dir)?;
+    println!("MATTER_BAILEYS_AUTH_SNAPSHOT=VERIFIED_PRIVATE");
     timeout(Duration::from_secs(3), TcpStream::connect(config.bridge_addr)).await??;
     let auth = Arc::new(use_multi_file_auth_state(&auth_dir).await?);
     if auth.creds != expected {
