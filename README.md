@@ -3238,3 +3238,10 @@ Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 `=/>set` consulta en el chat privado del dueño del socket el estilo, idioma, menú, Ping, rol propio, configuración Anti efectiva, cantidad de dominios Anti Link, modo de actualización y alertas por tipo. `=/>set --mod` consulta los Anti predeterminados del socket. La prioridad de grupo se consulta aparte en el grupo; no se enumeran identidades de otros owners ni dominios completos. Los valores no disponibles se señalan como tales. La lectura de la política de actualización no autoriza modificarla ni reiniciar; la autoridad global sigue siendo obligatoria para mantenimiento. Sin escrituras de preferencias. Prueba unitaria de lectura del proveedor añadida; CI y comprobación real en WhatsApp pendientes.
 
 Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+
+### Corrección de formato del resumen Set
+
+Se aplica exactamente el diff solicitado por rustfmt en `src/whatsapp_bridge.rs` para la revisión `64d4d7e`. La lógica, permisos y persistencia no cambian. El CI anterior aprobó Windows y el proveedor offline; la verificación Linux se detuvo en formato. Nueva verificación pendiente.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

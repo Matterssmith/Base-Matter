@@ -950,15 +950,14 @@ impl WhatsAppControlBridge {
                     .and_then(|vault| Self::read_ping_level(vault).ok())
                     .map(|level| level.to_string())
                     .unwrap_or_else(|| "no disponible".into());
-                let role = if self
-                    .global_vault
-                    .as_ref()
-                    .is_some_and(|vault| vault.require_global_owner(&self.config.owner_jid).is_ok())
-                {
-                    "Owner del socket + Owner global verificado"
-                } else {
-                    "Owner del socket; autoridad global no confirmada"
-                };
+                let role =
+                    if self.global_vault.as_ref().is_some_and(|vault| {
+                        vault.require_global_owner(&self.config.owner_jid).is_ok()
+                    }) {
+                        "Owner del socket + Owner global verificado"
+                    } else {
+                        "Owner del socket; autoridad global no confirmada"
+                    };
                 output.push_str(&format!("\nPing predeterminado: {ping}\nRol: {role}"));
             }
         }
