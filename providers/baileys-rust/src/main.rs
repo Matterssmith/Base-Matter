@@ -427,7 +427,12 @@ async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: M
             (text, AlertKind::Success)
         }
         Err(_) => {
-            let phase = maintenance_dir(config).ok().and_then(|dir| std::fs::read_to_string(dir.join("update.phase")).ok());
+            let phase = maintenance_dir(config).ok().and_then(|dir| {
+                let path = dir.join("update.phase");
+                let meta = std::fs::symlink_metadata(&path).ok()?;
+                if !meta.is_file() || meta.len() > 32 { return None; }
+                std::fs::read_to_string(path).ok()
+            });
             let phase = match phase.as_deref().map(str::trim) {
                 Some("FETCH") => "Git / descarga",
                 Some("BUILD") => "Pruebas / compilación",
@@ -563,6 +568,10 @@ async fn handle(
         Ok(ack) => ack,
         Err(error) => {
             let ipc_elapsed_on_error = ipc_started.elapsed().as_millis();
+            if normal && matches!(frame.text.trim(), "=/>update" | "=/>restart" | "=/>reload") {
+                let title = match frame.text.trim() { "=/>update" => "Update", "=/>reload" => "Reload", _ => "Restart" };
+                let _ = report_text(messages, &chat, title, "Estado: Bloqueado\nMotivo: autorización o controlador no disponible.\nNo se inició el mantenimiento.", false).await;
+            }
             if let Some(key) = &key {
                 command_alert(messages, config, &chat, key, ipc_alert(&error), &mut processing, Some(&trace)).await;
             }
@@ -590,7 +599,6 @@ async fn handle(
         let outcome: Result<()> = async {
             maintenance_dir(config)?;
             if update.is_some() {
-                maintenance_reply(messages, &chat, "Mantenimiento en curso; no se inició otra operación.".into()).await?;
                 bail!("Maintenance busy");
             }
             let key = key.clone().ok_or_else(|| anyhow!("Missing original maintenance target"))?;
