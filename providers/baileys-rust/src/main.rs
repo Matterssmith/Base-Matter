@@ -2,6 +2,7 @@
 //! Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 mod command_alerts;
+mod console;
 
 use anyhow::{anyhow, bail, Result};
 use command_alerts::{Kind as AlertKind, Mode as AlertMode};
@@ -75,6 +76,7 @@ async fn send_pong(
     plain: bool,
     received_at: Instant,
     socket: Duration,
+    trace: &console::Trace,
 ) -> Result<()> {
     let prepared_at = Instant::now();
     let process = prepared_at.duration_since(received_at).saturating_sub(socket);
@@ -85,8 +87,8 @@ async fn send_pong(
         (_, false) => classic_template::expanded_layout("pong-pending").trim_end_matches('\n').to_owned(),
     };
     let send_started = Instant::now();
-    let sent = timeout(
-        Duration::from_secs(20),
+    let sent = trace.send(
+        "TEXTO", Duration::from_secs(20),
         messages.send_message(chat, AnyMessageContent::Text(body), MessageGenerationOptions::default()),
     ).await?.map_err(|_| anyhow!("Baileys ping send rejected"))?;
     let send_finished = Instant::now();
@@ -109,8 +111,8 @@ async fn send_pong(
         edit: Some(sent.key),
         ..Default::default()
     };
-    timeout(
-        Duration::from_secs(20),
+    trace.send(
+        "EDICIÓN", Duration::from_secs(20),
         messages.send_message(chat, AnyMessageContent::Text(timing.report(mode, plain)), options),
     ).await?.map_err(|_| anyhow!("Baileys ping edit rejected"))?;
     Ok(())
@@ -184,17 +186,21 @@ fn reaction_target(message: &WaMessage, chat: &str) -> Option<WaMessageKey> {
     Some(key.clone())
 }
 
-async fn send_alert_reaction(messages: &MessagesSocket, chat: &str, key: &WaMessageKey, emoji: &str) -> bool {
+async fn send_alert_reaction(messages: &MessagesSocket, chat: &str, key: &WaMessageKey, emoji: &str, trace: Option<&console::Trace>) -> bool {
     let content = AnyMessageContent::React(ReactionInput {
         key: key.clone(),
         text: emoji.to_owned(),
         sender_timestamp_ms: None,
     });
-    let sent = matches!(
-        timeout(Duration::from_secs(8), messages.send_message(chat, content, MessageGenerationOptions::default())).await,
-        Ok(Ok(_))
-    );
-    println!("MATTER_BAILEYS_REACTION={}", if sent { "SDK_RETURNED" } else { "UNCONFIRMED" });
+    let future = messages.send_message(chat, content, MessageGenerationOptions::default());
+    let label = if emoji.is_empty() { "REACCIÓN" .to_owned() } else { format!("REACCIÓN {emoji}") };
+    let result = if let Some(trace) = trace {
+        trace.send(&label, Duration::from_secs(8), future).await
+    } else {
+        timeout(Duration::from_secs(8), future).await
+    };
+    let sent = matches!(result, Ok(Ok(_)));
+    if trace.is_none() { println!("MATTER_BAILEYS_REACTION={}", if sent { "SDK_RETURNED" } else { "UNCONFIRMED" }); }
     sent
 }
 
@@ -205,23 +211,26 @@ async fn command_alert(
     key: &WaMessageKey,
     kind: AlertKind,
     processing: &mut bool,
+    trace: Option<&console::Trace>,
 ) {
     let mode = command_alerts::mode(&config.session_db, kind);
-    println!("MATTER_BAILEYS_ALERT={kind:?}; MODE={mode:?}");
+    if trace.is_none() { println!("MATTER_BAILEYS_ALERT={kind:?}; MODE={mode:?}"); }
     if kind != AlertKind::Processing && mode != AlertMode::Reaction && *processing {
-        let _ = send_alert_reaction(messages, chat, key, "").await;
+        let _ = send_alert_reaction(messages, chat, key, "", trace).await;
         *processing = false;
     }
     match mode {
         AlertMode::Off => {}
         AlertMode::Reaction => {
-            if send_alert_reaction(messages, chat, key, kind.emoji()).await {
+            if send_alert_reaction(messages, chat, key, kind.emoji(), trace).await {
                 *processing = kind == AlertKind::Processing;
             }
         }
         AlertMode::Text => {
             let content = AnyMessageContent::Text(kind.message().to_owned());
-            let _ = timeout(Duration::from_secs(8), messages.send_message(chat, content, MessageGenerationOptions::default())).await;
+            let future = messages.send_message(chat, content, MessageGenerationOptions::default());
+            if let Some(trace) = trace { let _ = trace.send("AVISO", Duration::from_secs(8), future).await; }
+            else { let _ = timeout(Duration::from_secs(8), future).await; }
         }
     }
 }
@@ -336,7 +345,7 @@ async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: M
         Err(_) => ("Update\nEstado: Fallido. La versión activa continúa sin cambios.\nRegistro privado: update.log".to_owned(), AlertKind::Error),
     };
     let kind = if maintenance_reply(messages, &target.chat, body).await.is_ok() { kind } else { AlertKind::Error };
-    command_alert(messages, config, &target.chat, &target.key, kind, &mut target.processing).await;
+    command_alert(messages, config, &target.chat, &target.key, kind, &mut target.processing, None).await;
 }
 
 async fn report_restart(messages: &MessagesSocket, config: &Config) -> Result<()> {
@@ -382,7 +391,7 @@ async fn report_restart(messages: &MessagesSocket, config: &Config) -> Result<()
     std::fs::remove_file(&result)?;
     let body = format!("{label}\nVersión: {}", &revision[..7]);
     let kind = if maintenance_reply(messages, &target.chat, body).await.is_ok() { kind } else { AlertKind::Error };
-    command_alert(messages, config, &target.chat, &target.key, kind, &mut target.processing).await;
+    command_alert(messages, config, &target.chat, &target.key, kind, &mut target.processing, None).await;
     Ok(())
 }
 
@@ -428,29 +437,39 @@ async fn handle(
     let Some(frame) = admit_text(config, &message, false, &pn, lid.as_deref())? else {
         return Ok(());
     };
+    let trace = console::Trace::new(received_at);
+    let sender = if chat.ends_with("@g.us") {
+        message.key.participant.as_deref().and_then(matter_baileys_rust::admission::canonical_user).unwrap_or_default()
+    } else if from_me { lid.clone().unwrap_or_else(|| pn.clone()) } else { chat.clone() };
     let key = reaction_target(&message, &chat);
+    let mut global_owner = false;
     let mut processing = false;
     let mut plain = false;
     let mut level = None;
     let ipc_started = Instant::now();
-    let ack = match deliver(config.bridge_addr, &frame, None, Some(&mut plain), Some(&mut level)).await {
+    let ack = match deliver(config.bridge_addr, &frame, Some(&mut global_owner), Some(&mut plain), Some(&mut level)).await {
         Ok(ack) => ack,
         Err(error) => {
             if let Some(key) = &key {
-                command_alert(messages, config, &chat, key, ipc_alert(&error), &mut processing).await;
+                command_alert(messages, config, &chat, key, ipc_alert(&error), &mut processing, Some(&trace)).await;
             }
+            let state = if error.to_string() == "Controller denied the operation" { "DENEGADO" } else { "FALLO" };
+            trace.finish(&messages.socket, &message, text, &chat, &sender, global_owner, frame.from_me, "FALLÓ", state, false).await;
             return Err(error);
         }
     };
     let ipc_elapsed = ipc_started.elapsed();
+    let ipc = format!("OK {}ms", ipc_elapsed.as_millis());
     if matches!(&ack, ControlAck::Duplicate | ControlAck::Ignored) {
+        let state = if matches!(&ack, ControlAck::Duplicate) { "DUPLICADO" } else { "IGNORADO" };
+        trace.finish(&messages.socket, &message, text, &chat, &sender, global_owner, frame.from_me, state, state, false).await;
         return Ok(());
     }
     let is_alert_config = normal && frame.text.split_whitespace().take(2).eq(["=/>set", "alerts"]);
     // Ping is measured before any reaction traffic; other commands show processing after admission.
     if effective_ping_mode(text, level).is_none() && !is_alert_config {
         if let Some(key) = &key {
-            command_alert(messages, config, &chat, key, AlertKind::Processing, &mut processing).await;
+            command_alert(messages, config, &chat, key, AlertKind::Processing, &mut processing, Some(&trace)).await;
         }
     }
     if normal && matches!(frame.text.trim(), "=/>update" | "=/>restart" | "=/>reload") {
@@ -474,20 +493,21 @@ async fn handle(
         }.await;
         if outcome.is_err() {
             if let Some(key) = &key {
-                command_alert(messages, config, &chat, key, AlertKind::Admission, &mut processing).await;
+                command_alert(messages, config, &chat, key, AlertKind::Admission, &mut processing, Some(&trace)).await;
             }
         }
+        trace.finish(&messages.socket, &message, text, &chat, &sender, global_owner, frame.from_me, &ipc, if outcome.is_ok() { "AUTORIZADO" } else { "FALLO" }, false).await;
         return outcome;
     }
     let result: Result<AlertKind> = async {
         if is_alert_config {
             let body = command_alerts::configure(&config.session_db, &frame.text)?;
-            timeout(Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Text(body), MessageGenerationOptions::default())).await?.map_err(|_| anyhow!("Alert configuration reply rejected"))?;
+            trace.send("TEXTO", Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Text(body), MessageGenerationOptions::default())).await?.map_err(|_| anyhow!("Alert configuration reply rejected"))?;
             return Ok(AlertKind::Success);
         }
     if let Some(mode) = effective_ping_mode(text, level) {
         if matches!(ack, ControlAck::Applied) {
-            send_pong(messages, &chat, mode, plain, received_at, ipc_elapsed).await?;
+            send_pong(messages, &chat, mode, plain, received_at, ipc_elapsed, &trace).await?;
             return Ok(AlertKind::Success);
         }
         return Ok(AlertKind::Admission);
@@ -503,8 +523,8 @@ async fn handle(
     if buttons && !explicit_classic && matches!(mode.as_deref(), Some("classic" | "matter" | "buttons")) {
         let cards = matter_baileys_rust::ui::navigation_cards(&body, mode.as_deref().unwrap_or("classic"), &items)?;
         for card in cards {
-            let sent = timeout(
-                Duration::from_secs(20),
+            let sent = trace.send(
+                "BOTONES", Duration::from_secs(20),
                 messages.send_message(&chat, AnyMessageContent::Raw(card), MessageGenerationOptions::default()),
             ).await?.map_err(|_| anyhow!("Baileys native menu send rejected"))?;
             if sent.key.from_me == Some(true) && sent.key.remote_jid.as_deref() == Some(chat.as_str()) {
@@ -513,7 +533,7 @@ async fn handle(
                 }
             }
         }
-        println!("MATTER_BAILEYS_BUTTONS=SDK_RETURNED_RENDER_UNVERIFIED");
+
         return Ok(AlertKind::Success);
     }
     // Normal mode attempts native HTML in any authorized chat; render is unverified.
@@ -524,8 +544,8 @@ async fn handle(
     } else {
         AnyMessageContent::Text(body)
     };
-    let sent = timeout(
-        Duration::from_secs(20),
+    let sent = trace.send(
+        if wants_html { "HTML" } else { "TEXTO" }, Duration::from_secs(20),
         messages.send_message(&chat, content, MessageGenerationOptions::default()),
     )
     .await?
@@ -536,9 +556,7 @@ async fn handle(
                 diagnostics.remember(&chat, id, "HTML");
             }
         }
-        println!("MATTER_BAILEYS_HTML=SDK_RETURNED_RENDER_UNVERIFIED");
-    } else {
-        println!("MATTER_BAILEYS_TEXT=SDK_RETURNED");
+
     }
     Ok(if wants_html { AlertKind::HtmlUnverified } else { AlertKind::Success })
     }.await;
@@ -549,8 +567,15 @@ async fn handle(
                 && frame.text.split_whitespace().eq(["=/>menu", "web"]) => AlertKind::HtmlTimeout,
             Err(_) => AlertKind::Error,
         };
-        command_alert(messages, config, &chat, key, kind, &mut processing).await;
+        command_alert(messages, config, &chat, key, kind, &mut processing, Some(&trace)).await;
     }
+    let (state, client) = match &result {
+        Ok(AlertKind::Success) => ("ACEPTADO", true),
+        Ok(AlertKind::HtmlUnverified) => ("HTML SIN VERIFICAR", true),
+        Ok(AlertKind::Admission | AlertKind::Denied | AlertKind::HtmlTimeout) => ("INCIERTO", false),
+        _ => ("FALLO", false),
+    };
+    trace.finish(&messages.socket, &message, text, &chat, &sender, global_owner, frame.from_me, &ipc, state, client).await;
     result.map(|_| ())
 }
 
