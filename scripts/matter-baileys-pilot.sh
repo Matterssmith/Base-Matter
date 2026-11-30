@@ -46,7 +46,7 @@ main() {
       printf '%s\n' "$revision" > "$stamp"
       printf 'MATTER_BAILEYS_PILOT_BUILD=LOCAL_TESTED\nBASE_SHA=%s\n' "$revision"
       ;;
-    --pilot-check|--pilot-resume-only|--pilot-pair-code)
+    --pilot-check|--pilot-resume-only|--pilot-pair-code|--run)
       if [[ ! -f "$stamp" || ! -f "$sums" || "$(cat "$stamp")" != "$revision" ||
             ! -x "$controller" || -L "$controller" || ! -x "$provider" || -L "$provider" ]]; then
         fail 'run --pilot-build on current alpha first'; return 1
@@ -55,7 +55,12 @@ main() {
         fail 'pilot binary checksum mismatch'; return 1
       fi
       local mode=--check
-      if [[ "$action" == --pilot-resume-only ]]; then
+      unset MATTER_WA_BAILEYS_NORMAL
+      if [[ "$action" == --run ]]; then
+        export MATTER_WA_BAILEYS_NORMAL=1
+        unset MATTER_WA_BAILEYS_TEST_GROUP
+        mode=--resume-only
+      elif [[ "$action" == --pilot-resume-only ]]; then
         if [[ "${MATTER_WA_BAILEYS_PILOT:-0}" != 1 ]]; then
           fail 'explicit MATTER_WA_BAILEYS_PILOT=1 required'; return 1
         fi
