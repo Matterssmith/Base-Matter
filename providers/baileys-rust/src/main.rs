@@ -443,6 +443,7 @@ async fn handle(
     } else if from_me { lid.clone().unwrap_or_else(|| pn.clone()) } else { chat.clone() };
     let key = reaction_target(&message, &chat);
     let mut global_owner = false;
+    let mut buttons_sent = false;
     let mut processing = false;
     let mut plain = false;
     let mut level = None;
@@ -450,11 +451,13 @@ async fn handle(
     let ack = match deliver(config.bridge_addr, &frame, Some(&mut global_owner), Some(&mut plain), Some(&mut level)).await {
         Ok(ack) => ack,
         Err(error) => {
+            let ipc_elapsed_on_error = ipc_started.elapsed().as_millis();
             if let Some(key) = &key {
                 command_alert(messages, config, &chat, key, ipc_alert(&error), &mut processing, Some(&trace)).await;
             }
-            let state = if error.to_string() == "Controller denied the operation" { "DENEGADO" } else { "FALLO" };
-            trace.finish(&messages.socket, &message, text, &chat, &sender, global_owner, frame.from_me, "FALLÓ", state, false).await;
+            let state = match ipc_alert(&error) { AlertKind::Denied => "DENEGADO", AlertKind::Admission => "INCIERTO", _ => "FALLO" };
+            let ipc = format!("FALLÓ {}ms", ipc_elapsed_on_error);
+            trace.finish(&messages.socket, &message, text, &chat, &sender, global_owner, frame.from_me, &ipc, state, false).await;
             return Err(error);
         }
     };
@@ -534,6 +537,7 @@ async fn handle(
             }
         }
 
+        buttons_sent = true;
         return Ok(AlertKind::Success);
     }
     // Normal mode attempts native HTML in any authorized chat; render is unverified.
@@ -570,9 +574,11 @@ async fn handle(
         command_alert(messages, config, &chat, key, kind, &mut processing, Some(&trace)).await;
     }
     let (state, client) = match &result {
+        Ok(AlertKind::Success) if buttons_sent => ("BOTONES SIN VERIFICAR", true),
         Ok(AlertKind::Success) => ("ACEPTADO", true),
         Ok(AlertKind::HtmlUnverified) => ("HTML SIN VERIFICAR", true),
         Ok(AlertKind::Admission | AlertKind::Denied | AlertKind::HtmlTimeout) => ("INCIERTO", false),
+        Err(error) if error.downcast_ref::<tokio::time::error::Elapsed>().is_some() => ("INCIERTO", false),
         _ => ("FALLO", false),
     };
     trace.finish(&messages.socket, &message, text, &chat, &sender, global_owner, frame.from_me, &ipc, state, client).await;
