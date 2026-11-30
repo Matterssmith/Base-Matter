@@ -172,11 +172,14 @@ async fn register(socket: &WaSocket, events: &mut Events, config: &Config, gate:
                         return Ok(Registration::Open(creds));
                     }
                     Some(ConnectionState::Close) => {
-                        if !registered || update.last_disconnect.and_then(|d| d.status_code) != Some(DisconnectReason::RestartRequired as u16) {
+                        let status = update.last_disconnect.and_then(|d| d.status_code);
+                        eprintln!("MATTER_BAILEYS_ENROLL_CLOSE=registered:{registered}; code:{}", status.unwrap_or(0));
+                        if !registered || status != Some(DisconnectReason::RestartRequired as u16) {
                             bail!("Enrollment transport closed");
                         }
                         let creds = socket.creds().await;
                         expected_account(&creds, config)?;
+                        println!("MATTER_BAILEYS_ENROLL=RESTART_REQUIRED");
                         return Ok(Registration::Restart(creds));
                     }
                     _ => {}
@@ -205,7 +208,11 @@ async fn verify_restart(config: &Config, socket_config: SocketConfig, original: 
                             }
                             return Ok(creds);
                         }
-                        Some(ConnectionState::Close) => bail!("Registered device did not reopen"),
+                        Some(ConnectionState::Close) => {
+                            let status = update.last_disconnect.and_then(|d| d.status_code);
+                            eprintln!("MATTER_BAILEYS_ENROLL_REOPEN_CLOSE_CODE={}", status.unwrap_or(0));
+                            bail!("Registered device did not reopen");
+                        }
                         _ => {}
                     }
                 }
@@ -283,15 +290,44 @@ pub async fn run(config: &Config, dir: &Path) -> Result<()> {
     let (socket, mut events) = timeout(Duration::from_secs(20), WaSocket::connect_with_events(socket_config.clone(), init_auth_creds()?)).await??;
     let result = timeout(Duration::from_secs(120), register(&socket, &mut events, config, &mut gate)).await;
     socket.end(None, None).await;
-    let creds = match result?? {
-        Registration::Open(creds) => creds,
-        Registration::Restart(creds) => timeout(Duration::from_secs(20), verify_restart(config, socket_config, creds)).await??,
+    let registration = match result {
+        Ok(Ok(value)) => value,
+        Ok(Err(error)) => {
+            eprintln!("MATTER_BAILEYS_ENROLL=REGISTRATION_REFUSED");
+            return Err(error);
+        }
+        Err(error) => {
+            eprintln!("MATTER_BAILEYS_ENROLL=REGISTRATION_TIMEOUT");
+            return Err(error.into());
+        }
     };
+    let creds = match registration {
+        Registration::Open(creds) => creds,
+        Registration::Restart(creds) => {
+            println!("MATTER_BAILEYS_ENROLL=REOPENING_SIGNED_SESSION");
+            match timeout(Duration::from_secs(20), verify_restart(config, socket_config, creds)).await {
+                Ok(Ok(value)) => value,
+                Ok(Err(error)) => {
+                    eprintln!("MATTER_BAILEYS_ENROLL=REOPEN_REFUSED");
+                    return Err(error);
+                }
+                Err(error) => {
+                    eprintln!("MATTER_BAILEYS_ENROLL=REOPEN_TIMEOUT");
+                    return Err(error.into());
+                }
+            }
+        }
+    };
+    println!("MATTER_BAILEYS_ENROLL=AUTHENTICATED_OPEN");
     if !gate.authenticated_open(Instant::now(), true) {
+        eprintln!("MATTER_BAILEYS_ENROLL=OPEN_DEADLINE_EXPIRED");
         bail!("Enrollment expired before authenticated Open");
     }
     validate_destination(dir)?;
-    persist_new(dir, &creds, config)?;
+    if let Err(error) = persist_new(dir, &creds, config) {
+        eprintln!("MATTER_BAILEYS_ENROLL=PERSISTENCE_REFUSED");
+        return Err(error);
+    }
     println!("MATTER_BAILEYS_ENROLL=REGISTERED_AND_OPEN_VERIFIED");
     Ok(())
 }
