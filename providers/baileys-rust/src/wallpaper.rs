@@ -17,7 +17,7 @@ pub fn parse(text: &str) -> Option<Wallpaper> {
     if words.next()? != "=/>set" {
         return None;
     }
-    if !matches!(words.next()?, "wallpaper" | "theme" | "fondo" | "tema") {
+    if !matches!(words.next()?, "wallpaper" | "fondo") {
         return None;
     }
     let Some(value) = words.next() else {
@@ -157,8 +157,9 @@ mod tests {
         assert_eq!(solid.light, Some(0xffff69b4));
         assert_eq!(solid.dark, solid.light);
         assert_eq!(solid.doodle, Some(true));
-        assert!(matches!(parse("=/>set tema rosa"), Some(Wallpaper::Color { scheme: Some("Pink@Tonal"), .. })));
-        assert_eq!(parse("=/>set theme reset"), Some(Wallpaper::Reset));
+        assert!(matches!(parse("=/>set wallpaper rosa"), Some(Wallpaper::Color { scheme: Some("Pink@Tonal"), .. })));
+        assert!(parse("=/>set theme reset").is_none());
+        assert!(parse("=/>set tema rosa").is_none());
         assert!(parse("=/>set wallpaper #123").is_none());
         assert!(parse("=/>set wallpaper reset extra").is_none());
         assert!(parse("=/>set wallpaper https://example.org/image").is_none());
