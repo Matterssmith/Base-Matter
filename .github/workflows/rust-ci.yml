@@ -32,6 +32,7 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
       - run: cargo check --manifest-path providers/baileys-rust/Cargo.toml --all-targets
       - run: cargo test --manifest-path providers/baileys-rust/Cargo.toml --all-targets
+      - run: cargo run --manifest-path providers/baileys-rust/Cargo.toml -- --help
 
   baileys-offline:
     name: Baileys adapter offline verification

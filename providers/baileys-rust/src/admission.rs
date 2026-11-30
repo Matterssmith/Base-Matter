@@ -6,7 +6,7 @@ use anyhow::Result;
 use baileys_rs::types::WaMessage;
 
 // Canonicalize only device suffixes; never manufacture a PN/LID association.
-fn canonical_user(jid: &str) -> Option<String> {
+pub fn canonical_user(jid: &str) -> Option<String> {
     let (account, domain) = jid.split_once('@')?;
     if !matches!(domain, "s.whatsapp.net" | "lid") {
         return None;

@@ -1,3 +1,9 @@
+## 2026-11-29 — Baileys-Rust: ejecutable piloto de reanudación
+
+Se incorpora un binario experimental --check/--resume-only con validación de un almacén Baileys ya registrado, identidad PN/LID, directorio privado, lease compartido con el proveedor anterior y lease propio, controlador loopback disponible antes de conexión, y envío mediante MessagesSocket. Sólo admite comandos explícitos de lectura de menú/status/help/credits del dueño en self-chat; HTML exige MATTER_WA_BAILEYS_HTML_PILOT=1, sin suplantación ni confirmación falsa de render. No solicita pairing ni crea credenciales. El piloto exige opt-in MATTER_WA_BAILEYS_PILOT=1, permanece fuera del selector operativo y termina ante cierre/error; no es sustitución de producción. Faltan el resto de comandos, botones, eventos de anti, grupos, mantenimiento, ping, seguridad/recuperación de almacén, paridad y prueba de dispositivo. Se mantiene runtime actual hasta verificar el reemplazo. README revisados: 2/2. CI pendiente.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-11-29 — Baileys-Rust: contrato IPC compartido y verificación
 
 Se extrae el contrato Rust independiente del SDK a providers/common/control.rs sin alterar su implementación; ambos proveedores usan la misma firma HMAC, admisión, controles, antirreplay del receptor, metadatos de estilo/ping y contrato de lease. Se añade adaptación estricta de eventos WaMessage a tramas firmadas y transporte local acotado en la nueva crate. Se añade CI offline con protoc, check y test de Baileys-Rust. El código nuevo no inicia sesión ni se activa aún: faltan integración del socket, almacén de credenciales verificado, recepción de eventos, envío, paridad de operaciones y prueba real. El destino único sigue siendo LuferOS/Baileys-Rust; whatsapp-rust se conserva transitoriamente como runtime funcional, no como proveedor final. No se modifica Vault, sesión ni permisos. Se corrige además la falta de AGENTS y DEVELOPMENT_STATUS en el commit anterior. README revisados: 2/2. CI y prueba real pendientes.
@@ -13,3 +19,7 @@ Prueba local: `cargo test --manifest-path providers/baileys-rust/Cargo.toml`. Re
 El objetivo es retirar completamente whatsapp-rust después de paridad y activación segura. Ver docs/WHATSAPP_PROVIDER_SELECTION.md.
 
 Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+## Piloto aislado (no producción)
+
+`cargo run --manifest-path providers/baileys-rust/Cargo.toml -- --help` no abre conexión. `--check` exige variables del contrato IPC y MATTER_WA_BAILEYS_AUTH_DIR, una carpeta privada con credenciales Baileys registradas y ya verificadas localmente. No convierte SQLite ni crea credenciales. `--resume-only` exige opt-in adicional MATTER_WA_BAILEYS_PILOT=1 y que el proveedor anterior esté detenido; se adquiere su mismo lease y otro propio. Debe ejecutarse con umask 077 y un controlador local activo. Sólo se aceptan lecturas del dueño en self-chat. No iniciar en producción ni usar como actualización automática. HTML exige opt-in adicional MATTER_WA_BAILEYS_HTML_PILOT=1 y la confirmación visual independiente del envío. No se habilita pairing. No se toca Vault.

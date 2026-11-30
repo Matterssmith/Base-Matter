@@ -5,6 +5,7 @@
 pub mod control;
 pub mod admission;
 pub mod ipc;
+pub mod session;
 
 use baileys_rs::proto::Message;
 use baileys_rs::utils::{attach_experimental_context, AiRichBuilder};
