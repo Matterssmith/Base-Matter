@@ -13,7 +13,12 @@ main() {
   if [[ "$(git -C "$root" symbolic-ref --quiet --short HEAD)" != alpha ]]; then
     fail 'alpha branch required'; return 1
   fi
-  if ! git -C "$root" diff --quiet HEAD -- || [[ -n "$(git -C "$root" ls-files --others --exclude-standard)" ]]; then
+  local lock="$root/providers/baileys-rust/Cargo.lock" untracked
+  untracked="$(git -C "$root" ls-files --others --exclude-standard)"
+  if [[ -L "$lock" || ( -e "$lock" && ! -f "$lock" ) ]]; then
+    fail 'unsafe Baileys dependency lock'; return 1
+  fi
+  if ! git -C "$root" diff --quiet HEAD -- || [[ -n "$untracked" && "$untracked" != providers/baileys-rust/Cargo.lock ]]; then
     fail 'clean source checkout required'; return 1
   fi
   revision="$(git -C "$root" rev-parse HEAD)"
@@ -32,9 +37,10 @@ main() {
       cargo test --manifest-path "$root/Cargo.toml" --locked --target-dir "$target"
       cargo test --manifest-path "$root/providers/baileys-rust/Cargo.toml" --target-dir "$target"
       cargo build --manifest-path "$root/Cargo.toml" --locked --release --bin whatsapp-matter-control --target-dir "$target"
-      cargo build --manifest-path "$root/providers/baileys-rust/Cargo.toml" --release --target-dir "$target"
-      [[ "$(git -C "$root" rev-parse HEAD)" == "$revision" ]] && git -C "$root" diff --quiet HEAD -- || { fail 'source changed during build'; return 1; }
-      (cd "$target" && sha256sum release/whatsapp-matter-control release/matter-baileys-rust > SHA256SUMS)
+      cargo build --manifest-path "$root/providers/baileys-rust/Cargo.toml" --locked --release --target-dir "$target"
+      untracked="$(git -C "$root" ls-files --others --exclude-standard)"
+      [[ "$(git -C "$root" rev-parse HEAD)" == "$revision" ]] && git -C "$root" diff --quiet HEAD -- && [[ -z "$untracked" || "$untracked" == providers/baileys-rust/Cargo.lock ]] && [[ -f "$lock" && ! -L "$lock" ]] || { fail 'source changed during build'; return 1; }
+      (cd "$target" && sha256sum release/whatsapp-matter-control release/matter-baileys-rust "$lock" > SHA256SUMS)
       printf '%s\n' "$revision" > "$stamp"
       printf 'MATTER_BAILEYS_PILOT_BUILD=LOCAL_TESTED\nBASE_SHA=%s\n' "$revision"
       ;;
@@ -43,7 +49,7 @@ main() {
             ! -x "$controller" || -L "$controller" || ! -x "$provider" || -L "$provider" ]]; then
         fail 'run --pilot-build on current alpha first'; return 1
       fi
-      if ! (cd "$target" && sha256sum release/whatsapp-matter-control release/matter-baileys-rust | cmp -s - SHA256SUMS); then
+      if ! (cd "$target" && sha256sum release/whatsapp-matter-control release/matter-baileys-rust "$lock" | cmp -s - SHA256SUMS); then
         fail 'pilot binary checksum mismatch'; return 1
       fi
       local mode=--check
