@@ -196,7 +196,8 @@ async fn run() -> Result<()> {
         return Ok(());
     }
     let check = args.as_slice() == ["--check"];
-    if !check && args.as_slice() != ["--resume-only"] {
+    let pair = args.as_slice() == ["--pair-code"];
+    if !check && !pair && args.as_slice() != ["--resume-only"] {
         bail!("Explicit --check or --resume-only required");
     }
     let config = Config::from_env()?;
@@ -208,6 +209,12 @@ async fn run() -> Result<()> {
     let auth_dir = PathBuf::from(env::var_os("MATTER_WA_BAILEYS_AUTH_DIR").ok_or_else(|| anyhow!("Baileys auth path missing"))?);
     if config.session_db.starts_with(&auth_dir) {
         bail!("Baileys store must be separate from legacy session");
+    }
+    if pair {
+        #[cfg(feature = "code-enrollment")]
+        return matter_baileys_rust::enroll::run(&config, &auth_dir).await;
+        #[cfg(not(feature = "code-enrollment"))]
+        bail!("Code-only SDK overlay required");
     }
     let _ = read_existing(&auth_dir, &config)?;
     let auth_db = auth_dir.join("creds.json");
@@ -237,10 +244,16 @@ async fn run() -> Result<()> {
         mark_online_on_connect: false,
         ..Default::default()
     };
+    #[cfg(feature = "code-enrollment")]
+    let (socket, initial_events) = WaSocket::connect_with_events(socket_config, auth.creds.clone()).await?;
+    #[cfg(not(feature = "code-enrollment"))]
     let socket = WaSocket::connect(socket_config, auth.creds.clone()).await?;
     let signal = Arc::new(LibSignalRepository::new(Arc::clone(&auth), None));
     let messages = Arc::new(MessagesSocket::new(socket, Arc::clone(&auth), signal));
     let recv = Arc::new(MessagesRecvSocket::new(Arc::clone(&messages)));
+    #[cfg(feature = "code-enrollment")]
+    let mut socket_rx = initial_events;
+    #[cfg(not(feature = "code-enrollment"))]
     let mut socket_rx = messages.socket.subscribe();
     let mut recv_rx = recv.subscribe();
     let html = env::var("MATTER_WA_BAILEYS_HTML_PILOT").as_deref() == Ok("1");

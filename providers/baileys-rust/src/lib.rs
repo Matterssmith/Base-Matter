@@ -6,6 +6,8 @@ pub mod control;
 pub mod admission;
 pub mod ipc;
 pub mod ping;
+#[cfg(feature = "code-enrollment")]
+pub mod enroll;
 pub mod pairing_gate;
 pub mod pairing_wire;
 pub mod session;
