@@ -207,6 +207,7 @@ async fn command_alert(
     processing: &mut bool,
 ) {
     let mode = command_alerts::mode(&config.session_db, kind);
+    println!("MATTER_BAILEYS_ALERT={kind:?}; MODE={mode:?}");
     if kind != AlertKind::Processing && mode != AlertMode::Reaction && *processing {
         let _ = send_alert_reaction(messages, chat, key, "").await;
         *processing = false;
@@ -530,6 +531,33 @@ async fn main() -> std::process::ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reaction_key_retains_original_participant_and_rejects_wrong_chat() {
+        let group = "120363123456789@g.us";
+        let mut message = WaMessage::default();
+        message.key = WaMessageKey {
+            remote_jid: Some(group.into()),
+            id: Some("command-id".into()),
+            from_me: Some(false),
+            participant: Some("12345678901@lid".into()),
+            ..Default::default()
+        };
+        assert_eq!(reaction_target(&message, group), Some(message.key.clone()));
+        assert!(reaction_target(&message, "120363999999999@g.us").is_none());
+        message.key.participant = None;
+        assert!(reaction_target(&message, group).is_none());
+        message.key.remote_jid = Some("12345678901:3@lid".into());
+        assert_eq!(reaction_target(&message, "12345678901@lid"), Some(message.key.clone()));
+        message.key.id = Some(String::new());
+        assert!(reaction_target(&message, "12345678901@lid").is_none());
+    }
+
+    #[test]
+    fn ipc_denial_and_transport_error_have_distinct_alerts() {
+        assert_eq!(ipc_alert(&anyhow!("Controller denied the operation")), AlertKind::Denied);
+        assert_eq!(ipc_alert(&anyhow!("Transport failed")), AlertKind::Error);
+    }
 
     #[test]
     fn rich_diagnostics_are_bounded_and_match_own_destination() {
