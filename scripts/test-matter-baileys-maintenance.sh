@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Offline snapshot integrity regression. No WhatsApp, Vault, remote or real state.
+# Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+set -Eeuo pipefail
+umask 077
+source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/matter-baileys-maintenance.sh"
+tmp="$(mktemp -d)"
+trap 'rm -rf -- "$tmp"' EXIT
+root="$tmp/source"
+recovery="$tmp/recovery"
+mkdir -p "$root/scripts" "$root/providers/baileys-rust" "$root/target/baileys-pilot/release"
+mkdir -m 700 "$recovery"
+git -C "$root" init -q -b alpha
+printf 'launcher\n' > "$root/scripts/whatsapp-alpha-existing.sh"
+git -C "$root" add scripts
+git -C "$root" -c user.name=Test -c user.email=test@example.invalid commit -qm fixture
+sha="$(git -C "$root" rev-parse HEAD)"
+target="$root/target/baileys-pilot"
+lock="$root/providers/baileys-rust/Cargo.lock"
+printf 'lock\n' > "$lock"
+printf 'controller\n' > "$target/release/whatsapp-matter-control"
+printf 'provider\n' > "$target/release/matter-baileys-rust"
+chmod 700 "$target/release/"*
+printf '%s\n' "$sha" > "$target/BASE_SHA"
+(cd "$target" && sha256sum release/whatsapp-matter-control release/matter-baileys-rust "$lock" > SHA256SUMS)
+snapshot "$sha"
+snapshot_valid "$recovery/$sha"
+# Rebuilding the workspace must never overwrite the running snapshot.
+printf 'changed\n' > "$target/release/matter-baileys-rust"
+snapshot_valid "$recovery/$sha"
+[[ "$(cat "$recovery/$sha/matter-baileys-rust")" == provider ]]
+# A corrupt snapshot and a malformed revision must fail closed.
+printf 'tampered\n' > "$recovery/$sha/matter-baileys-rust"
+! snapshot_valid "$recovery/$sha"
+! snapshot ../other
+! valid_sha ../../other
+printf '%s\n' MATTER_BAILEYS_MAINTENANCE_TESTS=OK
