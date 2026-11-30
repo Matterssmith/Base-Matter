@@ -1,0 +1,11 @@
+[package]
+name = "matter-baileys-rust"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "MIT"
+
+[dependencies]
+baileys-rs = { git = "https://github.com/LuferOS/Baileys-Rust.git", rev = "d8e1d41d1b2bb2301385aaa28e196c0fb6855367" }
+prost = "0.13"
+serde_json = "1"

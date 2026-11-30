@@ -1,3 +1,9 @@
+## 2026-11-29 — Sustitución definitiva por Baileys-Rust
+
+Por decisión del propietario, el destino único de WhatsApp es LuferOS/Baileys-Rust (crate baileys-rs 0.1.0), revisión d8e1d41d1b2bb2301385aaa28e196c0fb6855367, Apache-2.0. El adaptador Node.js offline anterior no es el proveedor elegido. Se inicia una crate independiente sin conexión con pruebas del constructor AiRichBuilder, HTML nativo, serialización y nodo experimental. No se declara migración operativa ni render confirmado. Conservar temporalmente el último runtime funcional y respaldo privado; no abrir dos sesiones ni copiar SQLite a auth_info. Portar IPC firmado, identidad PN/LID, roles, Vault, comandos, grupos, botones, mantenimiento, métricas, supervisión y recuperación antes de cambiar el selector y retirar whatsapp-rust y buffa del código activo, CI y dependencias. Validar compilación, paridad, autenticación y render Android real. No suplantar origen Meta AI. Se requerirá vinculación explícita si no existe migración de sesión segura y verificada. No tocar Vault ni las sesiones existentes en esta etapa. README raíz y proveedor revisados. CI de la nueva crate pendiente.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-11-28 — Resultado HTML y alertas verificables
 
 El envío experimental aceptado no confirma la visualización: reacción de advertencia según la política de admisión, estado HTML SIN VERIFICAR y TX HTML:ACEPTADO. Timeout incierto y bloqueo generan advertencia; rechazo o construcción fallida generan error. Las reacciones muestran su emoji en el diagnóstico; no se agrega menú clásico, NativeFlow ni reintento. El modo de alertas existente se conserva. Pruebas unitarias de clasificación añadidas; CI y render Android pendientes. README raíz y proveedor revisados. Sin cambios en el transporte, Vault, sesión ni permisos.
