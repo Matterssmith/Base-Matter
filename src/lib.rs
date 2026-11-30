@@ -37,6 +37,7 @@ pub mod external_compat;
 pub mod guest;
 pub mod i18n;
 pub mod ingress;
+pub mod json_store;
 pub mod legal;
 pub mod matter_ai;
 pub mod menu;
