@@ -9,7 +9,9 @@ pub const COMMAND: CommandSpec = CommandSpec {
     en: "Inspect current socket and private-chat settings without changing them",
     usages: &[
         "set",
+        "set --chat",
         "set --mod",
+        "set --socket",
         "set --global",
         "set style classic|none",
         "set lang es|en",

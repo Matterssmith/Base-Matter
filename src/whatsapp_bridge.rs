@@ -580,6 +580,102 @@ impl WhatsAppControlBridge {
             }
             return Ok(WhatsAppBridgeOutcome::Dispatched(DispatchResult::Inactive));
         }
+        // Root settings in a group default to the authenticated chat.
+        // The provider turns a verified quote of its own message into --mod.
+        let settings_words: Vec<_> = frame.text.split_whitespace().collect();
+        let chat_settings = settings_words.as_slice() == ["=/>set", "--chat"]
+            || (group_id.is_some() && settings_words.as_slice() == ["=/>set"]);
+        let socket_settings = matches!(
+            settings_words.as_slice(),
+            ["=/>set", "--mod"] | ["=/>set", "--socket"]
+        ) || (group_id.is_none() && settings_words.as_slice() == ["=/>set"]);
+        if chat_settings || socket_settings {
+            let principal = if is_owner {
+                self.config.owner_jid.as_str()
+            } else {
+                frame.actor_id.as_str()
+            };
+            if socket_settings && !is_owner {
+                self.global_vault
+                    .as_ref()
+                    .ok_or_else(|| anyhow!("Vault authority unavailable"))?
+                    .require_global_owner(principal)?;
+            }
+            if !self
+                .replay
+                .claim("whatsapp", &self.config.socket_id, &frame.message_id)?
+            {
+                return Ok(WhatsAppBridgeOutcome::Duplicate);
+            }
+            let output = if chat_settings {
+                let mut output = self.control.chat_settings_overview(
+                    &self.config.socket_id,
+                    &frame.chat_jid,
+                    group_id,
+                    kind,
+                )?;
+                if let Some(vault) = self.global_vault.as_ref() {
+                    for (record_kind, label) in
+                        [("chat-style", "Estilo del chat"), ("policy", "Prioridad")]
+                    {
+                        if record_kind == "policy" && group_id.is_none() {
+                            continue;
+                        }
+                        let request = crate::vault_ipc::PresentationRequest {
+                            chat: &frame.chat_jid,
+                            actor: principal,
+                            target: None,
+                            kind: record_kind,
+                            admin: false,
+                            value: None,
+                        };
+                        let value = match vault.presentation_config(&request) {
+                            Ok(value) => value.unwrap_or_else(|| "inherit".into()),
+                            Err(_) => "no disponible".into(),
+                        };
+                        output.push_str(&format!("\n{label}: {value}"));
+                    }
+                } else {
+                    output.push_str("\nEstilo y prioridad: Vault no disponible");
+                }
+                output
+            } else {
+                let outcome = self.control.dispatch(
+                    &self.config.socket_id,
+                    &self.config.owner_actor_id,
+                    &frame.chat_jid,
+                    group_id,
+                    "=/>set --mod",
+                )?;
+                let mut output = match outcome {
+                    DispatchResult::Extension { output, .. } => output,
+                    other => return Ok(WhatsAppBridgeOutcome::Dispatched(other)),
+                };
+                let ping = self
+                    .global_vault
+                    .as_ref()
+                    .and_then(|vault| Self::read_ping_level(vault).ok())
+                    .map(|level| level.to_string())
+                    .unwrap_or_else(|| "no disponible".into());
+                let global = !is_owner
+                    || self.global_vault.as_ref().is_some_and(|vault| {
+                        vault.require_global_owner(principal).is_ok()
+                    });
+                let role = match (is_owner, global) {
+                    (true, true) => "Owner del socket + Owner global verificado",
+                    (true, false) => "Owner del socket",
+                    (false, _) => "Owner global verificado",
+                };
+                output.push_str(&format!("\nPing predeterminado: {ping}\nRol: {role}"));
+                output
+            };
+            return Ok(WhatsAppBridgeOutcome::Dispatched(
+                DispatchResult::Extension {
+                    command: "set".into(),
+                    output,
+                },
+            ));
+        }
         // Exact Ping is read-only. The signed frame, chat policy and replay
         // protection still apply; no owner elevation or second dispatch is
         // needed. The IPC diagnostic rank is independently checked by Vault.
@@ -929,38 +1025,13 @@ impl WhatsAppControlBridge {
         {
             return Ok(WhatsAppBridgeOutcome::Duplicate);
         }
-        let mut outcome = self.control.dispatch(
+        let outcome = self.control.dispatch(
             &self.config.socket_id,
             &self.config.owner_actor_id,
             &frame.chat_jid,
             group_id,
             &frame.text,
         )?;
-        // The root settings query has already passed private socket-owner
-        // admission and replay checks. Do not infer persisted Ping from the
-        // operational fallback, and never list another owner's identity.
-        if matches!(
-            frame.text.split_whitespace().collect::<Vec<_>>().as_slice(),
-            ["=/>set"] | ["=/>set", "--mod"]
-        ) {
-            if let DispatchResult::Extension { output, .. } = &mut outcome {
-                let ping = self
-                    .global_vault
-                    .as_ref()
-                    .and_then(|vault| Self::read_ping_level(vault).ok())
-                    .map(|level| level.to_string())
-                    .unwrap_or_else(|| "no disponible".into());
-                let role =
-                    if self.global_vault.as_ref().is_some_and(|vault| {
-                        vault.require_global_owner(&self.config.owner_jid).is_ok()
-                    }) {
-                        "Owner del socket + Owner global verificado"
-                    } else {
-                        "Owner del socket; autoridad global no confirmada"
-                    };
-                output.push_str(&format!("\nPing predeterminado: {ping}\nRol: {role}"));
-            }
-        }
         Ok(WhatsAppBridgeOutcome::Dispatched(outcome))
     }
 }

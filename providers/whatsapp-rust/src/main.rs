@@ -1864,7 +1864,34 @@ async fn main() -> Result<ExitCode> {
                 // An explicit --user selects the sender, one actual mention,
                 // or a quoted participant. A failed resolution must never
                 // silently fall back to the sender.
-                let presentation_words: Vec<_> = data.text.split_whitespace().collect();
+                let mut presentation_words: Vec<_> = data.text.split_whitespace().collect();
+                // Root query: no quote = chat; our verified quote = socket;
+                // another participant's quote = their personal settings.
+                if data.is_group && presentation_words.as_slice() == ["=/>set"] {
+                    let base = ctx.message.get_base_message();
+                    let info = base.extended_text_message.as_option().and_then(|message| message.context_info.as_option());
+                    if let Some(info) = info.filter(|info| info.quoted_message.as_option().is_some() || info.stanza_id.is_some()) {
+                        if info.quoted_message.as_option().is_none()
+                            || !info.stanza_id.as_deref().is_some_and(|id| !id.is_empty())
+                            || !info.remote_jid.as_deref().is_none_or(|jid| jid == chat)
+                            || !info.mentioned_jid.is_empty()
+                            || info.participant.as_deref().is_none_or(str::is_empty)
+                        {
+                            return;
+                        }
+                        if group_bot_reply_target(Some(info), &chat, own_pn.as_deref(), own_lid.as_deref()) == Some(true) {
+                            if let Ok(Some(frame)) = &mut verified {
+                                frame.text = "=/>set --mod".into();
+                                match whatsapp_matter_rust_provider::sign_frame(frame, &config.bridge_key) {
+                                    Ok(signature) => frame.signature = signature,
+                                    Err(_) => return,
+                                }
+                            }
+                        } else {
+                            presentation_words = vec!["=/>set", "style", "--user"];
+                        }
+                    }
+                }
                 let presentation = presentation_words.first() == Some(&"=/>set")
                     && presentation_words.iter().skip(1).any(|word| matches!(*word, "style" | "priority"));
                 if presentation {
@@ -2377,8 +2404,10 @@ async fn main() -> Result<ExitCode> {
                             let response = if ipc_already_templated
                                 && matches!(
                                     frame.text.split_whitespace().collect::<Vec<_>>().as_slice(),
-                                    ["=/>set"] | ["=/>set", "--mod"]
+                                    ["=/>set", "--mod" | "--socket"]
                                 )
+                                    || (ipc_already_templated && !data.is_group
+                                        && frame.text.split_whitespace().eq(["=/>set"]))
                             {
                                 let local = maintenance::settings_overview(&config.session_db);
                                 let local = maintenance::styled("Set · Socket", &local, plain_style)

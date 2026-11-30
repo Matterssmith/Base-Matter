@@ -3245,3 +3245,10 @@ Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 Se aplica exactamente el diff solicitado por rustfmt en `src/whatsapp_bridge.rs` para la revisión `64d4d7e`. La lógica, permisos y persistencia no cambian. El CI anterior aprobó Windows y el proveedor offline; la verificación Linux se detuvo en formato. Nueva verificación pendiente.
 
 Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+
+### 2026-11-29 — Selección contextual de Set
+
+En grupos, `=/>set` sin cita consulta exclusivamente el chat (activación, origen, Anti, dominios, estilo y prioridad). Al citar un mensaje de este socket verificado mediante PN/LID, consulta `=/>set --mod`; al citar otro participante se usa la lectura personal de `set style --user`, con resolución única de identidad en el grupo y autorización Vault. `=/>set --chat` y `=/>set --mod`/`--socket` seleccionan ámbitos explícitos. En privado se conserva el resumen anterior para el propietario. La consulta de socket sigue restringida a su owner o al owner global autenticado; no se muestran identidades de otros owners. Una cita inválida no selecciona silenciosamente otro ámbito. No hay inventario de otros sockets para reconocer bots ajenos; se resuelven como participantes. CI y prueba real pendientes.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

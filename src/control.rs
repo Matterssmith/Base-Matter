@@ -639,6 +639,35 @@ impl ControlDispatcher {
         }
     }
 
+    /// Called only after authenticated chat admission in the bridge.
+    pub(crate) fn chat_settings_overview(
+        &self,
+        socket: &str,
+        chat: &str,
+        group: Option<&str>,
+        kind: &str,
+    ) -> Result<String> {
+        let admission = self.bot_admission(socket, group, kind)?;
+        let enabled = if admission.decision.enabled { "on" } else { "off" };
+        let scope = Self::anti_chat_scope(group, chat);
+        let (antis, domains) = match self.group_antis.as_ref() {
+            Some(store) => (
+                store
+                    .inspect_command(socket, scope, &[])
+                    .unwrap_or_else(|_| "Antis: no disponibles".into()),
+                store
+                    .link_domains(socket, scope)
+                    .map(|values| values.len().to_string())
+                    .unwrap_or_else(|_| "no disponible".into()),
+            ),
+            None => ("Antis: no disponibles".into(), "no disponible".into()),
+        };
+        Ok(format!(
+            "Configuración actual · chat\nBot: {enabled}\nOrigen: {:?}\n{antis}\nDominios Anti Link: {domains}",
+            admission.decision.source
+        ))
+    }
+
     fn anti_chat_scope<'a>(group: Option<&'a str>, chat: &'a str) -> Option<&'a str> {
         group.or_else(|| {
             if chat.ends_with("@s.whatsapp.net") || chat.ends_with("@lid") {
@@ -1262,7 +1291,7 @@ impl ControlDispatcher {
                 | ["set", "style" | "lang" | "language"]
                 | ["set", "style" | "lang" | "language", "--mod"]
                 | ["set", "--mod", "style" | "lang" | "language"] => {
-                    if group.is_some() {
+                    if group.is_some() && tokens.as_slice() != ["set", "--mod"] {
                         bail!("La configuración del menú se consulta en el chat privado del propietario");
                     }
                     let admission =
