@@ -14,6 +14,7 @@ cp "$root/scripts/matter-provider.sh" "$tmp/scripts/"
 for kind in supervised verified; do
   printf '%s\n' '#!/usr/bin/env bash' 'printf "MOCK=%s:%s\n" "$(basename "$0")" "$*"' > "$tmp/scripts/matter-$kind-run.sh"
 done
+printf '%s\n' '#!/usr/bin/env bash' 'printf "MOCK_PILOT=%s\n" "$*"' > "$tmp/scripts/matter-baileys-pilot.sh"
 selector="$tmp/scripts/matter-provider.sh"
 unset MATTER_WA_PROVIDER
 bash -n "$selector"
@@ -21,7 +22,7 @@ bash -n "$selector"
 [[ "$(bash "$selector" --provider rust --check-only)" == *'MOCK=matter-verified-run.sh:--check-only' ]]
 [[ "$(bash "$selector" --build-only)" == *'MOCK=matter-verified-run.sh:--build-only' ]]
 [[ "$(MATTER_WA_PROVIDER=baileys bash "$selector" --provider rust)" == *'MOCK=matter-supervised-run.sh:' ]]
-[[ "$(bash "$selector" --provider baileys --provider-status)" == *'MATTER_PROVIDER_BAILEYS=RUST_PILOT_OFFLINE'* ]]
+[[ "$(bash "$selector" --provider baileys --provider-status)" == *'MATTER_PROVIDER_BAILEYS=RUST_PILOT_EXPLICIT'* ]]
 output="$(bash "$selector" --provider baileys --check-only)"
 [[ "$output" == *'MOCK_CARGO=check --manifest-path '*'/providers/baileys-rust/Cargo.toml --all-targets'* ]]
 [[ "$output" == *'MOCK_CARGO=test --manifest-path '*'/providers/baileys-rust/Cargo.toml --all-targets'* ]]
@@ -31,6 +32,12 @@ output="$(bash "$selector" --provider baileys --build-only)"
 result=0
 output="$(bash "$selector" --provider baileys 2>&1)" || result=$?
 [[ "$result" == 3 && "$output" != *MOCK_CARGO=* && "$output" != *MOCK=* ]]
+for action in --pilot-build --pilot-check --pilot-resume-only; do
+  [[ "$(bash "$selector" --provider baileys "$action")" == "MOCK_PILOT=$action" ]]
+  result=0
+  output="$(bash "$selector" --provider rust "$action" 2>&1)" || result=$?
+  [[ "$result" == 2 && "$output" != *MOCK_PILOT=* ]]
+done
 for invalid in 'unknown' '../../tmp' ''; do
   result=0
   output="$(bash "$selector" --provider "$invalid" 2>&1)" || result=$?

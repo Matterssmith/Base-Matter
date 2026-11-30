@@ -23,18 +23,22 @@ main() {
   fi
   case "${1-}" in
     '') action=run ;;
-    --check-only|--build-only) action="$1" ;;
+    --check-only|--build-only|--pilot-build|--pilot-check|--pilot-resume-only) action="$1" ;;
     --provider-status|--provider-list)
       printf 'MATTER_PROVIDER_SELECTED=%s\n' "$selected"
-      printf '%s\n' 'MATTER_PROVIDER_RUST=AVAILABLE' 'MATTER_PROVIDER_BAILEYS=RUST_PILOT_OFFLINE' 'MATTER_PROVIDER_LIVE_STATUS=NOT_CHECKED'
+      printf '%s\n' 'MATTER_PROVIDER_RUST=AVAILABLE' 'MATTER_PROVIDER_BAILEYS=RUST_PILOT_EXPLICIT' 'MATTER_PROVIDER_LIVE_STATUS=NOT_CHECKED'
       return 0 ;;
     --help)
-      printf '%s\n' 'cargo run -- [--provider rust|baileys] [--check-only|--build-only|--provider-status|--provider-list|--help]' 'Default: rust. Baileys --check-only checks/tests LuferOS Baileys-Rust; --build-only builds its pilot; live startup is disabled.'
+      printf '%s\n' 'cargo run -- [--provider rust|baileys] [--check-only|--build-only|--pilot-build|--pilot-check|--pilot-resume-only|--provider-status|--provider-list|--help]' 'Default: rust. Baileys --check-only checks/tests LuferOS Baileys-Rust; --build-only builds its pilot; normal startup is disabled. Explicit --pilot-build/--pilot-check/--pilot-resume-only are isolated read-only tests.'
       return 0 ;;
     *) printf '%s\n' 'Accion desconocida; use --help' >&2; return 2 ;;
   esac
   case "$selected" in
     rust)
+      if [[ "$action" == --pilot-* ]]; then
+        printf '%s\n' 'Piloto disponible solo con --provider baileys' >&2
+        return 2
+      fi
       if [[ "$action" == run ]]; then
         launcher="$root/scripts/matter-supervised-run.sh"
         set --
@@ -43,6 +47,15 @@ main() {
         set -- "$action"
       fi ;;
     baileys)
+      if [[ "$action" == --pilot-* ]]; then
+        launcher="$root/scripts/matter-baileys-pilot.sh"
+        if [[ ! -f "$launcher" || -L "$launcher" ]]; then
+          printf '%s\n' 'Lanzador piloto no disponible' >&2
+          return 1
+        fi
+        bash "$launcher" "$action"
+        return
+      fi
       if [[ "$action" == --check-only || "$action" == --build-only ]]; then
         if ! command -v cargo >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then
           printf '%s\n' 'Cargo y protoc requeridos para Baileys-Rust' >&2

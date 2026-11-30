@@ -71,6 +71,8 @@ main() {
   # Presentation flags passed on the command line must survive runtime.env.
   # Preserve ONLY these explicitly allowlisted 0/1 values; never override
   # private session, bridge, identity, enrollment or Vault configuration.
+  local baileys_pilot="${MATTER_WA_BAILEYS_LAUNCH:-0}"
+  local pilot_group="${MATTER_WA_BAILEYS_TEST_GROUP:-}"
   local supervised="${MATTER_WA_SUPERVISED:-0}"
   local running_revision="${MATTER_WA_RUNNING_REVISION:-}"
   local ui_override_name
@@ -90,6 +92,27 @@ main() {
   done
   # Source ONLY a pre-existing locally owned private file, never Git content.
   source "$config"
+  if [[ "$baileys_pilot" == 1 ]]; then
+    if [[ "$supervised" == 1 || "$MATTER_WA_SOCKET_ID" != wa-alpha ]]; then
+      fail 'Baileys pilot requires unsupervised isolated wa-alpha'
+      return 1
+    fi
+    export MATTER_WA_BAILEYS_AUTH_DIR="$state/baileys-auth"
+    export MATTER_WA_BAILEYS_PILOT=1
+    export MATTER_WA_BAILEYS_HTML_PILOT=1
+    export MATTER_WA_BAILEYS_BUTTONS_PILOT=1
+    unset MATTER_WA_BAILEYS_TEST_GROUP
+    if [[ -n "$pilot_group" ]]; then
+      export MATTER_WA_BAILEYS_TEST_GROUP="$pilot_group"
+    fi
+    if [[ ! -d "$MATTER_WA_BAILEYS_AUTH_DIR" || -L "$MATTER_WA_BAILEYS_AUTH_DIR" ||
+          ! -f "$MATTER_WA_BAILEYS_AUTH_DIR/creds.json" ||
+          -L "$MATTER_WA_BAILEYS_AUTH_DIR/creds.json" ]]; then
+      fail 'BAILEYS_AUTH_REQUIRED: existing registered Baileys credentials required; no pairing'
+      return 1
+    fi
+    printf '%s\n' 'ALPHA_PROVIDER=BAILEYS_RUST_PILOT_READONLY'
+  fi
   export MATTER_WA_SUPERVISED=0
   if [[ "$supervised" == "1" ]]; then
     export MATTER_WA_SUPERVISED=1

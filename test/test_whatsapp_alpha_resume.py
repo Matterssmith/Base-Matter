@@ -116,6 +116,15 @@ class AlphaResumeLauncherTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("mixed databases", result.stderr)
 
+    def test_baileys_pilot_refuses_missing_registered_credentials(self):
+        self.env["MATTER_WA_BAILEYS_LAUNCH"] = "1"
+        result = self.run_launcher("--resume-only")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("BAILEYS_AUTH_REQUIRED", result.stderr)
+        self.assertNotIn("PROVIDER_INVOKED", result.stdout)
+        self.assertFalse((self.state / "baileys-auth").exists())
+        self.assertFalse((self.state / "offline-backups").exists())
+
     def test_no_silent_configuration_recreation(self):
         self.config.unlink()
         result = self.run_launcher("--check")

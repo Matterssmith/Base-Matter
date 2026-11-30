@@ -1,0 +1,64 @@
+#!/usr/bin/env bash
+# Isolated local Baileys pilot, no pairing and no legacy fallback.
+# Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+set -Eeuo pipefail
+umask 077
+
+fail() { printf 'MATTER_BAILEYS_PILOT_REFUSED=%s\n' "$1" >&2; return 1; }
+
+main() {
+  if [[ $# != 1 ]]; then fail 'one explicit pilot action required'; return 1; fi
+  local root target revision action="$1"
+  root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
+  if [[ "$(git -C "$root" symbolic-ref --quiet --short HEAD)" != alpha ]]; then
+    fail 'alpha branch required'; return 1
+  fi
+  if ! git -C "$root" diff --quiet HEAD -- || [[ -n "$(git -C "$root" ls-files --others --exclude-standard)" ]]; then
+    fail 'clean source checkout required'; return 1
+  fi
+  revision="$(git -C "$root" rev-parse HEAD)"
+  target="$root/target/baileys-pilot"
+  local controller="$target/release/whatsapp-matter-control"
+  local provider="$target/release/matter-baileys-rust"
+  local stamp="$target/BASE_SHA" sums="$target/SHA256SUMS"
+  if [[ -L "$root/target" || -L "$target" || -L "$target/release" || -L "$stamp" || -L "$sums" ]]; then
+    fail 'unsafe build directory'; return 1
+  fi
+  case "$action" in
+    --pilot-build)
+      command -v cargo >/dev/null && command -v protoc >/dev/null || { fail 'Cargo and protoc required'; return 1; }
+      mkdir -p "$target"
+      rm -f -- "$stamp" "$sums"
+      cargo test --manifest-path "$root/Cargo.toml" --locked --target-dir "$target"
+      cargo test --manifest-path "$root/providers/baileys-rust/Cargo.toml" --target-dir "$target"
+      cargo build --manifest-path "$root/Cargo.toml" --locked --release --bin whatsapp-matter-control --target-dir "$target"
+      cargo build --manifest-path "$root/providers/baileys-rust/Cargo.toml" --release --target-dir "$target"
+      [[ "$(git -C "$root" rev-parse HEAD)" == "$revision" ]] && git -C "$root" diff --quiet HEAD -- || { fail 'source changed during build'; return 1; }
+      (cd "$target" && sha256sum release/whatsapp-matter-control release/matter-baileys-rust > SHA256SUMS)
+      printf '%s\n' "$revision" > "$stamp"
+      printf 'MATTER_BAILEYS_PILOT_BUILD=LOCAL_TESTED\nBASE_SHA=%s\n' "$revision"
+      ;;
+    --pilot-check|--pilot-resume-only)
+      if [[ ! -f "$stamp" || ! -f "$sums" || "$(cat "$stamp")" != "$revision" ||
+            ! -x "$controller" || -L "$controller" || ! -x "$provider" || -L "$provider" ]]; then
+        fail 'run --pilot-build on current alpha first'; return 1
+      fi
+      if ! (cd "$target" && sha256sum release/whatsapp-matter-control release/matter-baileys-rust | cmp -s - SHA256SUMS); then
+        fail 'pilot binary checksum mismatch'; return 1
+      fi
+      local mode=--check
+      if [[ "$action" == --pilot-resume-only ]]; then
+        if [[ "${MATTER_WA_BAILEYS_PILOT:-0}" != 1 ]]; then
+          fail 'explicit MATTER_WA_BAILEYS_PILOT=1 required'; return 1
+        fi
+        mode=--resume-only
+      fi
+      # Never inherit a recovery checkout or enable remote maintenance.
+      unset MATTER_WA_RECOVERY_ROOT MATTER_WA_RUNNING_REVISION
+      export MATTER_WA_SUPERVISED=0 MATTER_WA_BAILEYS_LAUNCH=1
+      bash "$root/scripts/whatsapp-alpha-existing.sh" "$mode" "$controller" "$provider" --vault-env /etc/base-matter/vault-alpha.env
+      ;;
+    *) fail 'unknown pilot action'; return 1 ;;
+  esac
+}
+main "$@"
