@@ -1,4 +1,4 @@
-//! Isolated, read-only self-chat transport pilot. Not the production launcher.
+//! Isolated read-only transport pilot for self-chat and one explicitly selected test group.
 //! Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 use anyhow::{anyhow, bail, Result};
@@ -22,11 +22,30 @@ use std::{env, path::PathBuf, sync::Arc, time::Duration};
 use tokio::{net::TcpStream, time::timeout};
 
 fn pilot_readonly(command: &str) -> bool {
-    matches!(
-        command,
-        "=/>status" | "=/>estado" | "=/>menu" | "=/>menú" | "=/>menu web"
-            | "=/>menu classic" | "=/>help" | "=/>credits" | "=/>créditos"
-    )
+    let parts: Vec<_> = command.split_whitespace().collect();
+    match parts.as_slice() {
+        ["=/>status" | "=/>estado" | "=/>menu" | "=/>menú" | "=/>help" | "=/>h" | "=/>ayuda" | "=/>credits" | "=/>creditos" | "=/>créditos"] => true,
+        ["=/>menu" | "=/>menú", "web" | "classic" | "buttons" | "all" | "ia" | "anti" | "config" | "downloads" | "economy" | "group" | "info" | "owner" | "system" | "utils" | "set"] => true,
+        ["=/>help" | "=/>h" | "=/>ayuda", name] => !name.is_empty() && name.len() <= 48 && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b)),
+        _ => false,
+    }
+}
+
+fn valid_test_group(jid: &str) -> bool {
+    jid.strip_suffix("@g.us").is_some_and(|id| {
+        !id.is_empty() && id.len() <= 100 && id.bytes().all(|b| b.is_ascii_digit() || b == b'-')
+    })
+}
+
+fn pilot_destination(raw: &str, from_me: bool, pn: &str, lid: Option<&str>, test_group: Option<&str>) -> Option<String> {
+    if valid_test_group(raw) {
+        return (test_group == Some(raw)).then(|| raw.to_owned());
+    }
+    if !from_me {
+        return None;
+    }
+    let chat = matter_baileys_rust::admission::canonical_user(raw)?;
+    (chat == pn || lid == Some(chat.as_str())).then_some(chat)
 }
 
 async fn handle(
@@ -35,8 +54,9 @@ async fn handle(
     message: WaMessage,
     is_offline: bool,
     html: bool,
+    test_group: Option<&str>,
 ) -> Result<()> {
-    if is_offline || message.key.from_me != Some(true) {
+    if is_offline {
         return Ok(());
     }
     let creds = messages.socket.creds().await;
@@ -44,12 +64,12 @@ async fn handle(
     let Some(chat) = message.key.remote_jid.as_deref() else {
         return Ok(());
     };
-    let Some(chat) = matter_baileys_rust::admission::canonical_user(chat) else {
+    let Some(from_me) = message.key.from_me else {
         return Ok(());
     };
-    if chat != pn && lid.as_deref() != Some(chat.as_str()) {
+    let Some(chat) = pilot_destination(chat, from_me, &pn, lid.as_deref(), test_group) else {
         return Ok(());
-    }
+    };
     let Some(frame) = admit_text(config, &message, false, &pn, lid.as_deref())? else {
         return Ok(());
     };
@@ -63,7 +83,9 @@ async fn handle(
         ControlAck::AppliedWithMenuItems { message, mode, .. } => (message, mode),
         _ => return Ok(()),
     };
-    let wants_html = mode.as_deref() == Some("web") && html;
+    // HTML remains restricted to the authenticated owner's self-chat until
+    // client rendering is verified. Group replies are plain text.
+    let wants_html = mode.as_deref() == Some("web") && html && !chat.ends_with("@g.us");
     let content = if wants_html {
         let rich = rich_menu_fixture(&body).ok_or_else(|| anyhow!("HTML fixture rejected"))?;
         AnyMessageContent::Raw(rich)
@@ -95,6 +117,11 @@ async fn run() -> Result<()> {
         bail!("Explicit --check or --resume-only required");
     }
     let config = Config::from_env()?;
+    let test_group = match env::var("MATTER_WA_BAILEYS_TEST_GROUP") {
+        Ok(value) if valid_test_group(&value) => Some(value),
+        Err(env::VarError::NotPresent) => None,
+        _ => bail!("Invalid Baileys pilot test group"),
+    };
     let auth_dir = PathBuf::from(env::var_os("MATTER_WA_BAILEYS_AUTH_DIR").ok_or_else(|| anyhow!("Baileys auth path missing"))?);
     if config.session_db.starts_with(&auth_dir) {
         bail!("Baileys store must be separate from legacy session");
@@ -162,7 +189,11 @@ async fn run() -> Result<()> {
                             Some(ConnectionState::Open) => {
                                 verify_identity(&messages.socket.creds().await, &config)?;
                                 opened = true;
-                                println!("MATTER_BAILEYS_PILOT=CONNECTED_READONLY_SELF_CHAT");
+                                if test_group.is_some() {
+                                    println!("MATTER_BAILEYS_PILOT=CONNECTED_READONLY_SELF_AND_TEST_GROUP");
+                                } else {
+                                    println!("MATTER_BAILEYS_PILOT=CONNECTED_READONLY_SELF_CHAT");
+                                }
                             }
                             Some(ConnectionState::Close) => bail!("Baileys connection closed"),
                             _ => {}
@@ -178,7 +209,7 @@ async fn run() -> Result<()> {
                 },
                 event = recv_rx.recv(), if opened => {
                     if let RecvEvent::MessageUpsert { message, is_offline } = event? {
-                        if handle(&messages, &config, message, is_offline, html).await.is_err() {
+                        if handle(&messages, &config, message, is_offline, html, test_group.as_deref()).await.is_err() {
                             eprintln!("MATTER_BAILEYS_COMMAND=REJECTED_OR_UNCERTAIN");
                         }
                     }
@@ -212,5 +243,27 @@ mod tests {
         }
         assert!(pilot_readonly("=/>menu web"));
         assert!(pilot_readonly("=/>status"));
+        assert!(pilot_readonly("=/>menu ia"));
+        assert!(pilot_readonly("=/>help ping"));
+        assert!(!pilot_readonly("=/>help --quoted payload"));
+        assert!(!pilot_readonly("=/>status --global"));
+        assert!(!pilot_readonly("=/>menu owner extra"));
+    }
+
+    #[test]
+    fn pilot_destinations_are_explicit_and_do_not_leak_to_other_chats() {
+        let pn = "5215512345678@s.whatsapp.net";
+        let lid = "987654321012345@lid";
+        let group = "120363123456789@g.us";
+        assert_eq!(pilot_destination(pn, true, pn, Some(lid), None).as_deref(), Some(pn));
+        assert_eq!(pilot_destination(lid, true, pn, Some(lid), None).as_deref(), Some(lid));
+        assert!(pilot_destination(pn, false, pn, Some(lid), Some(group)).is_none());
+        assert!(pilot_destination(group, true, pn, Some(lid), None).is_none());
+        assert_eq!(pilot_destination(group, false, pn, Some(lid), Some(group)).as_deref(), Some(group));
+        assert!(pilot_destination("120363999999999@g.us", true, pn, Some(lid), Some(group)).is_none());
+        assert!(pilot_destination("123456789@lid", true, pn, Some(lid), Some(group)).is_none());
+        assert!(!valid_test_group("bad@g.us"));
+        assert!(!valid_test_group("@g.us"));
+        assert!(!valid_test_group("1@g.us@lid"));
     }
 }
