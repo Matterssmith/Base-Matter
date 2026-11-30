@@ -22,16 +22,15 @@ bash -n "$selector"
 [[ "$(bash "$selector" --provider rust --check-only)" == *'MOCK=matter-verified-run.sh:--check-only' ]]
 [[ "$(bash "$selector" --build-only)" == *'MOCK=matter-verified-run.sh:--build-only' ]]
 [[ "$(MATTER_WA_PROVIDER=baileys bash "$selector" --provider rust)" == *'MOCK=matter-supervised-run.sh:' ]]
-[[ "$(bash "$selector" --provider baileys --provider-status)" == *'MATTER_PROVIDER_BAILEYS=RUST_PILOT_EXPLICIT'* ]]
+[[ "$(bash "$selector" --provider baileys --provider-status)" == *'MATTER_PROVIDER_BAILEYS=RUST_NORMAL_EXPLICIT'* ]]
 output="$(bash "$selector" --provider baileys --check-only)"
 [[ "$output" == *'MOCK_CARGO=check --manifest-path '*'/providers/baileys-rust/Cargo.toml --all-targets'* ]]
 [[ "$output" == *'MOCK_CARGO=test --manifest-path '*'/providers/baileys-rust/Cargo.toml --all-targets'* ]]
 output="$(bash "$selector" --provider baileys --build-only)"
 [[ "$output" == *'MOCK_CARGO=build --manifest-path '*'/providers/baileys-rust/Cargo.toml --release'* ]]
 [[ "$output" == *'MATTER_BAILEYS_BUILD=PILOT_ONLY'* ]]
-result=0
-output="$(bash "$selector" --provider baileys 2>&1)" || result=$?
-[[ "$result" == 3 && "$output" != *MOCK_CARGO=* && "$output" != *MOCK=* ]]
+[[ "$(bash "$selector" --provider baileys)" == "MOCK_PILOT=--run" ]]
+[[ "$(MATTER_WA_PROVIDER=baileys bash "$selector")" == "MOCK_PILOT=--run" ]]
 for action in --pilot-build --pilot-check --pilot-resume-only; do
   [[ "$(bash "$selector" --provider baileys "$action")" == "MOCK_PILOT=$action" ]]
   result=0
