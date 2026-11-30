@@ -1,14 +1,17 @@
 //! Authenticated Baileys transport with normal chat routing and optional restricted pilot.
 //! Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
+mod command_alerts;
+
 use anyhow::{anyhow, bail, Result};
+use command_alerts::{Kind as AlertKind, Mode as AlertMode};
 use baileys_rs::{
     signal::LibSignalRepository,
     socket::{MessagesRecvSocket, MessagesSocket, RecvEvent, WaSocket},
-    types::{ConnectionState, SocketConfig, SocketEvent, WaMessage},
+    types::{ConnectionState, SocketConfig, SocketEvent, WaMessage, WaMessageKey},
     utils::{
         fetch_latest_wa_web_version, use_multi_file_auth_state, AnyMessageContent,
-        MessageGenerationOptions,
+        MessageGenerationOptions, ReactionInput,
     },
 };
 use matter_baileys_rust::{
@@ -162,6 +165,76 @@ impl RichDiagnostics {
     }
 }
 
+// Only keys from authenticated original callbacks may receive command alerts.
+fn reaction_target(message: &WaMessage, chat: &str) -> Option<WaMessageKey> {
+    let key = &message.key;
+    let raw = key.remote_jid.as_deref()?;
+    let id = key.id.as_deref()?;
+    key.from_me?;
+    if id.is_empty() || id.len() > 256 || id.chars().any(char::is_control) {
+        return None;
+    }
+    if chat.ends_with("@g.us") {
+        if raw != chat || key.participant.as_deref().and_then(matter_baileys_rust::admission::canonical_user).is_none() {
+            return None;
+        }
+    } else if matter_baileys_rust::admission::canonical_user(raw).as_deref() != Some(chat) {
+        return None;
+    }
+    Some(key.clone())
+}
+
+async fn send_alert_reaction(messages: &MessagesSocket, chat: &str, key: &WaMessageKey, emoji: &str) -> bool {
+    let content = AnyMessageContent::React(ReactionInput {
+        key: key.clone(),
+        text: emoji.to_owned(),
+        sender_timestamp_ms: None,
+    });
+    let sent = matches!(
+        timeout(Duration::from_secs(8), messages.send_message(chat, content, MessageGenerationOptions::default())).await,
+        Ok(Ok(_))
+    );
+    println!("MATTER_BAILEYS_REACTION={}", if sent { "SDK_RETURNED" } else { "UNCONFIRMED" });
+    sent
+}
+
+async fn command_alert(
+    messages: &MessagesSocket,
+    config: &Config,
+    chat: &str,
+    key: &WaMessageKey,
+    kind: AlertKind,
+    processing: &mut bool,
+) {
+    let mode = command_alerts::mode(&config.session_db, kind);
+    if kind != AlertKind::Processing && mode != AlertMode::Reaction && *processing {
+        let _ = send_alert_reaction(messages, chat, key, "").await;
+        *processing = false;
+    }
+    match mode {
+        AlertMode::Off => {}
+        AlertMode::Reaction => {
+            if send_alert_reaction(messages, chat, key, kind.emoji()).await {
+                *processing = kind == AlertKind::Processing;
+            }
+        }
+        AlertMode::Text => {
+            let content = AnyMessageContent::Text(kind.message().to_owned());
+            let _ = timeout(Duration::from_secs(8), messages.send_message(chat, content, MessageGenerationOptions::default())).await;
+        }
+    }
+}
+
+fn ipc_alert(error: &anyhow::Error) -> AlertKind {
+    if error.to_string() == "Controller denied the operation" {
+        AlertKind::Denied
+    } else if error.downcast_ref::<tokio::time::error::Elapsed>().is_some() {
+        AlertKind::Admission
+    } else {
+        AlertKind::Error
+    }
+}
+
 async fn handle(
     messages: &MessagesSocket,
     config: &Config,
@@ -202,27 +275,54 @@ async fn handle(
     let Some(frame) = admit_text(config, &message, false, &pn, lid.as_deref())? else {
         return Ok(());
     };
+    let key = reaction_target(&message, &chat);
+    let mut processing = false;
     let mut plain = false;
     let mut level = None;
     let ipc_started = Instant::now();
-    let ack = deliver(config.bridge_addr, &frame, None, Some(&mut plain), Some(&mut level)).await?;
+    let ack = match deliver(config.bridge_addr, &frame, None, Some(&mut plain), Some(&mut level)).await {
+        Ok(ack) => ack,
+        Err(error) => {
+            if let Some(key) = &key {
+                command_alert(messages, config, &chat, key, ipc_alert(&error), &mut processing).await;
+            }
+            return Err(error);
+        }
+    };
     let ipc_elapsed = ipc_started.elapsed();
+    if matches!(&ack, ControlAck::Duplicate | ControlAck::Ignored) {
+        return Ok(());
+    }
+    let is_alert_config = normal && frame.text.split_whitespace().take(2).eq(["=/>set", "alerts"]);
+    // Ping is measured before any reaction traffic; other commands show processing after admission.
+    if effective_ping_mode(text, level).is_none() && !is_alert_config {
+        if let Some(key) = &key {
+            command_alert(messages, config, &chat, key, AlertKind::Processing, &mut processing).await;
+        }
+    }
+    let result: Result<AlertKind> = async {
+        if is_alert_config {
+            let body = command_alerts::configure(&config.session_db, &frame.text)?;
+            timeout(Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Text(body), MessageGenerationOptions::default())).await?.map_err(|_| anyhow!("Alert configuration reply rejected"))?;
+            return Ok(AlertKind::Success);
+        }
     if let Some(mode) = effective_ping_mode(text, level) {
         if matches!(ack, ControlAck::Applied) {
             send_pong(messages, &chat, mode, plain, received_at, ipc_elapsed).await?;
+            return Ok(AlertKind::Success);
         }
-        return Ok(());
+        return Ok(AlertKind::Admission);
     }
     let (body, mode, items) = match ack {
         ControlAck::AppliedWithMessage(text) => (text, None, Vec::new()),
         ControlAck::AppliedWithMenuMode { message, mode } => (message, Some(mode), Vec::new()),
         ControlAck::AppliedWithMenuItems { message, mode, items } => (message, mode, items),
-        _ => return Ok(()),
+        _ => return Ok(AlertKind::Admission),
     };
     if normal && matches!(text.trim(), "=/>update" | "=/>restart" | "=/>reload") {
         let notice = "Mantenimiento autorizado; el supervisor Baileys aún no ejecuta esta operación. Usa la consola local.";
         timeout(Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Text(notice.into()), MessageGenerationOptions::default())).await?.map_err(|_| anyhow!("Maintenance notice send rejected"))?;
-        return Ok(());
+        return Ok(AlertKind::Admission);
     }
     let explicit_classic = matches!(text.trim(), "=/>menu classic" | "=/>menú classic");
     if buttons && !explicit_classic && matches!(mode.as_deref(), Some("classic" | "matter" | "buttons")) {
@@ -239,7 +339,7 @@ async fn handle(
             }
         }
         println!("MATTER_BAILEYS_BUTTONS=SDK_RETURNED_RENDER_UNVERIFIED");
-        return Ok(());
+        return Ok(AlertKind::Success);
     }
     // Normal mode attempts native HTML in any authorized chat; render is unverified.
     let wants_html = mode.as_deref() == Some("web") && html && (normal || !chat.ends_with("@g.us"));
@@ -265,7 +365,18 @@ async fn handle(
     } else {
         println!("MATTER_BAILEYS_TEXT=SDK_RETURNED");
     }
-    Ok(())
+    Ok(if wants_html { AlertKind::HtmlUnverified } else { AlertKind::Success })
+    }.await;
+    if let Some(key) = &key {
+        let kind = match &result {
+            Ok(kind) => *kind,
+            Err(error) if error.downcast_ref::<tokio::time::error::Elapsed>().is_some()
+                && frame.text.split_whitespace().eq(["=/>menu", "web"]) => AlertKind::HtmlTimeout,
+            Err(_) => AlertKind::Error,
+        };
+        command_alert(messages, config, &chat, key, kind, &mut processing).await;
+    }
+    result.map(|_| ())
 }
 
 async fn run() -> Result<()> {
