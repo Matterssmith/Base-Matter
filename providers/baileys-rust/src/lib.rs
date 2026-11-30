@@ -8,6 +8,7 @@ pub mod ipc;
 pub mod ping;
 pub mod session;
 pub mod ui;
+pub mod wallpaper;
 #[path = "../../../src/classic_template.rs"]
 pub mod classic_template;
 

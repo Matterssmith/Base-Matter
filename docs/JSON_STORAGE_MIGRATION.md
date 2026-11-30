@@ -1,3 +1,23 @@
+# Persistencia híbrida Matter: SQLite + JSON
+
+Decisión del propietario 2026-11-29: sustituye la migración indiscriminada a JSON. SQLite continúa como fuente de verdad para dominios transaccionales; JSON para configuración, formatos y contratos de almacenamiento nativos. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+| Dominio | Fuente de verdad |
+| --- | --- |
+| WhatsApp | auth multifile JSON nativo de Baileys-Rust; no copiar SQLite de otro SDK |
+| Vault | JSON cifrado existente; conservar servicio y garantías |
+| Replay, activación, permisos | SQLite; alternativas JSON experimentales inactivas |
+| Usuarios, bots, sesiones internas, economía, legal | SQLite |
+| Anti, auditoría, contadores durables | SQLite |
+| Menús, i18n, plantillas, configuración estática | JSON |
+| Preferencias visuales | JSON; mantener Vault como autoridad cuando ya administra la preferencia |
+| Caché | RAM, nunca autoridad de datos durables |
+
+Una sola fuente de verdad por dominio. Revisar transacciones, índices, concurrencia, busy timeout, integridad, WAL donde sea apropiado (filesystem local) y synchronous FULL para datos críticos; medir antes de ajustar. SQLite sigue serializando escritores. JSON mutable requiere bloqueo de todo el ciclo read-modify-write, archivo temporal privado, sync, reemplazo atómico y sync del directorio, backups e integridad. Conservar cifrado y controles de acceso; no guardar secretos en JSON público.
+
+No activar los backends JSON de replay ni ejecutar importadores existentes para el despliegue normal. Conservarlos como candidatos offline hasta decisión específica. No eliminar rusqlite, bases reales ni historial. Migración de transporte y persistencia son independientes. No abrir dos sesiones de WhatsApp. Conservar respaldos verificables; ninguna conversión de credenciales entre SDK está demostrada.
+
+## Historial (decisión anterior, sustituida)
 # Migración de persistencia Matter a JSON
 
 Decisión 2026-11-29: JSON es el destino preferido, manteniendo garantías transaccionales, cifrado y límites. JSON es un formato, no un motor de base de datos. No publicar datos personales o de sesión. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
