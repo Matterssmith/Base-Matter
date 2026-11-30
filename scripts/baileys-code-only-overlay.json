@@ -1,0 +1,58 @@
+[
+  [
+    "    async fn handle_pair_device(&self, stanza: &BinaryNode) {\n        if let Some(id) = stanza.attrs.get(\"id\").cloned() {\n            let _ = self.send_node(&BinaryNode {\n                tag: \"iq\".to_string(),\n                attrs: BinaryNodeAttributes::from([\n                    (\"to\".to_string(), S_WHATSAPP_NET.to_string()),\n                    (\"type\".to_string(), \"result\".to_string()),\n                    (\"id\".to_string(), id),\n                ]),\n                content: None,\n            });\n        }\n\n        let pair_device = get_binary_node_child(Some(stanza), \"pair-device\");\n        let refs: Vec<String> = get_binary_node_children(pair_device, \"ref\")\n            .into_iter()\n            .filter_map(|r| match &r.content {\n                Some(BinaryNodeData::Bytes(b)) => Some(String::from_utf8_lossy(b).into_owned()),\n                Some(BinaryNodeData::String(s)) => Some(s.clone()),\n                _ => None,\n            })\n            .collect();\n\n        let (noise_b64, identity_b64, adv_b64) = {\n            let creds = self.inner.creds.lock().await;\n            (\n                BASE64.encode(&creds.noise_key.public),\n                BASE64.encode(&creds.signed_identity_key.public),\n                creds.adv_secret_key.clone(),\n            )\n        };\n\n        let socket = self.clone();\n        tokio::spawn(async move {\n            let mut wait_ms = 60_000u64;\n            for ref_token in refs {\n                if !socket.is_open() {\n                    return;\n                }\n                let qr = build_pairing_qr_data(\n                    &ref_token,\n                    &noise_b64,\n                    &identity_b64,\n                    &adv_b64,\n                    &socket.inner.config.browser,\n                );\n                let _ = socket\n                    .inner\n                    .events_tx\n                    .send(SocketEvent::ConnectionUpdate(ConnectionUpdate {\n                        qr: Some(qr),\n                        ..Default::default()\n                    }));\n                tokio::time::sleep(Duration::from_millis(wait_ms)).await;\n                wait_ms = 20_000;\n            }\n            if socket.is_open() {\n                socket\n                    .end(\n                        Some(\"QR refs attempts ended\".to_string()),\n                        Some(DisconnectReason::ConnectionLost as u16),\n                    )\n                    .await;\n            }\n        });\n    }\n\n",
+    "    async fn handle_pair_device(&self, stanza: &BinaryNode) {\n        // Acknowledge the registration readiness stanza, but do not generate,\n        // emit or retain QR payloads. Matter uses request_pairing_code only.\n        if self.inner.creds.lock().await.registered {\n            self.end(Some(\"Unexpected registration request\".to_string()), None).await;\n            return;\n        }\n        if let Some(id) = stanza.attrs.get(\"id\").cloned() {\n            let _ = self.send_node(&BinaryNode {\n                tag: \"iq\".to_string(),\n                attrs: BinaryNodeAttributes::from([\n                    (\"to\".to_string(), S_WHATSAPP_NET.to_string()),\n                    (\"type\".to_string(), \"result\".to_string()),\n                    (\"id\".to_string(), id),\n                ]),\n                content: None,\n            });\n        }\n    }\n\n"
+  ],
+  [
+    "aes_encrypt_ctr, build_pairing_qr_data, bytes_to_crockford, configure_successful_pairing,",
+    "aes_encrypt_ctr, bytes_to_crockford, configure_successful_pairing,"
+  ],
+  [
+    "assert_node_error_free, encode_binary_node, get_binary_node_child, get_binary_node_children,",
+    "assert_node_error_free, encode_binary_node, get_binary_node_child,"
+  ],
+  [
+    "use base64::engine::general_purpose::{STANDARD as BASE64, URL_SAFE_NO_PAD as BASE64_URL};",
+    "use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64_URL;"
+  ],
+  [
+    "    closed: AtomicBool,\n",
+    "    closed: AtomicBool,\n    code_finish_ready: AtomicBool,\n"
+  ],
+  [
+    "            closed: AtomicBool::new(false),\n",
+    "            closed: AtomicBool::new(false),\n            code_finish_ready: AtomicBool::new(false),\n"
+  ],
+  [
+    "    ) -> Result<Self, SocketError> {\n        let mut url = config.wa_websocket_url.clone();",
+    "    ) -> Result<Self, SocketError> {\n        Ok(Self::connect_with_events(config, creds).await?.0)\n    }\n\n    // Matter: subscribe before processing buffered frames.\n    pub async fn connect_with_events(\n        config: SocketConfig,\n        creds: AuthenticationCreds,\n    ) -> Result<(Self, broadcast::Receiver<SocketEvent>), SocketError> {\n        let mut url = config.wa_websocket_url.clone();"
+  ],
+  [
+    "let (events_tx, _) = broadcast::channel(1024);",
+    "let (events_tx, events_rx) = broadcast::channel(1024);"
+  ],
+  [
+    "        Ok(socket)\n    }\n\n    async fn wait_handshake_frame",
+    "        Ok((socket, events_rx))\n    }\n\n    async fn wait_handshake_frame"
+  ],
+  [
+    "        let pairing_code = match custom_pairing_code {",
+    "        if !(8..=15).contains(&phone_number.len())\n            || phone_number.starts_with('0')\n            || !phone_number.bytes().all(|b| b.is_ascii_digit())\n        {\n            return Err(SocketError::InvalidPairingCode);\n        }\n        let pairing_code = match custom_pairing_code {"
+  ],
+  [
+    "                if code.len() != 8 {",
+    "                if code.len() != 8 || !code.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()) {"
+  ],
+  [
+    "            creds.pairing_code = Some(pairing_code.clone());",
+    "            if creds.registered || creds.pairing_code.is_some() || creds.me.is_some() {\n                return Err(SocketError::InvalidPairingCode);\n            }\n            creds.pairing_code = Some(pairing_code.clone());"
+  ],
+  [
+    "    async fn handle_pair_success(&self, stanza: &BinaryNode) {\n        self.update_server_time_offset(stanza);",
+    "    // Called by Matter only after validating the active code challenge.\n    // Atomic single use prevents unsolicited or replayed pair-success.\n    pub async fn authorize_code_finish(&self, adv_secret_key: String) -> Result<(), SocketError> {\n        let mut creds = self.inner.creds.lock().await;\n        if creds.registered || creds.pairing_code.is_none()\n            || !self.is_open()\n            || adv_secret_key.len() != 44\n            || self.inner.code_finish_ready.swap(true, Ordering::SeqCst)\n        {\n            return Err(SocketError::InvalidPairingCode);\n        }\n        creds.adv_secret_key = adv_secret_key;\n        Ok(())\n    }\n\n    async fn handle_pair_success(&self, stanza: &BinaryNode) {\n        if !self.inner.code_finish_ready.swap(false, Ordering::SeqCst) {\n            self.end(Some(\"Unsolicited pairing rejected\".to_string()), None).await;\n            return;\n        }\n        self.update_server_time_offset(stanza);"
+  ],
+  [
+    "                    creds.registered = true;",
+    "                    creds.registered = true;\n                    creds.pairing_code = None;"
+  ]
+]

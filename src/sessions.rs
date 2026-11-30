@@ -200,7 +200,11 @@ impl SessionRegistry {
     /// Trusted provisioning for a permanent Matter user ID. The host must
     /// authenticate the person and verify the ID in UserRegistry first.
     /// Never derive a socket ID from a phone number or a platform identity.
-    pub fn register_person_session(&self, person_id: &str, platform: &str) -> Result<SessionRecord> {
+    pub fn register_person_session(
+        &self,
+        person_id: &str,
+        platform: &str,
+    ) -> Result<SessionRecord> {
         validate_opaque_id(person_id, "usr_")?;
         validate_platform(platform)?;
         let mut connection = self.lock()?;
