@@ -7,6 +7,7 @@ pub mod admission;
 pub mod ipc;
 pub mod ping;
 pub mod session;
+pub mod ui;
 #[path = "../../../src/classic_template.rs"]
 pub mod classic_template;
 

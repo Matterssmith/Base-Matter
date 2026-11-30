@@ -30,7 +30,8 @@ fn pilot_readonly(command: &str) -> bool {
     let parts: Vec<_> = command.split_whitespace().collect();
     match parts.as_slice() {
         ["=/>status" | "=/>estado" | "=/>menu" | "=/>menú" | "=/>help" | "=/>h" | "=/>ayuda" | "=/>credits" | "=/>creditos" | "=/>créditos"] => true,
-        ["=/>menu" | "=/>menú", "web" | "classic" | "buttons" | "all" | "ia" | "anti" | "config" | "downloads" | "economy" | "group" | "info" | "owner" | "system" | "utils" | "set"] => true,
+        ["=/>menu" | "=/>menú", "web" | "classic" | "matter" | "buttons" | "all" | "ia" | "anti" | "antis" | "config" | "downloads" | "economy" | "fun" | "gacha" | "games" | "group" | "info" | "links" | "main" | "mode" | "owner" | "profile" | "reactions" | "search" | "sockets" | "system" | "utils" | "set"] => true,
+        ["=/>menu" | "=/>menú", "page", "1" | "2" | "3"] => true,
         ["=/>help" | "=/>h" | "=/>ayuda", name] => !name.is_empty() && name.len() <= 48 && name.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b)),
         _ => false,
     }
@@ -107,6 +108,7 @@ async fn handle(
     message: WaMessage,
     is_offline: bool,
     html: bool,
+    buttons: bool,
     test_group: Option<&str>,
 ) -> Result<()> {
     let received_at = Instant::now();
@@ -144,12 +146,23 @@ async fn handle(
         }
         return Ok(());
     }
-    let (body, mode) = match ack {
-        ControlAck::AppliedWithMessage(text) => (text, None),
-        ControlAck::AppliedWithMenuMode { message, mode } => (message, Some(mode)),
-        ControlAck::AppliedWithMenuItems { message, mode, .. } => (message, mode),
+    let (body, mode, items) = match ack {
+        ControlAck::AppliedWithMessage(text) => (text, None, Vec::new()),
+        ControlAck::AppliedWithMenuMode { message, mode } => (message, Some(mode), Vec::new()),
+        ControlAck::AppliedWithMenuItems { message, mode, items } => (message, mode, items),
         _ => return Ok(()),
     };
+    if buttons && matches!(mode.as_deref(), Some("classic" | "matter" | "buttons")) {
+        let cards = matter_baileys_rust::ui::navigation_cards(&body, mode.as_deref().unwrap_or("classic"), &items)?;
+        for card in cards {
+            timeout(
+                Duration::from_secs(20),
+                messages.send_message(&chat, AnyMessageContent::Raw(card), MessageGenerationOptions::default()),
+            ).await?.map_err(|_| anyhow!("Baileys native menu send rejected"))?;
+        }
+        println!("MATTER_BAILEYS_BUTTONS=SDK_RETURNED_RENDER_UNVERIFIED");
+        return Ok(());
+    }
     // HTML remains restricted to the authenticated owner's self-chat until
     // client rendering is verified. Group replies are plain text.
     let wants_html = mode.as_deref() == Some("web") && html && !chat.ends_with("@g.us");
@@ -226,6 +239,7 @@ async fn run() -> Result<()> {
     let mut socket_rx = messages.socket.subscribe();
     let mut recv_rx = recv.subscribe();
     let html = env::var("MATTER_WA_BAILEYS_HTML_PILOT").as_deref() == Ok("1");
+    let buttons = env::var("MATTER_WA_BAILEYS_BUTTONS_PILOT").as_deref() == Ok("1");
     let mut opened = false;
     let deadline = tokio::time::sleep(Duration::from_secs(60));
     tokio::pin!(deadline);
@@ -276,7 +290,7 @@ async fn run() -> Result<()> {
                 },
                 event = recv_rx.recv(), if opened => {
                     if let RecvEvent::MessageUpsert { message, is_offline } = event? {
-                        if handle(&messages, &config, message, is_offline, html, test_group.as_deref()).await.is_err() {
+                        if handle(&messages, &config, message, is_offline, html, buttons, test_group.as_deref()).await.is_err() {
                             eprintln!("MATTER_BAILEYS_COMMAND=REJECTED_OR_UNCERTAIN");
                         }
                     }
