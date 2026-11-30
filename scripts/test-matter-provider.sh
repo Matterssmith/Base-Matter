@@ -15,6 +15,7 @@ for kind in supervised verified; do
   printf '%s\n' '#!/usr/bin/env bash' 'printf "MOCK=%s:%s\n" "$(basename "$0")" "$*"' > "$tmp/scripts/matter-$kind-run.sh"
 done
 printf '%s\n' '#!/usr/bin/env bash' 'printf "MOCK_PILOT=%s\n" "$*"' > "$tmp/scripts/matter-baileys-pilot.sh"
+printf '%s\n' '#!/usr/bin/env bash' 'printf "MOCK_SUPERVISOR=%s\n" "$*"' > "$tmp/scripts/matter-baileys-maintenance.sh"
 selector="$tmp/scripts/matter-provider.sh"
 unset MATTER_WA_PROVIDER
 bash -n "$selector"
@@ -29,8 +30,8 @@ output="$(bash "$selector" --provider baileys --check-only)"
 output="$(bash "$selector" --provider baileys --build-only)"
 [[ "$output" == *'MOCK_CARGO=build --manifest-path '*'/providers/baileys-rust/Cargo.toml --release'* ]]
 [[ "$output" == *'MATTER_BAILEYS_BUILD=PILOT_ONLY'* ]]
-[[ "$(bash "$selector" --provider baileys)" == "MOCK_PILOT=--run" ]]
-[[ "$(MATTER_WA_PROVIDER=baileys bash "$selector")" == "MOCK_PILOT=--run" ]]
+[[ "$(bash "$selector" --provider baileys)" == "MOCK_SUPERVISOR=--run" ]]
+[[ "$(MATTER_WA_PROVIDER=baileys bash "$selector")" == "MOCK_SUPERVISOR=--run" ]]
 for action in --pilot-build --pilot-check --pilot-resume-only; do
   [[ "$(bash "$selector" --provider baileys "$action")" == "MOCK_PILOT=$action" ]]
   result=0
