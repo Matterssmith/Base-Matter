@@ -648,7 +648,11 @@ impl ControlDispatcher {
         kind: &str,
     ) -> Result<String> {
         let admission = self.bot_admission(socket, group, kind)?;
-        let enabled = if admission.decision.enabled { "on" } else { "off" };
+        let enabled = if admission.decision.enabled {
+            "on"
+        } else {
+            "off"
+        };
         let scope = Self::anti_chat_scope(group, chat);
         let (antis, domains) = match self.group_antis.as_ref() {
             Some(store) => (

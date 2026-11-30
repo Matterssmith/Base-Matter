@@ -2192,3 +2192,11 @@ Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 En grupos, `=/>set` sin cita consulta exclusivamente el chat (activación, origen, Anti, dominios, estilo y prioridad). Al citar un mensaje de este socket verificado mediante PN/LID, consulta `=/>set --mod`; al citar otro participante se usa la lectura personal de `set style --user`, con resolución única de identidad en el grupo y autorización Vault. `=/>set --chat` y `=/>set --mod`/`--socket` seleccionan ámbitos explícitos. En privado se conserva el resumen anterior para el propietario. La consulta de socket sigue restringida a su owner o al owner global autenticado; no se muestran identidades de otros owners. Una cita inválida no selecciona silenciosamente otro ámbito. No hay inventario de otros sockets para reconocer bots ajenos; se resuelven como participantes. CI y prueba real pendientes.
 
 Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+
+## 2026-11-29 — Set contextual y verificación obligatoria
+
+El propietario solicita que =/>set sin cita en grupos consulte el chat; cita del propio socket consulta --mod y cita de otro participante consulta su estilo personal mediante la identidad verificada y Vault. El socket exige owner local u owner global verificado. El chat muestra bot, origen, antis, cantidad de dominios, estilo y prioridad. En privado se conserva el resumen previo; --chat selecciona explícitamente el chat. No se amplían permisos de escritura ni se enumeran identidades de otros owners. Sin registro de otros sockets, una cita de otra cuenta se trata como participante. Se aplican las tres diferencias exactas de rustfmt del CI 46329788341, job 141556710770, y se corrige la omisión de los cuatro documentos obligatorios en las revisiones anteriores; no se desactiva ningún gate. El CI de d256cc2 aprobó formato, check, pruebas y Clippy, pero rechazó continuidad. README revisados: 2/2. Nuevo CI y prueba real pendientes.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+

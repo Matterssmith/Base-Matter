@@ -658,9 +658,10 @@ impl WhatsAppControlBridge {
                     .map(|level| level.to_string())
                     .unwrap_or_else(|| "no disponible".into());
                 let global = !is_owner
-                    || self.global_vault.as_ref().is_some_and(|vault| {
-                        vault.require_global_owner(principal).is_ok()
-                    });
+                    || self
+                        .global_vault
+                        .as_ref()
+                        .is_some_and(|vault| vault.require_global_owner(principal).is_ok());
                 let role = match (is_owner, global) {
                     (true, true) => "Owner del socket + Owner global verificado",
                     (true, false) => "Owner del socket",
