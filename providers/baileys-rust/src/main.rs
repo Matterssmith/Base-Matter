@@ -236,6 +236,156 @@ fn ipc_alert(error: &anyhow::Error) -> AlertKind {
     }
 }
 
+// The local supervisor accepts only fixed maintenance operations after authenticated IPC.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MaintenanceTarget {
+    chat: String,
+    key: WaMessageKey,
+    processing: bool,
+}
+
+struct UpdateJob {
+    target: MaintenanceTarget,
+    task: tokio::task::JoinHandle<Result<String>>,
+}
+
+fn maintenance_dir(config: &Config) -> Result<PathBuf> {
+    if env::var("MATTER_WA_BAILEYS_MAINTENANCE").as_deref() != Ok("1") {
+        bail!("Baileys maintenance supervisor unavailable");
+    }
+    let path = config.session_db.parent().ok_or_else(|| anyhow!("Missing state"))?.join("baileys-runtime-recovery");
+    let meta = std::fs::symlink_metadata(&path)?;
+    if !meta.is_dir() || meta.file_type().is_symlink() {
+        bail!("Unsafe maintenance directory");
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        if meta.permissions().mode() & 0o077 != 0 {
+            bail!("Unsafe maintenance permissions");
+        }
+    }
+    Ok(path)
+}
+
+fn stage_update(root: PathBuf) -> Result<String> {
+    // Never interpolate command text into a process or pass bridge/Vault secrets.
+    let helper = root.join("scripts/matter-baileys-maintenance.sh");
+    if !root.is_absolute() || std::fs::canonicalize(&root)? != root
+        || !std::fs::symlink_metadata(&helper)?.is_file() {
+        bail!("Unsafe maintenance source");
+    }
+    let mut command = std::process::Command::new("bash");
+    command.arg(&helper).arg("--stage").current_dir(&root).env_clear();
+    for name in ["HOME", "PATH", "USER", "LOGNAME", "LANG", "CARGO_HOME", "RUSTUP_HOME", "SSH_AUTH_SOCK"] {
+        if let Some(value) = env::var_os(name) {
+            command.env(name, value);
+        }
+    }
+    let output = command.env("GIT_TERMINAL_PROMPT", "0").output()?;
+    if !output.status.success() {
+        bail!("Verified update failed");
+    }
+    let revision = std::str::from_utf8(&output.stdout)?.trim();
+    if revision.len() != 40 || !revision.bytes().all(|b| b.is_ascii_hexdigit()) {
+        bail!("Invalid staged revision");
+    }
+    Ok(revision.to_owned())
+}
+
+fn request_maintenance(config: &Config, target: &MaintenanceTarget) -> Result<()> {
+    use std::io::Write;
+    let dir = maintenance_dir(config)?;
+    if dir.join("result").exists() {
+        bail!("Previous maintenance result pending");
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let path = dir.join("pending.json");
+    let mut file = options.open(&path)?;
+    let bytes = serde_json::to_vec(target)?;
+    if let Err(error) = file.write_all(&bytes).and_then(|_| file.sync_all()) {
+        let _ = std::fs::remove_file(path);
+        return Err(error.into());
+    }
+    Ok(())
+}
+
+async fn maintenance_reply(messages: &MessagesSocket, chat: &str, body: String) -> Result<()> {
+    timeout(Duration::from_secs(20), messages.send_message(chat, AnyMessageContent::Text(body), MessageGenerationOptions::default())).await?
+        .map_err(|_| anyhow!("Maintenance report send rejected"))?;
+    Ok(())
+}
+
+async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: MaintenanceTarget, result: Result<String>) {
+    let (body, kind) = match result {
+        Ok(sha) => {
+            let active = env::var("MATTER_WA_BAILEYS_REVISION").unwrap_or_default();
+            if sha == active {
+                ("Update\nEstado: Sin cambios. Versión activa verificada.".to_owned(), AlertKind::Success)
+            } else {
+                (format!("Update\nEstado: Código actualizado y compilación verificada.\nVersión preparada: {}\nVersión activa sin cambios.\nActivar: =/>restart", &sha[..7]), AlertKind::Success)
+            }
+        }
+        Err(_) => ("Update\nEstado: Fallido. La versión activa continúa sin cambios.\nRegistro privado: update.log".to_owned(), AlertKind::Error),
+    };
+    let kind = if maintenance_reply(messages, &target.chat, body).await.is_ok() { kind } else { AlertKind::Error };
+    command_alert(messages, config, &target.chat, &target.key, kind, &mut target.processing).await;
+}
+
+async fn report_restart(messages: &MessagesSocket, config: &Config) -> Result<()> {
+    let dir = maintenance_dir(config)?;
+    let revision = env::var("MATTER_WA_BAILEYS_REVISION")?;
+    if revision.len() != 40 || !revision.bytes().all(|b| b.is_ascii_hexdigit()) {
+        bail!("Invalid active revision");
+    }
+    let connected = dir.join("connected");
+    if !connected.exists() {
+        use std::io::Write;
+        let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&connected)?;
+        file.write_all(revision.as_bytes())?;
+        file.sync_all()?;
+    }
+    let pending = dir.join("pending.json");
+    let result = dir.join("result");
+    if !pending.exists() || !result.exists() {
+        return Ok(());
+    }
+    for path in [&pending, &result] {
+        let meta = std::fs::symlink_metadata(path)?;
+        if !meta.is_file() || meta.len() > 4096 {
+            bail!("Unsafe maintenance report");
+        }
+    }
+    let mut target: MaintenanceTarget = serde_json::from_slice(&std::fs::read(&pending)?)?;
+    let mut message = WaMessage::default();
+    message.key = target.key.clone();
+    if reaction_target(&message, &target.chat).is_none() {
+        bail!("Invalid maintenance report target");
+    }
+    let state = std::fs::read_to_string(&result)?;
+    let (label, kind) = match state.trim() {
+        "restarted" => ("Restart: conexión autenticada y versión activa verificada.", AlertKind::Success),
+        "reloaded" => ("Reload: socket reconectado con la misma versión.", AlertKind::Success),
+        "recovered" | "failed" => ("Restart: actualización no activada; versión anterior recuperada.", AlertKind::Error),
+        "interrupted" => ("Mantenimiento interrumpido; conexión actual recuperada.", AlertKind::Admission),
+        _ => bail!("Unknown maintenance result"),
+    };
+    // Consume before sending: never replay an uncertain report automatically.
+    std::fs::remove_file(&pending)?;
+    std::fs::remove_file(&result)?;
+    let body = format!("{label}\nVersión: {}", &revision[..7]);
+    let kind = if maintenance_reply(messages, &target.chat, body).await.is_ok() { kind } else { AlertKind::Error };
+    command_alert(messages, config, &target.chat, &target.key, kind, &mut target.processing).await;
+    Ok(())
+}
+
 async fn handle(
     messages: &MessagesSocket,
     config: &Config,
@@ -246,6 +396,8 @@ async fn handle(
     test_group: Option<&str>,
     normal: bool,
     diagnostics: &mut RichDiagnostics,
+    update: &mut Option<UpdateJob>,
+    restart: &mut u8,
 ) -> Result<()> {
     let received_at = Instant::now();
     if is_offline {
@@ -301,6 +453,32 @@ async fn handle(
             command_alert(messages, config, &chat, key, AlertKind::Processing, &mut processing).await;
         }
     }
+    if normal && matches!(frame.text.trim(), "=/>update" | "=/>restart" | "=/>reload") {
+        let outcome: Result<()> = async {
+            maintenance_dir(config)?;
+            if update.is_some() {
+                maintenance_reply(messages, &chat, "Mantenimiento en curso; no se inició otra operación.".into()).await?;
+                bail!("Maintenance busy");
+            }
+            let key = key.clone().ok_or_else(|| anyhow!("Missing original maintenance target"))?;
+            let target = MaintenanceTarget { chat: chat.clone(), key, processing };
+            if frame.text.trim() == "=/>update" {
+                let root = PathBuf::from(env::var_os("MATTER_WA_BAILEYS_ROOT").ok_or_else(|| anyhow!("Missing maintenance source"))?);
+                let task = tokio::task::spawn_blocking(move || stage_update(root));
+                *update = Some(UpdateJob { target, task });
+            } else {
+                request_maintenance(config, &target)?;
+                *restart = if frame.text.trim() == "=/>reload" { 77 } else { 75 };
+            }
+            Ok(())
+        }.await;
+        if outcome.is_err() {
+            if let Some(key) = &key {
+                command_alert(messages, config, &chat, key, AlertKind::Admission, &mut processing).await;
+            }
+        }
+        return outcome;
+    }
     let result: Result<AlertKind> = async {
         if is_alert_config {
             let body = command_alerts::configure(&config.session_db, &frame.text)?;
@@ -320,11 +498,7 @@ async fn handle(
         ControlAck::AppliedWithMenuItems { message, mode, items } => (message, mode, items),
         _ => return Ok(AlertKind::Admission),
     };
-    if normal && matches!(text.trim(), "=/>update" | "=/>restart" | "=/>reload") {
-        let notice = "Mantenimiento autorizado; el supervisor Baileys aún no ejecuta esta operación. Usa la consola local.";
-        timeout(Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Text(notice.into()), MessageGenerationOptions::default())).await?.map_err(|_| anyhow!("Maintenance notice send rejected"))?;
-        return Ok(AlertKind::Admission);
-    }
+
     let explicit_classic = matches!(text.trim(), "=/>menu classic" | "=/>menú classic");
     if buttons && !explicit_classic && matches!(mode.as_deref(), Some("classic" | "matter" | "buttons")) {
         let cards = matter_baileys_rust::ui::navigation_cards(&body, mode.as_deref().unwrap_or("classic"), &items)?;
@@ -380,11 +554,11 @@ async fn handle(
     result.map(|_| ())
 }
 
-async fn run() -> Result<()> {
+async fn run() -> Result<u8> {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.as_slice() == ["--help"] {
         println!("Baileys-Rust Matter pilot: --check | --resume-only | --pair-code (explicit local code-only build)");
-        return Ok(());
+        return Ok(0);
     }
     let check = args.as_slice() == ["--check"];
     let pair = args.as_slice() == ["--pair-code"];
@@ -404,7 +578,7 @@ async fn run() -> Result<()> {
     }
     if pair {
         #[cfg(feature = "code-enrollment")]
-        return matter_baileys_rust::enroll::run(&config, &auth_dir).await;
+        return matter_baileys_rust::enroll::run(&config, &auth_dir).await.map(|_| 0);
         #[cfg(not(feature = "code-enrollment"))]
         bail!("Code-only SDK overlay required");
     }
@@ -414,7 +588,7 @@ async fn run() -> Result<()> {
     SessionLease::check_available(&auth_db)?;
     if check {
         println!("MATTER_BAILEYS_PREFLIGHT=STORED_IDENTITY_ONLY; no connection opened");
-        return Ok(());
+        return Ok(0);
     }
     if !normal && env::var("MATTER_WA_BAILEYS_PILOT").as_deref() != Ok("1") {
         bail!("Explicit pilot opt-in missing");
@@ -451,6 +625,8 @@ async fn run() -> Result<()> {
     let html = env::var("MATTER_WA_BAILEYS_HTML_PILOT").as_deref() == Ok("1");
     let buttons = env::var("MATTER_WA_BAILEYS_BUTTONS_PILOT").as_deref() == Ok("1");
     let mut opened = false;
+    let mut update_job: Option<UpdateJob> = None;
+    let mut restart_code = 0u8;
     let mut diagnostics = RichDiagnostics::default();
     let deadline = tokio::time::sleep(Duration::from_secs(60));
     tokio::pin!(deadline);
@@ -468,6 +644,17 @@ async fn run() -> Result<()> {
         loop {
             tokio::select! {
                 _ = &mut deadline, if !opened => bail!("No authenticated Open event"),
+                finished = async {
+                    match update_job.as_mut() {
+                        Some(job) => (&mut job.task).await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    if let Some(job) = update_job.take() {
+                        let result = finished.unwrap_or_else(|_| Err(anyhow!("Update worker failed")));
+                        finish_update(&messages, &config, job.target, result).await;
+                    }
+                }
                 result = &mut worker => {
                     result??;
                     bail!("Baileys node worker stopped");
@@ -483,6 +670,11 @@ async fn run() -> Result<()> {
                                 opened = true;
                                 if normal {
                                     println!("MATTER_BAILEYS=CONNECTED_NORMAL");
+                                    if env::var("MATTER_WA_BAILEYS_MAINTENANCE").as_deref() == Ok("1") {
+                                        if report_restart(&messages, &config).await.is_err() {
+                                            eprintln!("MATTER_BAILEYS_MAINTENANCE=REPORT_UNCONFIRMED");
+                                        }
+                                    }
                                 } else if test_group.is_some() {
                                     println!("MATTER_BAILEYS_PILOT=CONNECTED_READONLY_SELF_AND_TEST_GROUP");
                                 } else {
@@ -505,9 +697,10 @@ async fn run() -> Result<()> {
                     let event = event?;
                     diagnostics.observe(&event);
                     if let RecvEvent::MessageUpsert { message, is_offline } = event {
-                        if handle(&messages, &config, message, is_offline, html, buttons, test_group.as_deref(), normal, &mut diagnostics).await.is_err() {
+                        if handle(&messages, &config, message, is_offline, html, buttons, test_group.as_deref(), normal, &mut diagnostics, &mut update_job, &mut restart_code).await.is_err() {
                             eprintln!("MATTER_BAILEYS_COMMAND=REJECTED_OR_UNCERTAIN");
                         }
+                        if restart_code != 0 { break Ok(()); }
                     }
                 }
             }
@@ -515,16 +708,18 @@ async fn run() -> Result<()> {
     }.await;
     worker.abort();
     messages.socket.end(None, None).await;
-    result
+    if let Some(job) = update_job { let _ = job.task.await; }
+    result.map(|_| restart_code)
 }
 
 #[tokio::main]
 async fn main() -> std::process::ExitCode {
-    if run().await.is_ok() {
-        std::process::ExitCode::SUCCESS
-    } else {
-        eprintln!("MATTER_BAILEYS_PILOT=FAILED; no automatic pairing or fallback");
-        std::process::ExitCode::FAILURE
+    match run().await {
+        Ok(code) => std::process::ExitCode::from(code),
+        Err(_) => {
+            eprintln!("MATTER_BAILEYS=FAILED; no automatic pairing");
+            std::process::ExitCode::FAILURE
+        }
     }
 }
 
