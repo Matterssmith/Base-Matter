@@ -98,7 +98,7 @@ impl PairingCodeService {
         .map_err(|_| anyhow!("Pairing provider failed"))?
         .map_err(|_| anyhow!("Pairing provider failed"))?;
         let value = Zeroizing::new(result);
-        if !(6..=16).contains(&value.len())
+        if value.len() != 8
             || !value
                 .bytes()
                 .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())

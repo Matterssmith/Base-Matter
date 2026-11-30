@@ -10,7 +10,7 @@ use crate::{BotRegistry, RoleStore};
 use anyhow::{anyhow, bail, Result};
 use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -197,6 +197,65 @@ impl SessionRegistry {
         })
     }
 
+    /// Trusted provisioning for a permanent Matter user ID. The host must
+    /// authenticate the person and verify the ID in UserRegistry first.
+    /// Never derive a socket ID from a phone number or a platform identity.
+    pub fn register_person_session(&self, person_id: &str, platform: &str) -> Result<SessionRecord> {
+        validate_opaque_id(person_id, "usr_")?;
+        validate_platform(platform)?;
+        let mut connection = self.lock()?;
+        let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        for _ in 0..3 {
+            let mut bytes = [0_u8; 16];
+            getrandom::fill(&mut bytes).map_err(|_| anyhow!("Could not allocate session ID"))?;
+            let socket = format!("ses_{}", hex::encode(bytes));
+            if read_record(&tx, &socket)?.is_some() {
+                continue;
+            }
+            tx.execute(
+                "INSERT INTO session_metadata(
+                     socket_id,owner_id,platform,connection_state,revision
+                 ) VALUES(?1,?2,?3,'disconnected',0)",
+                params![socket, person_id, platform],
+            )?;
+            insert_audit(
+                &tx,
+                &socket,
+                person_id,
+                "register",
+                None,
+                ConnectionState::Disconnected,
+                0,
+            )?;
+            tx.commit()?;
+            return Ok(SessionRecord {
+                socket_id: socket,
+                owner_id: person_id.to_owned(),
+                platform: platform.to_owned(),
+                state: ConnectionState::Disconnected,
+                revision: 0,
+            });
+        }
+        bail!("Could not allocate a unique session ID")
+    }
+
+    /// Relative credential namespace only; does not create or open files.
+    /// The authenticated host must enforce private directory permissions,
+    /// symlink protection and provider leases before accessing this path.
+    pub fn baileys_auth_namespace(&self, socket: &str, person_id: &str) -> Result<PathBuf> {
+        validate_opaque_id(person_id, "usr_")?;
+        validate_opaque_id(socket, "ses_")?;
+        let record = self.inspect(socket, person_id)?;
+        if record.platform != "whatsapp" {
+            bail!("Session is not a WhatsApp session");
+        }
+        Ok(PathBuf::from("persons")
+            .join(person_id)
+            .join("sessions")
+            .join(socket)
+            .join("baileys-auth"))
+    }
+
     /// Owner-authorized metadata read. No secrets are exposed.
     pub fn inspect(&self, socket: &str, actor: &str) -> Result<SessionRecord> {
         validate_id(actor)?;
@@ -360,6 +419,20 @@ fn insert_audit(
             time::OffsetDateTime::now_utc().unix_timestamp()
         ],
     )?;
+    Ok(())
+}
+
+fn validate_opaque_id(value: &str, prefix: &str) -> Result<()> {
+    let suffix = value
+        .strip_prefix(prefix)
+        .ok_or_else(|| anyhow!("Invalid opaque session/person identifier"))?;
+    if suffix.len() != 32
+        || !suffix
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        bail!("Invalid opaque session/person identifier");
+    }
     Ok(())
 }
 

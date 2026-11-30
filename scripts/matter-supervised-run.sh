@@ -13,7 +13,7 @@ safe_file() {
 }
 
 no_runtime() {
-  ! pgrep -f '[w]hatsapp-matter-control.*--serve|[w]hatsapp-matter-rust-provider.*--resume-only' >/dev/null 2>&1
+  ! pgrep -f '[w]hatsapp-matter-control.*--serve|[w]hatsapp-matter-rust-provider.*--resume-only|[m]atter-baileys-rust.*--(resume-only|pair-code)' >/dev/null 2>&1
 }
 
 valid_revision() {

@@ -243,3 +243,63 @@ fn oversized_messages_fail_before_transport() {
     assert!(service.send(&outbound).is_err());
     assert_eq!(driver.called.load(Ordering::SeqCst), 0);
 }
+
+#[test]
+fn permanent_people_have_separate_opaque_session_namespaces() {
+    let db = Database::new();
+    let registry = db.store();
+    let person_a = "usr_0123456789abcdef0123456789abcdef";
+    let person_b = "usr_abcdef0123456789abcdef0123456789";
+    let first = registry
+        .register_person_session(person_a, "whatsapp")
+        .unwrap();
+    let second = registry
+        .register_person_session(person_a, "whatsapp")
+        .unwrap();
+    let other = registry
+        .register_person_session(person_b, "whatsapp")
+        .unwrap();
+    let telegram = registry
+        .register_person_session(person_a, "telegram")
+        .unwrap();
+    assert_ne!(first.socket_id, second.socket_id);
+    assert_ne!(first.socket_id, other.socket_id);
+    assert_eq!(first.owner_id, person_a);
+    assert!(first.socket_id.starts_with("ses_"));
+    let namespace = registry
+        .baileys_auth_namespace(&first.socket_id, person_a)
+        .unwrap();
+    assert_eq!(
+        namespace,
+        PathBuf::from("persons")
+            .join(person_a)
+            .join("sessions")
+            .join(&first.socket_id)
+            .join("baileys-auth")
+    );
+    assert_ne!(
+        namespace,
+        registry
+            .baileys_auth_namespace(&second.socket_id, person_a)
+            .unwrap()
+    );
+    assert!(registry
+        .baileys_auth_namespace(&first.socket_id, person_b)
+        .is_err());
+    assert!(registry
+        .baileys_auth_namespace(&telegram.socket_id, person_a)
+        .is_err());
+    for invalid in ["5215512345678", "../escape", "usr_../../escape"] {
+        assert!(registry
+            .register_person_session(invalid, "whatsapp")
+            .is_err());
+        assert!(registry.baileys_auth_namespace(invalid, person_a).is_err());
+    }
+    drop(registry);
+    assert_eq!(
+        db.store()
+            .baileys_auth_namespace(&first.socket_id, person_a)
+            .unwrap(),
+        namespace
+    );
+}
