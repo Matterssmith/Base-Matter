@@ -19,6 +19,7 @@ if [[ ! -d "$sdk" ]]; then
   python3 "$root/scripts/patch-baileys-socket.py" "$staging" --apply
   mv -T -- "$staging" "$sdk"
 fi
+python3 "$root/scripts/patch-baileys-socket.py" "$sdk" --upgrade
 python3 "$root/scripts/patch-baileys-socket.py" "$sdk" --check
 python3 - "$sdk" "$target/cargo-patch.toml" <<'PY'
 import json
