@@ -74,6 +74,7 @@ main() {
   local baileys_pilot="${MATTER_WA_BAILEYS_LAUNCH:-0}"
   local pair_code="${MATTER_WA_BAILEYS_PAIR_CODE:-0}"
   local pilot_group="${MATTER_WA_BAILEYS_TEST_GROUP:-}"
+  local baileys_normal="${MATTER_WA_BAILEYS_NORMAL:-0}"
   local supervised="${MATTER_WA_SUPERVISED:-0}"
   local running_revision="${MATTER_WA_RUNNING_REVISION:-}"
   local ui_override_name
@@ -109,7 +110,13 @@ main() {
     if [[ -n "$pilot_group" ]]; then
       export MATTER_WA_BAILEYS_TEST_GROUP="$pilot_group"
     fi
-    printf '%s\n' 'ALPHA_PROVIDER=BAILEYS_RUST_PILOT_READONLY'
+    export MATTER_WA_BAILEYS_NORMAL="$baileys_normal"
+    if [[ "$baileys_normal" == 1 ]]; then
+      unset MATTER_WA_BAILEYS_TEST_GROUP
+      printf '%s\n' 'ALPHA_PROVIDER=BAILEYS_RUST_NORMAL'
+    else
+      printf '%s\n' 'ALPHA_PROVIDER=BAILEYS_RUST_PILOT_READONLY'
+    fi
   fi
   export MATTER_WA_SUPERVISED=0
   if [[ "$supervised" == "1" ]]; then
