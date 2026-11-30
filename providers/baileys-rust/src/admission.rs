@@ -2,6 +2,7 @@
 //! Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 use crate::control::{Config, Event, SignedFrame};
+use crate::ping::ping_request;
 use anyhow::Result;
 use baileys_rs::types::WaMessage;
 
@@ -23,6 +24,17 @@ pub fn canonical_user(jid: &str) -> Option<String> {
         return None;
     }
     Some(format!("{user}@{domain}"))
+}
+
+/// Extract only original, non-edited text.
+pub fn message_text(message: &WaMessage) -> Option<&str> {
+    let proto = message.message.as_ref()?;
+    if proto.protocol_message.is_some() {
+        return None;
+    }
+    proto.conversation.as_deref().or_else(|| {
+        proto.extended_text_message.as_ref().and_then(|ext| ext.text.as_deref())
+    })
 }
 
 /// Caller must use identity from authenticated live socket credentials and
@@ -72,17 +84,12 @@ pub fn admit_text(
     let Some(timestamp) = message.message_timestamp.and_then(|t| i64::try_from(t).ok()) else {
         return Ok(None);
     };
-    let Some(proto) = message.message.as_ref() else {
+    let Some(text) = message_text(message) else {
         return Ok(None);
     };
-    if proto.protocol_message.is_some() {
-        return Ok(None);
-    }
-    let Some(text) = proto.conversation.as_deref().or_else(|| {
-        proto.extended_text_message.as_ref().and_then(|ext| ext.text.as_deref())
-    }) else {
-        return Ok(None);
-    };
+    // Ping levels are local presentation choices. Sign only the existing
+    // canonical read-only command; keep the original text for local rendering.
+    let text = if ping_request(text).is_some() { "=/>ping" } else { text };
     let event = Event {
         chat_jid: &chat,
         sender_jid: &sender,

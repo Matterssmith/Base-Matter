@@ -12,16 +12,21 @@ use baileys_rs::{
     },
 };
 use matter_baileys_rust::{
-    admission::admit_text,
+    admission::{admit_text, message_text},
+    classic_template,
     control::{Config, ControlAck, SessionLease},
     ipc::deliver,
+    ping::{effective_ping_mode, matter_ping_message, ping_request, plain_ping_message, PingMode, PingTiming},
     rich_menu_fixture,
     session::{read_existing, verify_identity},
 };
-use std::{env, path::PathBuf, sync::Arc, time::Duration};
+use std::{env, path::PathBuf, sync::Arc, time::{Duration, Instant}};
 use tokio::{net::TcpStream, time::timeout};
 
 fn pilot_readonly(command: &str) -> bool {
+    if ping_request(command).is_some() {
+        return true;
+    }
     let parts: Vec<_> = command.split_whitespace().collect();
     match parts.as_slice() {
         ["=/>status" | "=/>estado" | "=/>menu" | "=/>menú" | "=/>help" | "=/>h" | "=/>ayuda" | "=/>credits" | "=/>creditos" | "=/>créditos"] => true,
@@ -48,6 +53,54 @@ fn pilot_destination(raw: &str, from_me: bool, pn: &str, lid: Option<&str>, test
     (chat == pn || lid == Some(chat.as_str())).then_some(chat)
 }
 
+async fn send_pong(
+    messages: &MessagesSocket,
+    chat: &str,
+    mode: PingMode,
+    plain: bool,
+    received_at: Instant,
+    socket: Duration,
+) -> Result<()> {
+    let prepared_at = Instant::now();
+    let process = prepared_at.duration_since(received_at).saturating_sub(socket);
+    let body = match (mode, plain) {
+        (PingMode::Quick, true) => plain_ping_message(socket, process),
+        (PingMode::Quick, false) => matter_ping_message(socket, process),
+        (_, true) => "Pong · midiendo".to_owned(),
+        (_, false) => classic_template::expanded_layout("pong-pending").trim_end_matches('\n').to_owned(),
+    };
+    let send_started = Instant::now();
+    let sent = timeout(
+        Duration::from_secs(20),
+        messages.send_message(chat, AnyMessageContent::Text(body), MessageGenerationOptions::default()),
+    ).await?.map_err(|_| anyhow!("Baileys ping send rejected"))?;
+    let send_finished = Instant::now();
+    if mode == PingMode::Quick {
+        return Ok(());
+    }
+    let timing = PingTiming {
+        socket,
+        process,
+        anti: None,
+        prepare: send_started.duration_since(prepared_at),
+        send: send_finished.duration_since(send_started),
+        total: send_finished.duration_since(received_at),
+    };
+    if sent.key.from_me != Some(true) || sent.key.remote_jid.as_deref() != Some(chat)
+        || sent.key.id.as_deref().is_none_or(str::is_empty) {
+        bail!("Baileys ping edit key is not verified");
+    }
+    let options = MessageGenerationOptions {
+        edit: Some(sent.key),
+        ..Default::default()
+    };
+    timeout(
+        Duration::from_secs(20),
+        messages.send_message(chat, AnyMessageContent::Text(timing.report(mode, plain)), options),
+    ).await?.map_err(|_| anyhow!("Baileys ping edit rejected"))?;
+    Ok(())
+}
+
 async fn handle(
     messages: &MessagesSocket,
     config: &Config,
@@ -56,6 +109,7 @@ async fn handle(
     html: bool,
     test_group: Option<&str>,
 ) -> Result<()> {
+    let received_at = Instant::now();
     if is_offline {
         return Ok(());
     }
@@ -70,13 +124,26 @@ async fn handle(
     let Some(chat) = pilot_destination(chat, from_me, &pn, lid.as_deref(), test_group) else {
         return Ok(());
     };
+    let Some(text) = message_text(&message) else {
+        return Ok(());
+    };
+    if !pilot_readonly(text) {
+        return Ok(());
+    }
     let Some(frame) = admit_text(config, &message, false, &pn, lid.as_deref())? else {
         return Ok(());
     };
-    if !pilot_readonly(&frame.text) {
+    let mut plain = false;
+    let mut level = None;
+    let ipc_started = Instant::now();
+    let ack = deliver(config.bridge_addr, &frame, None, Some(&mut plain), Some(&mut level)).await?;
+    let ipc_elapsed = ipc_started.elapsed();
+    if let Some(mode) = effective_ping_mode(text, level) {
+        if matches!(ack, ControlAck::Applied) {
+            send_pong(messages, &chat, mode, plain, received_at, ipc_elapsed).await?;
+        }
         return Ok(());
     }
-    let ack = deliver(config.bridge_addr, &frame, None, None, None).await?;
     let (body, mode) = match ack {
         ControlAck::AppliedWithMessage(text) => (text, None),
         ControlAck::AppliedWithMenuMode { message, mode } => (message, Some(mode)),
@@ -245,6 +312,9 @@ mod tests {
         assert!(pilot_readonly("=/>status"));
         assert!(pilot_readonly("=/>menu ia"));
         assert!(pilot_readonly("=/>help ping"));
+        assert!(pilot_readonly("=/>ping 1"));
+        assert!(pilot_readonly("=/>ping 4"));
+        assert!(!pilot_readonly("=/>ping 5"));
         assert!(!pilot_readonly("=/>help --quoted payload"));
         assert!(!pilot_readonly("=/>status --global"));
         assert!(!pilot_readonly("=/>menu owner extra"));

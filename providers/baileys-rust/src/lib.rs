@@ -5,7 +5,10 @@
 pub mod control;
 pub mod admission;
 pub mod ipc;
+pub mod ping;
 pub mod session;
+#[path = "../../../src/classic_template.rs"]
+pub mod classic_template;
 
 use baileys_rs::proto::Message;
 use baileys_rs::utils::{attach_experimental_context, AiRichBuilder};
