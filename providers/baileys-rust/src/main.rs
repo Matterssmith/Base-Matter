@@ -3,6 +3,7 @@
 
 mod command_alerts;
 mod console;
+mod maintenance_report;
 
 use anyhow::{anyhow, bail, Result};
 use command_alerts::{Kind as AlertKind, Mode as AlertMode};
@@ -252,11 +253,19 @@ struct MaintenanceTarget {
     chat: String,
     key: WaMessageKey,
     processing: bool,
+    #[serde(default)]
+    plain: bool,
+    #[serde(default)]
+    operation: String,
+    #[serde(default)]
+    previous: String,
+    #[serde(default)]
+    started_ms: u64,
 }
 
 struct UpdateJob {
     target: MaintenanceTarget,
-    task: tokio::task::JoinHandle<Result<String>>,
+    task: tokio::task::JoinHandle<Result<UpdateReport>>,
 }
 
 fn maintenance_dir(config: &Config) -> Result<PathBuf> {
@@ -278,29 +287,69 @@ fn maintenance_dir(config: &Config) -> Result<PathBuf> {
     Ok(path)
 }
 
-fn stage_update(root: PathBuf) -> Result<String> {
+struct UpdateReport {
+    before: String,
+    after: String,
+    commits: u64,
+    files: usize,
+    changes: Vec<String>,
+    elapsed: Duration,
+}
+
+fn valid_revision(value: &str) -> bool {
+    value.len() == 40 && value.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+fn active_revision() -> String {
+    env::var("MATTER_WA_BAILEYS_REVISION").ok().filter(|s| valid_revision(s)).unwrap_or_else(|| "desconocida".into())
+}
+
+fn short_revision(value: &str) -> &str {
+    if valid_revision(value) { &value[..7] } else { "desconocida" }
+}
+
+fn unix_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis().min(u64::MAX as u128) as u64).unwrap_or(0)
+}
+
+fn fixed_command(program: &str, root: &std::path::Path) -> std::process::Command {
+    let mut command = std::process::Command::new(program);
+    command.current_dir(root).env_clear();
+    for name in ["HOME", "PATH", "USER", "LOGNAME", "LANG", "CARGO_HOME", "RUSTUP_HOME", "SSH_AUTH_SOCK"] {
+        if let Some(value) = env::var_os(name) { command.env(name, value); }
+    }
+    command.env("GIT_TERMINAL_PROMPT", "0");
+    command
+}
+
+fn git_report(root: &std::path::Path, args: &[&str]) -> Result<String> {
+    let out = fixed_command("git", root).args(args).output()?;
+    if !out.status.success() { bail!("Git report unavailable"); }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+fn stage_update(root: PathBuf) -> Result<UpdateReport> {
+    let started = Instant::now();
     // Never interpolate command text into a process or pass bridge/Vault secrets.
     let helper = root.join("scripts/matter-baileys-maintenance.sh");
     if !root.is_absolute() || std::fs::canonicalize(&root)? != root
         || !std::fs::symlink_metadata(&helper)?.is_file() {
         bail!("Unsafe maintenance source");
     }
-    let mut command = std::process::Command::new("bash");
-    command.arg(&helper).arg("--stage").current_dir(&root).env_clear();
-    for name in ["HOME", "PATH", "USER", "LOGNAME", "LANG", "CARGO_HOME", "RUSTUP_HOME", "SSH_AUTH_SOCK"] {
-        if let Some(value) = env::var_os(name) {
-            command.env(name, value);
-        }
-    }
-    let output = command.env("GIT_TERMINAL_PROMPT", "0").output()?;
-    if !output.status.success() {
-        bail!("Verified update failed");
-    }
-    let revision = std::str::from_utf8(&output.stdout)?.trim();
-    if revision.len() != 40 || !revision.bytes().all(|b| b.is_ascii_hexdigit()) {
-        bail!("Invalid staged revision");
-    }
-    Ok(revision.to_owned())
+    let output = fixed_command("bash", &root).arg(&helper).arg("--stage").output()?;
+    if !output.status.success() { bail!("Verified update failed"); }
+    let value = std::str::from_utf8(&output.stdout)?;
+    let mut revisions = value.lines();
+    let before = revisions.next().filter(|s| valid_revision(s)).ok_or_else(|| anyhow!("Missing source revision"))?;
+    let after = revisions.next().filter(|s| valid_revision(s)).ok_or_else(|| anyhow!("Missing prepared revision"))?;
+    if revisions.next().is_some() { bail!("Unexpected staged output"); }
+    let range = format!("{before}..{after}");
+    let commits = git_report(&root, &["rev-list", "--count", &range])?.trim().parse()?;
+    let files = git_report(&root, &["diff", "--name-only", before, after])?.lines().count();
+    let changes = git_report(&root, &["--no-pager", "log", "--format=%h %s", "-n", "5", &range])?.lines().map(|line| {
+        line.chars().filter(|c| !c.is_control() && !matches!(*c, '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}')).take(96).collect::<String>()
+    }).filter(|s| !s.is_empty()).collect();
+    Ok(UpdateReport { before: before.into(), after: after.into(), commits, files, changes, elapsed: started.elapsed() })
 }
 
 fn request_maintenance(config: &Config, target: &MaintenanceTarget) -> Result<()> {
@@ -332,20 +381,79 @@ async fn maintenance_reply(messages: &MessagesSocket, chat: &str, body: String) 
     Ok(())
 }
 
-async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: MaintenanceTarget, result: Result<String>) {
+async fn report_text(messages: &MessagesSocket, chat: &str, title: &str, body: &str, plain: bool) -> Result<()> {
+    let text = maintenance_report::styled(title, body, plain)?;
+    maintenance_reply(messages, chat, text).await
+}
+
+fn clear_pending(config: &Config) {
+    if let Ok(dir) = maintenance_dir(config) { let _ = std::fs::remove_file(dir.join("pending.json")); }
+}
+
+async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: MaintenanceTarget, result: Result<UpdateReport>) -> u8 {
+    let active = active_revision();
+    let mut activate = 0;
     let (body, kind) = match result {
-        Ok(sha) => {
-            let active = env::var("MATTER_WA_BAILEYS_REVISION").unwrap_or_default();
-            if sha == active {
-                ("Update\nEstado: Sin cambios. Versión activa verificada.".to_owned(), AlertKind::Success)
-            } else {
-                (format!("Update\nEstado: Código actualizado y compilación verificada.\nVersión preparada: {}\nVersión activa sin cambios.\nActivar: =/>restart", &sha[..7]), AlertKind::Success)
+        Ok(report) => {
+            let pending = report.after != active;
+            let policy = maintenance_report::update_policy(&config.session_db);
+            let action = match (pending, policy.as_deref()) {
+                (true, Ok("restart")) => {
+                    activate = 75;
+                    maintenance_report::UpdateAction::Note("Activación: Reinicio autorizado.".into())
+                }
+                (true, Ok("reload")) => {
+                    activate = 77;
+                    maintenance_report::UpdateAction::Note("Recarga: socket actual, misma versión.\nActivar código: =/>restart".into())
+                }
+                (true, _) => maintenance_report::UpdateAction::Note("Activar: =/>restart".into()),
+                _ => maintenance_report::UpdateAction::None,
+            };
+            let mut lines = vec![
+                format!("Estado: {}", if report.commits > 0 { "Código actualizado" } else if pending { "Sin actualizaciones" } else { "Actualizado" }),
+                format!("Versión: {} → {}", short_revision(&report.before), short_revision(&report.after)),
+                format!("Commits aplicados: {}", report.commits),
+                format!("Archivos modificados: {}", report.files),
+                format!("Versión en ejecución: {}", short_revision(&active)),
+            ];
+            if !report.changes.is_empty() {
+                lines.push("Cambios (máx. 5):".into());
+                lines.extend(report.changes.iter().map(|line| format!("• {line}")));
             }
+            lines.push("Compilación: verificada".into());
+            lines.push(format!("Duración: {:.2}s", report.elapsed.as_secs_f64()));
+            lines.push("Bot: Activo".into());
+            let text = maintenance_report::update_message(&lines.join("\n"), Some("Integridad: OK\nPruebas: OK"), &action, target.plain);
+            (text, AlertKind::Success)
         }
-        Err(_) => ("Update\nEstado: Fallido. La versión activa continúa sin cambios.\nRegistro privado: update.log".to_owned(), AlertKind::Error),
+        Err(_) => {
+            let phase = maintenance_dir(config).ok().and_then(|dir| std::fs::read_to_string(dir.join("update.phase")).ok());
+            let phase = match phase.as_deref().map(str::trim) {
+                Some("FETCH") => "Git / descarga",
+                Some("BUILD") => "Pruebas / compilación",
+                _ => "Preflight / verificación",
+            };
+            let body = format!("Estado: Fallido\nEtapa: {phase}\nVersión activa: {}\nSesión: conservada\nRegistro privado: update.log\nBot: Activo", short_revision(&active));
+            (maintenance_report::styled("Update", &body, target.plain), AlertKind::Error)
+        }
     };
-    let kind = if maintenance_reply(messages, &target.chat, body).await.is_ok() { kind } else { AlertKind::Error };
-    command_alert(messages, config, &target.chat, &target.key, kind, &mut target.processing, None).await;
+    if activate != 0 {
+        target.operation = if activate == 75 { "restart".into() } else { "reload".into() };
+        target.previous = active;
+        if request_maintenance(config, &target).is_err() {
+            activate = 0;
+            let _ = report_text(messages, &target.chat, "Update", "Estado: Bloqueado\nMotivo: activación pendiente o estado privado no disponible.\nCódigo preparado; usa =/>restart.", target.plain).await;
+            command_alert(messages, config, &target.chat, &target.key, AlertKind::Admission, &mut target.processing, None).await;
+            return 0;
+        }
+    }
+    let sent = match body { Ok(body) => maintenance_reply(messages, &target.chat, body).await.is_ok(), Err(_) => false };
+    if !sent && activate != 0 { clear_pending(config); activate = 0; }
+    if activate == 0 {
+        command_alert(messages, config, &target.chat, &target.key, if sent { kind } else { AlertKind::Error }, &mut target.processing, None).await;
+    }
+    println!("MATTER_BAILEYS_UPDATE_REPORT={}", if sent { "SDK_RETURNED" } else { "UNCONFIRMED" });
+    activate
 }
 
 async fn report_restart(messages: &MessagesSocket, config: &Config) -> Result<()> {
@@ -380,17 +488,20 @@ async fn report_restart(messages: &MessagesSocket, config: &Config) -> Result<()
     }
     let state = std::fs::read_to_string(&result)?;
     let (label, kind) = match state.trim() {
-        "restarted" => ("Restart: conexión autenticada y versión activa verificada.", AlertKind::Success),
-        "reloaded" => ("Reload: socket reconectado con la misma versión.", AlertKind::Success),
-        "recovered" | "failed" => ("Restart: actualización no activada; versión anterior recuperada.", AlertKind::Error),
-        "interrupted" => ("Mantenimiento interrumpido; conexión actual recuperada.", AlertKind::Admission),
+        "restarted" => ("Estado: Completado", AlertKind::Success),
+        "reloaded" => ("Estado: Recargado", AlertKind::Success),
+        "recovered" | "failed" => ("Estado: Fallido\nRecuperación: versión anterior verificada", AlertKind::Error),
+        "interrupted" => ("Estado: Interrumpido\nRecuperación: conexión actual", AlertKind::Admission),
         _ => bail!("Unknown maintenance result"),
     };
     // Consume before sending: never replay an uncertain report automatically.
     std::fs::remove_file(&pending)?;
     std::fs::remove_file(&result)?;
-    let body = format!("{label}\nVersión: {}", &revision[..7]);
-    let kind = if maintenance_reply(messages, &target.chat, body).await.is_ok() { kind } else { AlertKind::Error };
+    let title = if target.operation == "reload" || state.trim() == "reloaded" { "Reload" } else { "Restart" };
+    let scope = if title == "Reload" { "Socket actual" } else { "Runtime Matter" };
+    let duration = if target.started_ms > 0 { format!("\nDuración: {:.2}s", unix_ms().saturating_sub(target.started_ms) as f64 / 1000.0) } else { String::new() };
+    let body = format!("{label}\nÁmbito: {scope}\nWhatsApp: conectado\nSesión: conservada\nVersión anterior: {}\nVersión activa: {}\nVerificación: conexión autenticada{duration}", short_revision(&target.previous), short_revision(&revision));
+    let kind = if report_text(messages, &target.chat, title, &body, target.plain).await.is_ok() { kind } else { AlertKind::Error };
     command_alert(messages, config, &target.chat, &target.key, kind, &mut target.processing, None).await;
     Ok(())
 }
@@ -483,18 +594,31 @@ async fn handle(
                 bail!("Maintenance busy");
             }
             let key = key.clone().ok_or_else(|| anyhow!("Missing original maintenance target"))?;
-            let target = MaintenanceTarget { chat: chat.clone(), key, processing };
+            let operation = frame.text.trim().trim_start_matches("=/>");
+            let target = MaintenanceTarget { chat: chat.clone(), key, processing, plain, operation: operation.to_owned(), previous: active_revision(), started_ms: unix_ms() };
             if frame.text.trim() == "=/>update" {
                 let root = PathBuf::from(env::var_os("MATTER_WA_BAILEYS_ROOT").ok_or_else(|| anyhow!("Missing maintenance source"))?);
+                report_text(messages, &chat, "Update", "Estado: Procesando\nEtapas: Git, pruebas y compilación\nBot: Activo\nSesión: conservada", plain).await?;
                 let task = tokio::task::spawn_blocking(move || stage_update(root));
                 *update = Some(UpdateJob { target, task });
             } else {
                 request_maintenance(config, &target)?;
-                *restart = if frame.text.trim() == "=/>reload" { 77 } else { 75 };
+                let (title, body, code) = if operation == "reload" {
+                    ("Reload", "Estado: Autorizado\nÁmbito: socket actual\nSe reconectará con la misma versión.\nSesión: conservada.", 77)
+                } else {
+                    ("Restart", "Estado: Autorizado\nSe activará la versión verificada pendiente.\nSesión: conservada.", 75)
+                };
+                if let Err(error) = report_text(messages, &chat, title, body, plain).await {
+                    clear_pending(config);
+                    return Err(error);
+                }
+                *restart = code;
             }
             Ok(())
         }.await;
         if outcome.is_err() {
+            let title = match frame.text.trim() { "=/>update" => "Update", "=/>reload" => "Reload", _ => "Restart" };
+            let _ = report_text(messages, &chat, title, "Estado: Bloqueado\nMotivo: supervisor, operación pendiente o envío no disponible.\nNo se inició otra operación.", plain).await;
             if let Some(key) = &key {
                 command_alert(messages, config, &chat, key, AlertKind::Admission, &mut processing, Some(&trace)).await;
             }
@@ -503,6 +627,12 @@ async fn handle(
         return outcome;
     }
     let result: Result<AlertKind> = async {
+        if normal && frame.text.split_whitespace().take(2).eq(["=/>set", "update"]) {
+            if update.is_some() { bail!("Maintenance busy"); }
+            let body = maintenance_report::set_update(&config.session_db, &frame.text)?;
+            report_text(messages, &chat, "Set Update", &body, plain).await?;
+            return Ok(AlertKind::Success);
+        }
         if is_alert_config {
             let body = command_alerts::configure(&config.session_db, &frame.text)?;
             trace.send("TEXTO", Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Text(body), MessageGenerationOptions::default())).await?.map_err(|_| anyhow!("Alert configuration reply rejected"))?;
@@ -683,7 +813,8 @@ async fn run() -> Result<u8> {
                 } => {
                     if let Some(job) = update_job.take() {
                         let result = finished.unwrap_or_else(|_| Err(anyhow!("Update worker failed")));
-                        finish_update(&messages, &config, job.target, result).await;
+                        restart_code = finish_update(&messages, &config, job.target, result).await;
+                        if restart_code != 0 { break Ok(()); }
                     }
                 }
                 result = &mut worker => {
