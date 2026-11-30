@@ -195,6 +195,21 @@ pub fn update_policy(session: &Path) -> Result<String> {
     }
 }
 
+/// Read the same persisted values as the individual set commands. The
+/// fixed query has no value argument and never writes alert configuration.
+pub fn settings_overview(session: &Path) -> String {
+    let alerts = crate::command_alerts::configure(session, "=/>set alerts")
+        .map(|body| {
+            body.lines()
+                .filter(|line| !line.starts_with("Ámbito:") && !line.starts_with("Modos:"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .unwrap_or_else(|_| "Alertas: no disponibles".into());
+    let update = update_policy(session).unwrap_or_else(|_| "no disponible".into());
+    format!("Actualización: {update}\nAlertas del socket\n{alerts}")
+}
+
 pub fn set_update(session: &Path, command: &str) -> Result<String> {
     let words: Vec<_> = command.split_whitespace().collect();
     match words.as_slice() {
@@ -645,6 +660,37 @@ mod tests {
         assert!(set_update(&session, "=/>set update arbitrary").is_err());
         set_update(&session, "=/>set update none").unwrap();
         assert_eq!(update_policy(&session).unwrap(), "manual");
+        fs::remove_dir_all(directory).unwrap();
+    }
+
+    #[test]
+    fn settings_overview_reads_current_preferences_without_writing() {
+        let directory = std::env::temp_dir().join(format!(
+            "matter-settings-overview-test-{}",
+            std::process::id()
+        ));
+        fs::create_dir(&directory).unwrap();
+        let session = directory.join("session.db");
+        let initial = settings_overview(&session);
+        assert!(initial.contains("Actualización: restart"));
+        assert!(initial.contains("Procesando: reaction"));
+        assert_eq!(fs::read_dir(&directory).unwrap().count(), 0);
+
+        set_update(&session, "=/>set update reload").unwrap();
+        crate::command_alerts::configure(&session, "=/>set alerts success off").unwrap();
+        let saved_alerts = fs::read(directory.join("command-alerts.json")).unwrap();
+        let saved_update = fs::read(directory.join("maintenance-update-policy")).unwrap();
+        let report = settings_overview(&session);
+        assert!(report.contains("Actualización: reload"));
+        assert!(report.contains("Éxito: off"));
+        assert_eq!(
+            fs::read(directory.join("command-alerts.json")).unwrap(),
+            saved_alerts
+        );
+        assert_eq!(
+            fs::read(directory.join("maintenance-update-policy")).unwrap(),
+            saved_update
+        );
         fs::remove_dir_all(directory).unwrap();
     }
 

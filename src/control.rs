@@ -1275,10 +1275,49 @@ impl ControlDispatcher {
                         .public_menu
                         .as_ref()
                         .ok_or_else(|| anyhow!("Menu preferences are unavailable"))?;
-                    let preferences = themes.current_menu_preferences()?;
                     let field = tokens
                         .iter()
                         .find(|word| matches!(**word, "style" | "lang" | "language"));
+                    if field.is_none() {
+                        let preferences = themes.current_menu_preferences().ok();
+                        let style = preferences
+                            .as_ref()
+                            .map(|value| value.style.as_str())
+                            .unwrap_or("no disponible");
+                        let language = preferences
+                            .as_ref()
+                            .map(|value| value.language.as_str())
+                            .unwrap_or("no disponible");
+                        let mode = themes
+                            .current_menu_mode()
+                            .map(|value| value.as_str())
+                            .unwrap_or("no disponible");
+                        let anti_scope = if tokens.contains(&"--mod") {
+                            None
+                        } else {
+                            Self::anti_chat_scope(group, source)
+                        };
+                        let (antis, domains) = match self.group_antis.as_ref() {
+                            Some(store) => (
+                                store
+                                    .inspect_command(receiving_socket, anti_scope, &[])
+                                    .unwrap_or_else(|_| "Antis: no disponibles".into()),
+                                store
+                                    .link_domains(receiving_socket, anti_scope)
+                                    .map(|values| values.len().to_string())
+                                    .unwrap_or_else(|_| "no disponible".into()),
+                            ),
+                            None => ("Antis: no disponibles".into(), "no disponible".into()),
+                        };
+                        let output = format!(
+                            "Configuración actual · socket\nEstilo: {style}\nIdioma: {language}\nMenú: {mode}\nPrioridad: solo configurable en grupos\n{antis}\nDominios Anti Link: {domains} (ver =/>set anti link)"
+                        );
+                        return Ok(DispatchResult::Extension {
+                            command: "set".to_owned(),
+                            output,
+                        });
+                    }
+                    let preferences = themes.current_menu_preferences()?;
                     let output = match field {
                         Some(&"style") => format!(
                             "Configuración actual · socket\nEstilo: {}",

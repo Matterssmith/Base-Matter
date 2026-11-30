@@ -929,13 +929,39 @@ impl WhatsAppControlBridge {
         {
             return Ok(WhatsAppBridgeOutcome::Duplicate);
         }
-        let outcome = self.control.dispatch(
+        let mut outcome = self.control.dispatch(
             &self.config.socket_id,
             &self.config.owner_actor_id,
             &frame.chat_jid,
             group_id,
             &frame.text,
         )?;
+        // The root settings query has already passed private socket-owner
+        // admission and replay checks. Do not infer persisted Ping from the
+        // operational fallback, and never list another owner's identity.
+        if matches!(
+            frame.text.split_whitespace().collect::<Vec<_>>().as_slice(),
+            ["=/>set"] | ["=/>set", "--mod"]
+        ) {
+            if let DispatchResult::Extension { output, .. } = &mut outcome {
+                let ping = self
+                    .global_vault
+                    .as_ref()
+                    .and_then(|vault| Self::read_ping_level(vault).ok())
+                    .map(|level| level.to_string())
+                    .unwrap_or_else(|| "no disponible".into());
+                let role = if self
+                    .global_vault
+                    .as_ref()
+                    .is_some_and(|vault| vault.require_global_owner(&self.config.owner_jid).is_ok())
+                {
+                    "Owner del socket + Owner global verificado"
+                } else {
+                    "Owner del socket; autoridad global no confirmada"
+                };
+                output.push_str(&format!("\nPing predeterminado: {ping}\nRol: {role}"));
+            }
+        }
         Ok(WhatsAppBridgeOutcome::Dispatched(outcome))
     }
 }

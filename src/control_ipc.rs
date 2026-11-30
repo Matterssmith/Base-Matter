@@ -486,7 +486,7 @@ impl WhatsAppControlIpc {
                             | "=/>codex"
                     )
                 ) || (command == Some("=/>set")
-                    && matches!(words.next(), Some("update" | "alerts")))
+                    && matches!(words.next(), None | Some("update" | "alerts" | "--mod")))
                 {
                     let actor = if frame.from_me {
                         &frame.owner_jid

@@ -5,8 +5,8 @@ use crate::menu::CommandSpec;
 
 pub const COMMAND: CommandSpec = CommandSpec {
     name: "set",
-    es: "Mostrar el estado actual del menú y consultar opciones de configuración",
-    en: "Show current menu settings and configuration options",
+    es: "Consultar la configuración actual del socket y del chat privado sin modificarla",
+    en: "Inspect current socket and private-chat settings without changing them",
     usages: &[
         "set",
         "set --mod",

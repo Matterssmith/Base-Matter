@@ -3231,3 +3231,10 @@ offline y no acreditan una conexión real de WhatsApp.
 El propietario define la plantilla original de Matter-Bot en `docs/MATTER_BOT_PING.md` (Socket, Process, Total). Separada del control autenticado `=/>ping`; `#ping` no se habilita en el proveedor de control. Se aplican diferencias rustfmt exactas de CI y se actualiza prueba IPC: ping autenticado aceptado, replay duplicado y argumentos extra denegados. CI anterior falló formato y expectativa histórica de ping; nueva ejecución pendiente. Error local instabox-se en whatsapp_theme_scopes sin causa inicial en la salida. No tocar sesiones/Vault. README revisados: 2/2.
 
 Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+
+### 2026-11-29 — Resumen de configuración
+
+`=/>set` consulta en el chat privado del dueño del socket el estilo, idioma, menú, Ping, rol propio, configuración Anti efectiva, cantidad de dominios Anti Link, modo de actualización y alertas por tipo. `=/>set --mod` consulta los Anti predeterminados del socket. La prioridad de grupo se consulta aparte en el grupo; no se enumeran identidades de otros owners ni dominios completos. Los valores no disponibles se señalan como tales. La lectura de la política de actualización no autoriza modificarla ni reiniciar; la autoridad global sigue siendo obligatoria para mantenimiento. Sin escrituras de preferencias. Prueba unitaria de lectura del proveedor añadida; CI y comprobación real en WhatsApp pendientes.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

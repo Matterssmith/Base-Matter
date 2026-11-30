@@ -975,7 +975,8 @@ async fn deliver(
         // Both owner-linked and external verified-owner private messages
         // require a private Vault authority check before any command.
         Duration::from_secs(12)
-    } else if frame.text.starts_with("=/>set ")
+    } else if frame.text == "=/>set"
+        || frame.text.starts_with("=/>set ")
         || frame.text.starts_with("\u{001f}matter-group-style:")
     {
         Duration::from_secs(30)
@@ -2369,6 +2370,22 @@ async fn main() -> Result<ExitCode> {
                                         return;
                                     }
                                 }
+                            };
+                            // The admitted private socket owner can inspect
+                            // non-secret local preferences; no configuration is
+                            // written and maintenance authorization is unchanged.
+                            let response = if ipc_already_templated
+                                && matches!(
+                                    frame.text.split_whitespace().collect::<Vec<_>>().as_slice(),
+                                    ["=/>set"] | ["=/>set", "--mod"]
+                                )
+                            {
+                                let local = maintenance::settings_overview(&config.session_db);
+                                let local = maintenance::styled("Set · Socket", &local, plain_style)
+                                    .unwrap_or(local);
+                                format!("{response}\n\n{local}")
+                            } else {
+                                response
                             };
                             if actual_command == "=/>test ui"
                                 && native_buttons
