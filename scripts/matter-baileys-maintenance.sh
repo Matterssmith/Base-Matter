@@ -36,7 +36,7 @@ snapshot() {
   snapshot_valid "$d"
 }
 stage() {
-  local fd before after url
+  local fd after url
   [[ ! -L "$recovery/stage.lock" && ! -L "$recovery/update.log" ]] || return 1
   exec {fd}>"$recovery/stage.lock"
   flock -n "$fd" || return 1
@@ -44,7 +44,6 @@ stage() {
   git -C "$root" diff --quiet HEAD -- || return 1
   url="$(git -C "$root" remote get-url origin)" || return 1
   case "$url" in https://github.com/Matterssmith/Base-Matter|https://github.com/Matterssmith/Base-Matter.git|git@github.com:Matterssmith/Base-Matter.git) ;; *) return 1;; esac
-  before="$(git -C "$root" rev-parse HEAD)" || return 1
   if ! (cd "$root" && GIT_TERMINAL_PROMPT=0 git fetch origin alpha && git merge --ff-only FETCH_HEAD) >"$recovery/update.log" 2>&1; then return 1; fi
   after="$(git -C "$root" rev-parse HEAD)" || return 1
   if ! snapshot "$after"; then
@@ -74,7 +73,7 @@ main() {
   [[ ! -L "$recovery/supervisor.lock" && ! -L "$request" && ! -L "$result" && ! -L "$connected" ]] || return 1
   exec {fd}>"$recovery/supervisor.lock"
   flock -n "$fd" && no_runtime || return 1
-  if safe_file "$recovery/last-good"; then good="$(cat "$recovery/last-good")"; snapshot_valid "$recovery/$good" || return 1; fi
+  if safe_file "$recovery/last-good"; then good="$(cat "$recovery/last-good")"; valid_sha "$good" && snapshot_valid "$recovery/$good" || return 1; fi
   if safe_file "$request" && [[ ! -e "$result" ]]; then atomic_text "$result" interrupted; fi
   if [[ ! -e "$request" && -f "$result" && ! -L "$result" ]]; then rm -f -- "$result"; fi
   active="$(git -C "$root" rev-parse HEAD)"
@@ -98,7 +97,7 @@ main() {
         next="$active"
         if [[ "$status" == 75 ]] && safe_file "$recovery/staged"; then
           next="$(cat "$recovery/staged")"
-          if ! snapshot_valid "$recovery/$next"; then next="$active"; atomic_text "$result" failed; else atomic_text "$result" restarted; fi
+          if ! valid_sha "$next" || ! snapshot_valid "$recovery/$next"; then next="$active"; atomic_text "$result" failed; else atomic_text "$result" restarted; fi
         elif [[ "$status" == 77 ]]; then atomic_text "$result" reloaded
         else atomic_text "$result" restarted
         fi
@@ -116,4 +115,4 @@ main() {
     esac
   done
 }
-main "$@"
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then main "$@"; fi
