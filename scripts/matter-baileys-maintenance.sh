@@ -15,7 +15,7 @@ snapshot_valid() {
   [[ "$(cd "$d" && sha256sum revision launcher.sh whatsapp-matter-control matter-baileys-rust)" == "$(cat "$d/SHA256SUMS")" ]]
 }
 snapshot() {
-  local sha="$1" target="$root/target/baileys-pilot" lock="$root/providers/baileys-rust/Cargo.lock" d="$recovery/$1" tmp actual
+  local f sha="$1" target="$root/target/baileys-pilot" lock="$root/providers/baileys-rust/Cargo.lock" d="$recovery/$1" tmp actual
   valid_sha "$sha" && [[ "$(git -C "$root" rev-parse HEAD)" == "$sha" ]] || return 1
   git -C "$root" diff --quiet HEAD -- || return 1
   if [[ -e "$d" || -L "$d" ]]; then snapshot_valid "$d"; return; fi
@@ -75,6 +75,8 @@ main() {
   exec {fd}>"$recovery/supervisor.lock"
   flock -n "$fd" && no_runtime || return 1
   if safe_file "$recovery/last-good"; then good="$(cat "$recovery/last-good")"; snapshot_valid "$recovery/$good" || return 1; fi
+  if safe_file "$request" && [[ ! -e "$result" ]]; then atomic_text "$result" interrupted; fi
+  if [[ ! -e "$request" && -f "$result" && ! -L "$result" ]]; then rm -f -- "$result"; fi
   active="$(git -C "$root" rev-parse HEAD)"
   if ! snapshot "$active"; then
     if ! (bash "$root/scripts/matter-baileys-pilot.sh" --pilot-build && snapshot "$active"); then
