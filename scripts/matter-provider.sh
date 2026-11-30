@@ -23,13 +23,13 @@ main() {
   fi
   case "${1-}" in
     '') action=run ;;
-    --check-only|--build-only|--pilot-build|--pilot-check|--pilot-resume-only) action="$1" ;;
+    --check-only|--build-only|--pilot-build|--pilot-check|--pilot-resume-only|--pilot-pair-code) action="$1" ;;
     --provider-status|--provider-list)
       printf 'MATTER_PROVIDER_SELECTED=%s\n' "$selected"
       printf '%s\n' 'MATTER_PROVIDER_RUST=AVAILABLE' 'MATTER_PROVIDER_BAILEYS=RUST_PILOT_EXPLICIT' 'MATTER_PROVIDER_LIVE_STATUS=NOT_CHECKED'
       return 0 ;;
     --help)
-      printf '%s\n' 'cargo run -- [--provider rust|baileys] [--check-only|--build-only|--pilot-build|--pilot-check|--pilot-resume-only|--provider-status|--provider-list|--help]' 'Default: rust. Baileys --check-only checks/tests LuferOS Baileys-Rust; --build-only builds its pilot; normal startup is disabled. Explicit --pilot-build/--pilot-check/--pilot-resume-only are isolated read-only tests.'
+      printf '%s\n' 'cargo run -- [--provider rust|baileys] [--check-only|--build-only|--pilot-build|--pilot-check|--pilot-resume-only|--pilot-pair-code|--provider-status|--provider-list|--help]' 'Default: rust. Baileys --check-only checks/tests LuferOS Baileys-Rust; --build-only builds its pilot; normal startup is disabled. Explicit --pilot-build/--pilot-check/--pilot-pair-code/--pilot-resume-only use isolated code-only enrollment and read-only command tests.'
       return 0 ;;
     *) printf '%s\n' 'Accion desconocida; use --help' >&2; return 2 ;;
   esac

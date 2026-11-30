@@ -22,7 +22,7 @@ fail() {
 
 main() {
   if (( $# != 3 && $# != 5 )); then
-    fail 'Usage: bash scripts/whatsapp-alpha-existing.sh --check|--resume-only /absolute/controller /absolute/provider [--vault-env /etc/base-matter/vault-alpha.env]'
+    fail 'Usage: bash scripts/whatsapp-alpha-existing.sh --check|--resume-only|--pair-code /absolute/controller /absolute/provider [--vault-env /etc/base-matter/vault-alpha.env]'
     return 1
   fi
   local mode="$1" controller="$2" provider="$3"
@@ -30,8 +30,8 @@ main() {
     fail 'Only the separate, host-provisioned alpha Vault environment is accepted'
     return 1
   fi
-  if [[ "$mode" != "--check" && "$mode" != "--resume-only" ]]; then
-    fail 'Only --check and --resume-only are supported'
+  if [[ "$mode" != "--check" && "$mode" != "--resume-only" && "$mode" != "--pair-code" ]]; then
+    fail 'Unknown alpha operation'
     return 1
   fi
   if [[ "$controller" != /* || "$provider" != /* ||
@@ -61,7 +61,7 @@ main() {
     fail 'Isolated alpha state/config must already exist'
     return 1
   fi
-  if [[ "$(stat -c '%a' "$state")" != "700" ||
+  if [[ "$(stat -c '%a:%u' "$state")" != "700:$(id -u)" ||
         "$(stat -c '%a' "$config")" != "600" ||
         "$(stat -c '%u' "$config")" != "$(id -u)" ]]; then
     fail 'Alpha state must be mode 0700; runtime.env owner-only 0600'
@@ -72,6 +72,7 @@ main() {
   # Preserve ONLY these explicitly allowlisted 0/1 values; never override
   # private session, bridge, identity, enrollment or Vault configuration.
   local baileys_pilot="${MATTER_WA_BAILEYS_LAUNCH:-0}"
+  local pair_code="${MATTER_WA_BAILEYS_PAIR_CODE:-0}"
   local pilot_group="${MATTER_WA_BAILEYS_TEST_GROUP:-}"
   local supervised="${MATTER_WA_SUPERVISED:-0}"
   local running_revision="${MATTER_WA_RUNNING_REVISION:-}"
@@ -92,6 +93,9 @@ main() {
   done
   # Source ONLY a pre-existing locally owned private file, never Git content.
   source "$config"
+  if [[ "$mode" == "--pair-code" && ( "$baileys_pilot" != 1 || "$pair_code" != 1 || ! -t 0 || ! -t 1 ) ]]; then
+    fail 'Explicit local Baileys code pairing required'; return 1
+  fi
   if [[ "$baileys_pilot" == 1 ]]; then
     if [[ "$supervised" == 1 || "$MATTER_WA_SOCKET_ID" != wa-alpha ]]; then
       fail 'Baileys pilot requires unsupervised isolated wa-alpha'
@@ -104,12 +108,6 @@ main() {
     unset MATTER_WA_BAILEYS_TEST_GROUP
     if [[ -n "$pilot_group" ]]; then
       export MATTER_WA_BAILEYS_TEST_GROUP="$pilot_group"
-    fi
-    if [[ ! -d "$MATTER_WA_BAILEYS_AUTH_DIR" || -L "$MATTER_WA_BAILEYS_AUTH_DIR" ||
-          ! -f "$MATTER_WA_BAILEYS_AUTH_DIR/creds.json" ||
-          -L "$MATTER_WA_BAILEYS_AUTH_DIR/creds.json" ]]; then
-      fail 'BAILEYS_AUTH_REQUIRED: existing registered Baileys credentials required; no pairing'
-      return 1
     fi
     printf '%s\n' 'ALPHA_PROVIDER=BAILEYS_RUST_PILOT_READONLY'
   fi
@@ -215,6 +213,28 @@ PY
 
   # Provider and controller checks are non-mutating and do not connect.
   "$controller" --check
+  if [[ "$baileys_pilot" == 1 ]]; then
+    if [[ "$mode" == "--pair-code" ]]; then
+      if [[ "$vault_status" != ALPHA_VAULT=AUTHENTICATED_CONFIGURATION_ONLY ]]; then
+        fail 'Authenticated alpha Vault required for enrollment'; return 1
+      fi
+      export MATTER_WA_BAILEYS_PAIR_CODE=1
+      MATTER_WA_BAILEYS_AUTH_DIR="$("$controller" --prepare-baileys-session)"
+      export MATTER_WA_BAILEYS_AUTH_DIR
+      "$provider" --pair-code
+      return
+    fi
+    if [[ -e "$state/baileys-person-session" || -L "$state/baileys-person-session" ]]; then
+      MATTER_WA_BAILEYS_AUTH_DIR="$("$controller" --baileys-person-path)"
+      export MATTER_WA_BAILEYS_AUTH_DIR
+    fi
+    if [[ ! -d "$MATTER_WA_BAILEYS_AUTH_DIR" || -L "$MATTER_WA_BAILEYS_AUTH_DIR" ||
+          ! -f "$MATTER_WA_BAILEYS_AUTH_DIR/creds.json" ||
+          -L "$MATTER_WA_BAILEYS_AUTH_DIR/creds.json" ]]; then
+      fail 'BAILEYS_AUTH_REQUIRED: use explicit --pilot-pair-code'
+      return 1
+    fi
+  fi
   "$provider" --check
   printf '%s\n' 'ALPHA_PREFLIGHT=OK' "$vault_status" 'ALPHA_PAIRING=DISABLED'
   # Capability flags only. Never print bridge keys, JIDs or runtime.env.

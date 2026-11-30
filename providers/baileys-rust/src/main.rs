@@ -192,13 +192,13 @@ async fn handle(
 async fn run() -> Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
     if args.as_slice() == ["--help"] {
-        println!("Baileys-Rust Matter pilot: --check | --resume-only (explicit opt-in, no pairing)");
+        println!("Baileys-Rust Matter pilot: --check | --resume-only | --pair-code (explicit local code-only build)");
         return Ok(());
     }
     let check = args.as_slice() == ["--check"];
     let pair = args.as_slice() == ["--pair-code"];
     if !check && !pair && args.as_slice() != ["--resume-only"] {
-        bail!("Explicit --check or --resume-only required");
+        bail!("Explicit --check, --resume-only or --pair-code required");
     }
     let config = Config::from_env()?;
     let test_group = match env::var("MATTER_WA_BAILEYS_TEST_GROUP") {

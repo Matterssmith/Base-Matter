@@ -24,6 +24,8 @@ use std::{
 };
 use zeroize::Zeroizing;
 
+mod baileys_person;
+
 struct DenyBot;
 impl CommandAuthorizer for DenyBot {
     fn authorize(&self, _: &CommandInvocation) -> Result<()> {
@@ -150,7 +152,13 @@ fn main() -> Result<()> {
     }
     if !matches!(
         action.as_str(),
-        "--init" | "--serve" | "--check" | "--set-chat-policy" | "--import-replay-json"
+        "--init"
+            | "--serve"
+            | "--check"
+            | "--set-chat-policy"
+            | "--import-replay-json"
+            | "--prepare-baileys-session"
+            | "--baileys-person-path"
     ) {
         bail!("Unknown controller operation");
     }
@@ -213,6 +221,27 @@ fn main() -> Result<()> {
     // has been published remotely.
     let lock = activation_path.with_extension("controller.lock");
     let _lease = ExclusiveLock::acquire(lock)?;
+    if matches!(
+        action.as_str(),
+        "--prepare-baileys-session" | "--baileys-person-path"
+    ) {
+        use std::io::IsTerminal;
+        let create = action == "--prepare-baileys-session";
+        if env::args().len() != 2
+            || socket != "wa-alpha"
+            || (create
+                && (env::var("MATTER_WA_BAILEYS_PAIR_CODE").as_deref() != Ok("1")
+                    || !std::io::stdin().is_terminal()))
+        {
+            bail!("Explicit local alpha person provisioning required");
+        }
+        let root = activation_path
+            .parent()
+            .ok_or_else(|| anyhow!("Missing alpha state directory"))?;
+        let path = baileys_person::resolve(root, &owner, create)?;
+        println!("{}", path.display());
+        return Ok(());
+    }
     if action == "--import-replay-json" {
         if env::args().len() != 2 || !replay_path.is_file() {
             bail!("Offline import requires an existing replay database and no extra arguments");

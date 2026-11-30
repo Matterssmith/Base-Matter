@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Isolated local Baileys pilot, no pairing and no legacy fallback.
+# Isolated local Baileys pilot, explicit code pairing only; no legacy fallback.
 # Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 set -Eeuo pipefail
 umask 077
@@ -35,16 +35,18 @@ main() {
       mkdir -p "$target"
       rm -f -- "$stamp" "$sums"
       cargo test --manifest-path "$root/Cargo.toml" --locked --target-dir "$target"
-      cargo test --manifest-path "$root/providers/baileys-rust/Cargo.toml" --target-dir "$target"
+      bash "$root/scripts/matter-baileys-sdk.sh"
+      local sdk_config="$root/target/baileys-code-only/cargo-patch.toml"
+      cargo --config "$sdk_config" test --manifest-path "$root/providers/baileys-rust/Cargo.toml" --features code-enrollment --target-dir "$target"
       cargo build --manifest-path "$root/Cargo.toml" --locked --release --bin whatsapp-matter-control --target-dir "$target"
-      cargo build --manifest-path "$root/providers/baileys-rust/Cargo.toml" --locked --release --target-dir "$target"
+      cargo --config "$sdk_config" build --manifest-path "$root/providers/baileys-rust/Cargo.toml" --features code-enrollment --locked --release --target-dir "$target"
       untracked="$(git -C "$root" ls-files --others --exclude-standard)"
       [[ "$(git -C "$root" rev-parse HEAD)" == "$revision" ]] && git -C "$root" diff --quiet HEAD -- && [[ -z "$untracked" || "$untracked" == providers/baileys-rust/Cargo.lock ]] && [[ -f "$lock" && ! -L "$lock" ]] || { fail 'source changed during build'; return 1; }
       (cd "$target" && sha256sum release/whatsapp-matter-control release/matter-baileys-rust "$lock" > SHA256SUMS)
       printf '%s\n' "$revision" > "$stamp"
       printf 'MATTER_BAILEYS_PILOT_BUILD=LOCAL_TESTED\nBASE_SHA=%s\n' "$revision"
       ;;
-    --pilot-check|--pilot-resume-only)
+    --pilot-check|--pilot-resume-only|--pilot-pair-code)
       if [[ ! -f "$stamp" || ! -f "$sums" || "$(cat "$stamp")" != "$revision" ||
             ! -x "$controller" || -L "$controller" || ! -x "$provider" || -L "$provider" ]]; then
         fail 'run --pilot-build on current alpha first'; return 1
@@ -58,6 +60,11 @@ main() {
           fail 'explicit MATTER_WA_BAILEYS_PILOT=1 required'; return 1
         fi
         mode=--resume-only
+      elif [[ "$action" == --pilot-pair-code ]]; then
+        if [[ "${MATTER_WA_BAILEYS_PAIR_CODE:-0}" != 1 || ! -t 0 || ! -t 1 ]]; then
+          fail 'explicit local code pairing required'; return 1
+        fi
+        mode=--pair-code
       fi
       # Never inherit a recovery checkout or enable remote maintenance.
       unset MATTER_WA_RECOVERY_ROOT MATTER_WA_RUNNING_REVISION
