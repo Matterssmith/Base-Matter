@@ -190,7 +190,7 @@ fn html_ui_row_and_ack_tests_are_allowed_in_owner_or_public_group_scopes() {
     let (control, activation) = fixture();
     let group = "120363111@g.us";
     let outsider = "987654321012346@lid";
-    // An inactive chat silently ignores even unsupported visual probes.
+    // An inactive chat silently ignores visual probes.
     assert_eq!(
         control
             .dispatch_public_readonly("wa-alpha", outsider, group, Some(group), "=/>test html")
@@ -240,9 +240,27 @@ fn html_ui_row_and_ack_tests_are_allowed_in_owner_or_public_group_scopes() {
         control.dispatch("wa-alpha", "socket-owner", group, Some(group), "=/>test html"),
         Ok(DispatchResult::Extension { command: ref kind, .. }) if kind == "test"
     ));
-    assert!(control
-        .dispatch_public_readonly("wa-alpha", outsider, group, Some(group), "=/>test html")
-        .is_err());
+    // HTML probes are public read-only commands in an enabled group.
+    for command in [
+        "=/>test html",
+        "=/>test html nativo",
+        "=/>test html native",
+    ] {
+        assert!(matches!(
+            control.dispatch_public_readonly("wa-alpha", outsider, group, Some(group), command),
+            Ok(DispatchResult::Extension { command: ref kind, .. }) if kind == "test"
+        ));
+        assert!(matches!(
+            control.dispatch("wa-alpha", "socket-owner", group, Some(group), command),
+            Ok(DispatchResult::Extension { command: ref kind, .. }) if kind == "test"
+        ));
+        assert!(control
+            .dispatch_public_readonly("wa-alpha", outsider, "other@g.us", Some(group), command)
+            .is_err());
+        assert!(control
+            .dispatch("wa-alpha", outsider, group, Some(group), command)
+            .is_err());
+    }
     assert!(control
         .dispatch_public_readonly(
             "wa-alpha",
@@ -282,4 +300,22 @@ fn html_ui_row_and_ack_tests_are_allowed_in_owner_or_public_group_scopes() {
             .unwrap(),
         DispatchResult::Inactive
     );
+    for command in [
+        "=/>test html",
+        "=/>test html nativo",
+        "=/>test html native",
+    ] {
+        assert_eq!(
+            control
+                .dispatch_public_readonly("wa-alpha", outsider, group, Some(group), command)
+                .unwrap(),
+            DispatchResult::Inactive
+        );
+        assert_eq!(
+            control
+                .dispatch("wa-alpha", "socket-owner", group, Some(group), command)
+                .unwrap(),
+            DispatchResult::Inactive
+        );
+    }
 }
