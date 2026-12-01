@@ -1,3 +1,7 @@
+## 2026-11-30 — Compatibilidad del protocolo de actualización
+
+El proveedor anterior espera un único SHA en stdout de `--stage`; el informe ampliado necesita SHA anterior y nuevo. Se conserva `--stage` con una sola línea y el proveedor nuevo usa `--stage-report` con dos líneas, ambas verificadas. Esto elimina una incompatibilidad demostrable entre versiones, sin afirmar que sea la causa exclusiva del fallo del host. Prueba offline añadida; falta ejecutar y verificar `update.log`/compilación en el servidor. No se toca sesión ni Vault. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-11-30 — Pruebas HTML SDK y menú web de Baileys
 
 `=/>test html` usa `MessagesSocket::send_ai_rich_html` (FOAHtmlPrimitiveDemoDONOTUSE); `=/>test html nativo` y alias `native` usan `AiRichBuilder::add_native_html_section` con `send_ai_rich`. `=/>menu web` usa el constructor nativo con texto autorizado escapado y párrafos, incluso cuando el ACK público no trae `menu_mode`. Grupos y privados admitidos sin lista especial en modo normal; el controlador conserva activación y protección contra replay. Pruebas informan aceptación SDK, timeout o rechazo; menú web exitoso no duplica texto clásico. ACK tardíos siguen en consola; render cliente no confirmado. Ambas APIs ya existen en la revisión fijada d8e1d41, por lo que no se cambia aún a bbf0eab ni se altera la vinculación/overlay. Se añaden pruebas offline de distinción y escape; compilación y prueba visual pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
