@@ -1,3 +1,7 @@
+## 2026-11-30 — Regresión de permisos de pruebas HTML
+
+Se alinea `tests/group_control.rs` con la política vigente de Baileys: `=/>test html`, `=/>test html nativo` y el alias `native` son pruebas públicas de solo lectura en grupos habilitados, también disponibles al propietario. Se comprueba que el acceso directo reservado al propietario, el alcance autenticado del chat, los comandos mutantes y la desactivación del grupo siguen protegidos. No se cambia el controlador ni se toca Vault, sesión o proveedor. Ejecución de pruebas y render en dispositivo pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-11-30 — Compatibilidad del protocolo de actualización
 
 El proveedor anterior espera un único SHA en stdout de `--stage`; el informe ampliado necesita SHA anterior y nuevo. Se conserva `--stage` con una sola línea y el proveedor nuevo usa `--stage-report` con dos líneas, ambas verificadas. Esto elimina una incompatibilidad demostrable entre versiones, sin afirmar que sea la causa exclusiva del fallo del host. Prueba offline añadida; falta ejecutar y verificar `update.log`/compilación en el servidor. No se toca sesión ni Vault. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
