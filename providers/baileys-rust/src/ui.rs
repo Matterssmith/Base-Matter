@@ -13,6 +13,9 @@ use std::collections::HashSet;
 
 pub fn button_command(id: &str) -> Option<&'static str> {
     match id {
+        "matter.test.row.audio" => Some("=/>test ack audio"),
+        "matter.test.row.mp4" => Some("=/>test ack mp4"),
+        "matter.test.row.link" => Some("=/>test ack link"),
         "matter.test.a" => Some("=/>test ack a"),
         "matter.test.b" => Some("=/>test ack b"),
         "matter.test.one" => Some("=/>test ack one"),
@@ -133,6 +136,34 @@ pub fn native_ui_probe() -> Message {
     ])
 }
 
+/// Real legacy ButtonsMessage, not NativeFlow or text masquerading as buttons.
+/// The client may hide this older protocol variant.
+pub fn legacy_row_probe() -> Message {
+    use baileys_rs::proto::message::{buttons_message, ButtonsMessage};
+    let response = |id: &str, label: &str| buttons_message::Button {
+        button_id: Some(id.to_owned()),
+        button_text: Some(buttons_message::button::ButtonText {
+            display_text: Some(label.to_owned()),
+        }.into()),
+        r#type: Some(buttons_message::button::Type::Response as i32),
+        ..Default::default()
+    };
+    Message {
+        buttons_message: Some(ButtonsMessage {
+            content_text: Some("🧪 Tarjeta de prueba (ButtonsRow)\nElige Audio, MP4 o Enlace. No hay descargas.".into()),
+            footer_text: Some("Matter-Bot · diagnóstico".into()),
+            header_type: Some(buttons_message::HeaderType::Empty as i32),
+            buttons: vec![
+                response("matter.test.row.audio", "Audio"),
+                response("matter.test.row.mp4", "MP4"),
+                response("matter.test.row.link", "Enlace"),
+            ],
+            ..Default::default()
+        }.into()),
+        ..Default::default()
+    }
+}
+
 /// One bounded card per three commands, then the format selector.
 /// Never send arbitrary IDs or URL/flow buttons from controller data.
 pub fn navigation_cards(body: &str, mode: &str, items: &[MenuItem]) -> Result<Vec<Message>> {
@@ -224,6 +255,32 @@ mod tests {
         assert_eq!(params["sections"][0]["rows"][1]["id"], "matter.test.two");
         assert_eq!(button_command("matter.test.one"), Some("=/>test ack one"));
         assert_eq!(button_command("matter.test.two"), Some("=/>test ack two"));
+    }
+
+    #[test]
+    fn legacy_row_roundtrips_and_routes_only_readonly_ids() {
+        use baileys_rs::proto::message::ButtonsResponseMessage;
+        let decoded = Message::decode(legacy_row_probe().encode_to_vec().as_slice()).unwrap();
+        assert!(decoded.interactive_message.is_none());
+        let row = decoded.buttons_message.unwrap();
+        assert_eq!(row.buttons.len(), 3);
+        for (button, (label, id, command)) in row.buttons.iter().zip([
+            ("Audio", "matter.test.row.audio", "=/>test ack audio"),
+            ("MP4", "matter.test.row.mp4", "=/>test ack mp4"),
+            ("Enlace", "matter.test.row.link", "=/>test ack link"),
+        ]) {
+            assert_eq!(button.button_id.as_deref(), Some(id));
+            assert_eq!(button.button_text.as_ref().unwrap().display_text.as_deref(), Some(label));
+            let message = Message {
+                buttons_response_message: Some(ButtonsResponseMessage {
+                    selected_button_id: Some(id.into()),
+                    ..Default::default()
+                }.into()),
+                ..Default::default()
+            };
+            assert_eq!(selected_command(&message), Some(command));
+        }
+        assert!(button_command("matter.test.row.restart").is_none());
     }
 
     #[test]
