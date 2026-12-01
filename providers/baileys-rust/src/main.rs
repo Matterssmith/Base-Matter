@@ -22,7 +22,7 @@ use matter_baileys_rust::{
     control::{Config, ControlAck, SessionLease},
     ipc::deliver,
     ping::{effective_ping_mode, matter_ping_message, ping_request, plain_ping_message, PingMode, PingTiming},
-    html_probe, native_menu_builder, HtmlProbe, TEST_HTML,
+    build_html_message, html_probe, native_menu_builder, HtmlProbe, TEST_HTML,
     session::{read_existing, verify_identity},
 };
 use std::{collections::VecDeque, env, path::PathBuf, sync::Arc, time::{Duration, Instant}};
@@ -701,16 +701,19 @@ async fn handle(
             return Ok(AlertKind::Admission);
         }
         let sent = match probe {
-            Some(HtmlProbe::Experimental) => trace.send("HTML TEST", Duration::from_secs(20),
-                messages.send_ai_rich_html(&chat, "Matter-Bot", "Matterssmith", TEST_HTML, MessageGenerationOptions::default())).await,
+            Some(HtmlProbe::Experimental) => {
+                let builder = AiRichBuilder::new().title("Matter-Bot").footer("Matterssmith")
+                    .add_html_section(TEST_HTML, Vec::new());
+                trace.send("HTML TEST", Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Raw(build_html_message(&builder)), MessageGenerationOptions::default())).await
+            }
             Some(HtmlProbe::Native) => {
                 let builder = AiRichBuilder::new().title("Matter-Bot").footer("Matterssmith")
                     .add_native_html_section(TEST_HTML, "", Vec::new());
-                trace.send("HTML NATIVO", Duration::from_secs(20), messages.send_ai_rich(&chat, &builder, MessageGenerationOptions::default())).await
+                trace.send("HTML NATIVO", Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Raw(build_html_message(&builder)), MessageGenerationOptions::default())).await
             }
             None => {
                 let builder = native_menu_builder(&body).ok_or_else(|| anyhow!("HTML menu rejected"))?;
-                trace.send("HTML MENU", Duration::from_secs(20), messages.send_ai_rich(&chat, &builder, MessageGenerationOptions::default())).await
+                trace.send("HTML MENU", Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Raw(build_html_message(&builder)), MessageGenerationOptions::default())).await
             }
         };
         let (label, kind) = match sent {

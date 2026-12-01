@@ -16,8 +16,30 @@ pub mod wallpaper;
 #[path = "../../../src/classic_template.rs"]
 pub mod classic_template;
 
-use baileys_rs::proto::Message;
+use baileys_rs::proto::{BotMetadata, Message};
 use baileys_rs::utils::{attach_experimental_context, AiRichBuilder};
+
+/// Apply the WAProto rich-message context to every locally generated HTML response.
+/// Metadata identifies our own response; it never asserts a Meta AI identity,
+/// forwarding history, account capability, or verification signature.
+pub fn build_html_message(builder: &AiRichBuilder) -> Message {
+    let mut message = builder.build_message();
+    // AiRichBuilder currently initializes an empty context, which prevents
+    // the upstream helper from adding its normal message secret and version.
+    message.message_context_info = None;
+    let mut message = attach_experimental_context(message);
+    if let Some(context) = message.message_context_info.as_mut() {
+        let nonce: [u8; 16] = rand::random();
+        context.bot_metadata = Some(
+            BotMetadata {
+                bot_response_id: Some(format!("matterssmith-{}", hex::encode(nonce))),
+                ..Default::default()
+            }
+            .into(),
+        );
+    }
+    message
+}
 
 /// Create a bounded, escaped, static Matter HTML fixture, never arbitrary HTML.
 pub fn rich_menu_fixture(menu: &str) -> Option<Message> {
@@ -42,14 +64,10 @@ pub fn rich_menu_fixture(menu: &str) -> Option<Message> {
     if html.len() > 12_000 {
         return None;
     }
-    let mut message = AiRichBuilder::new()
+    let builder = AiRichBuilder::new()
         .title("Matterssmith")
-        .add_native_html_section(html, "", Vec::new())
-        .build_message();
-    // The upstream builder supplies an empty context. Populate a fresh
-    // experimental context without claiming another sender.
-    message.message_context_info = None;
-    Some(attach_experimental_context(message))
+        .add_native_html_section(html, "", Vec::new());
+    Some(build_html_message(&builder))
 }
 
 
@@ -136,6 +154,38 @@ mod tests {
         let primitive = &payload["sections"][0]["view_model"]["primitive"];
         assert_eq!(primitive["__typename"], "GenAIaeacdsnwHtmlPrimitive");
         assert!(primitive["payload"].as_str().unwrap().contains("&lt;script&gt;"));
+    }
+
+    #[test]
+    fn live_html_builders_attach_fresh_own_metadata_by_default() {
+        let builders = [
+            AiRichBuilder::new().add_html_section(TEST_HTML, Vec::new()),
+            AiRichBuilder::new().add_native_html_section(TEST_HTML, "", Vec::new()),
+            native_menu_builder("=/>menu").unwrap(),
+        ];
+        let mut previous_secret = None;
+        let mut previous_id = None;
+        for builder in &builders {
+            let message = build_html_message(builder);
+            let decoded = Message::decode(message.encode_to_vec().as_slice()).unwrap();
+            assert!(decoded.rich_response_message.is_some());
+            assert!(decoded.bot_forwarded_message.is_none());
+            let context = decoded.message_context_info.as_ref().unwrap();
+            assert_eq!(context.device_list_metadata_version, Some(2));
+            let secret = context.message_secret.as_ref().unwrap();
+            assert_eq!(secret.len(), 32);
+            assert_ne!(previous_secret.as_ref(), Some(secret));
+            previous_secret = Some(secret.clone());
+            let metadata = context.bot_metadata.as_ref().unwrap();
+            let id = metadata.bot_response_id.as_ref().unwrap();
+            assert!(id.starts_with("matterssmith-"));
+            assert_ne!(previous_id.as_ref(), Some(id));
+            previous_id = Some(id.clone());
+            assert!(metadata.persona_id.is_none());
+            assert!(metadata.invoker_jid.is_none());
+            assert!(metadata.verification_metadata.is_none());
+            assert!(extract_experimental_nodes(&decoded).iter().any(|node| node.tag == "bot"));
+        }
     }
 
     #[test]
