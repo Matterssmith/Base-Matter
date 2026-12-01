@@ -27,6 +27,7 @@ bash -n "$selector"
 [[ "$(bash "$selector" --help)" == *'Default: baileys.'* ]]
 [[ "$(bash "$selector" --provider rust --check-only)" == *'MOCK=matter-verified-run.sh:--check-only' ]]
 [[ "$(bash "$selector" --provider rust --build-only)" == *'MOCK=matter-verified-run.sh:--build-only' ]]
+full_log="$tmp/target/baileys-logs/baileys-build.log"
 output="$(bash "$selector" --build-only)"
 [[ "$output" == *'MOCK_CARGO=build --manifest-path '*'/providers/baileys-rust/Cargo.toml --release'* ]]
 output="$(bash "$selector" --check-only)"
@@ -77,6 +78,7 @@ for package, manifest, label in [
     print(json.dumps({"reason":"compiler-message","package_id":package,"manifest_path":str(manifest),"message":{"level":"error" if label.endswith("ERROR") else "warning","rendered":label}}))
 print("PRIVATE_TEST_OUTPUT")
 import sys
+print("   Compiling PRIVATE_PROGRESS", file=sys.stderr)
 print("error: PRIVATE_CARGO_ERROR", file=sys.stderr)
 PYMOCK
 exit 17
@@ -91,5 +93,10 @@ grep -q SDK_ONLY_ERROR "$sdk_log"
 ! grep -Eq 'MATTER_PRIVATE|DEPENDENCY_WARNING|PRIVATE_TEST|PRIVATE_CARGO' "$sdk_log"
 grep -q MATTER_PRIVATE_WARNING "$full_log"
 grep -q PRIVATE_CARGO_ERROR "$full_log"
+grep -q PRIVATE_TEST_OUTPUT "$full_log"
+grep -q PRIVATE_PROGRESS "$full_log"
+[[ "$output" == *SDK_ONLY_WARNING* && "$output" == *SDK_ONLY_ERROR* ]]
+[[ "$output" == *MATTER_PRIVATE_WARNING* && "$output" == *PRIVATE_CARGO_ERROR* ]]
+[[ "$output" != *PRIVATE_TEST_OUTPUT* && "$output" != *PRIVATE_PROGRESS* ]]
 
 printf '%s\n' 'MATTER_PROVIDER_TESTS=OK'

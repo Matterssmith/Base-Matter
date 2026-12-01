@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Keep Cargo progress visible; route compiler diagnostics to a private log.
+"""Keep only warnings/errors on the console; preserve the build transcript.
 Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 """
 import json
@@ -11,9 +11,8 @@ import subprocess
 import sys
 import threading
 
-STATUS = re.compile(rb"^\s*(?:Compiling|Checking|Downloading|Downloaded|Updating|Fresh|Finished|Blocking|Running|Building|Locking|Adding|Removing|Documenting|Packaging|Verifying)\b")
+DIAGNOSTIC = re.compile(rb"^\s*(?:warning|error|fatal)(?:\[[^\]\r\n]+\])?:", re.IGNORECASE)
 ANSI = re.compile(rb"\x1b\[[0-?]*[ -/]*[@-~]")
-EVENTS = {"compiler-artifact", "build-script-executed", "build-finished"}
 
 
 def private_log(root, filename):
@@ -88,6 +87,10 @@ def run(args):
         rendered = message.get("rendered") or f"{level}: {message.get('message', '')}"
         data = rendered.rstrip().encode("utf-8", "replace") + b"\n\n"
         record(data)
+        if level in ("warning", "error", "failure-note"):
+            with lock:
+                sys.stderr.buffer.write(data)
+                sys.stderr.buffer.flush()
         if sdk_diagnostic(event, root) and level in ("warning", "error", "failure-note"):
             # Strip local checkout and home paths from the shareable copy.
             sdk_root = str(Path(event["manifest_path"]).parent)
@@ -99,8 +102,7 @@ def run(args):
 
     with log, sdk_log:
         record(b"\n--- Cargo " + args[0].encode("utf-8", "replace") + b" ---\n")
-        print(f"MATTER_BAILEYS_LOG={path}", flush=True)
-        print(f"MATTER_BAILEYS_SDK_LOG={sdk_path}", flush=True)
+        record(f"general={path}\nsdk={sdk_path}\n".encode())
         env = os.environ.copy()
         env["CARGO_TERM_COLOR"] = "never"
         # Cargo normally detects a piped stderr as non-interactive.
@@ -114,8 +116,8 @@ def run(args):
                                 stderr=subprocess.PIPE, env=env)
 
         def stderr_worker():
-            # Cargo's own status/progress stays visible. Its non-status output,
-            # including dependency/network errors and warning summaries, is logged.
+            # Preserve all Cargo output privately, including routine status.
+            # Only diagnostic lines appear on the terminal.
             try:
                 pending = bytearray()
                 while True:
@@ -126,15 +128,20 @@ def run(args):
                         if byte in (10, 13):
                             line = bytes(pending)
                             pending.clear()
-                            if STATUS.match(ANSI.sub(b"", line)):
-                                sys.stderr.buffer.write(line + bytes([byte]))
-                                sys.stderr.buffer.flush()
-                            elif line.strip():
-                                record(line + b"\n")
+                            record(line + b"\n")
+                            if DIAGNOSTIC.match(ANSI.sub(b"", line)):
+                                with lock:
+                                    sys.stderr.buffer.write(line + b"\n")
+                                    sys.stderr.buffer.flush()
                         else:
                             pending.append(byte)
                 if pending:
-                    record(bytes(pending) + b"\n")
+                    line = bytes(pending)
+                    record(line + b"\n")
+                    if DIAGNOSTIC.match(ANSI.sub(b"", line)):
+                        with lock:
+                            sys.stderr.buffer.write(line + b"\n")
+                            sys.stderr.buffer.flush()
             except Exception as exc:
                 failures.append(exc)
                 proc.terminate()
@@ -149,12 +156,8 @@ def run(args):
                     event = None
                 if isinstance(event, dict) and event.get("reason") == "compiler-message" and isinstance(event.get("message"), dict):
                     diagnostic(event)
-                elif isinstance(event, dict) and event.get("reason") in EVENTS:
-                    continue
                 else:
-                    # Retain test output and other non-Cargo JSON verbatim.
-                    sys.stdout.buffer.write(line)
-                    sys.stdout.buffer.flush()
+                    # Retain test output and all other Cargo events privately.
                     record(line)
             status = proc.wait()
         except BaseException:
@@ -169,8 +172,9 @@ def run(args):
         if failures:
             raise OSError(f"diagnostic capture failed: {failures[0]}")
         record(f"\nexit={status} warnings={counts['warning']} errors={counts['error']}\n".encode())
-        print(f"MATTER_BAILEYS_BUILD={'OK' if status == 0 else 'FAILED'} "
-              f"WARN={counts['warning']} ERROR={counts['error']} LOG={path}", flush=True)
+        if status != 0:
+            print(f"error: Cargo terminó con código {status}; "
+                  f"consulta {path}", file=sys.stderr, flush=True)
         return status if status >= 0 else 128 - status
 
 

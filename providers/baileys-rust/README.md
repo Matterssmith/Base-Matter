@@ -1,3 +1,7 @@
+## 2026-12-01 — Consola de compilación: sólo errores y advertencias
+
+El capturador Cargo de Baileys ahora imprime únicamente warning/error/failure-note de rustc y líneas de diagnóstico de Cargo; en caso de fallo también el código y la ruta del registro. Compiling, Checking, Building, resultados de pruebas, eventos JSON y resumen quedan en el registro privado target/baileys-logs/baileys-build.log; no se descartan ni cambian los gates. El log exclusivo baileys-sdk.log conserva sólo diagnósticos atribuidos a baileys-rs. No afecta la consola del bot en vivo ni la salida del Cargo exterior; para silenciar el progreso exterior usar cargo run -q. Pruebas mock actualizadas; ejecución real pendiente. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-01 — Registro exclusivo del SDK para Lufer
 
 Nuevo target/baileys-logs/baileys-sdk.log: sólo eventos compiler-message de Cargo atribuidos al paquete baileys-rs del overlay fijado o a la dependencia git LuferOS/Baileys-Rust; guarda warning/error/failure-note con notas y sugerencias, normaliza rutas locales. No incluye advertencias de matter-baileys-rust, Base-Matter, otras dependencias, salida de pruebas ni stderr sin atribución. El registro general baileys-build.log permanece privado e intacto; no reutilizarlo para compartir. Nuevo archivo append 0600; no recupera avisos históricos. Prueba simulada de separación y retorno de fallo añadida; CI/host pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
