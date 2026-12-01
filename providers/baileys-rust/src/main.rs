@@ -337,7 +337,7 @@ fn stage_update(root: PathBuf) -> Result<UpdateReport> {
         || !std::fs::symlink_metadata(&helper)?.is_file() {
         bail!("Unsafe maintenance source");
     }
-    let output = fixed_command("bash", &root).arg(&helper).arg("--stage").output()?;
+    let output = fixed_command("bash", &root).arg(&helper).arg("--stage-report").output()?;
     if !output.status.success() { bail!("Verified update failed"); }
     let value = std::str::from_utf8(&output.stdout)?;
     let mut revisions = value.lines();
