@@ -35,8 +35,17 @@ snapshot() {
     mv -T "$tmp" "$d"; }; then rm -rf -- "$tmp"; return 1; fi
   snapshot_valid "$d"
 }
+stage_result() {
+  local protocol="$1" before="$2" after="$3"
+  valid_sha "$before" && valid_sha "$after" || return 1
+  case "$protocol" in
+    --stage) printf '%s\n' "$after" ;;
+    --stage-report) printf '%s\n%s\n' "$before" "$after" ;;
+    *) return 2 ;;
+  esac
+}
 stage() {
-  local fd before after url active
+  local protocol="$1" fd before after url
   [[ ! -L "$recovery/stage.lock" && ! -L "$recovery/update.log" && ! -L "$recovery/update.phase" ]] || return 1
   exec {fd}>"$recovery/stage.lock"
   flock -n "$fd" || return 1
@@ -56,7 +65,7 @@ stage() {
   fi
   atomic_text "$recovery/staged" "$after" || return 1
   printf '%s\n' VERIFIED > "$recovery/update.phase"
-  printf '%s\n%s\n' "$before" "$after"
+  stage_result "$protocol" "$before" "$after"
 }
 run_snapshot() {
   local sha="$1" d="$recovery/$1"
@@ -72,7 +81,7 @@ main() {
   safe_dir "$state" || return 1
   if [[ ! -e "$recovery" && ! -L "$recovery" ]]; then mkdir -m 700 "$recovery"; fi
   safe_dir "$recovery" || return 1
-  if [[ "${1-}" == --stage && $# == 1 ]]; then stage; return; fi
+  if [[ $# == 1 && ( "${1-}" == --stage || "${1-}" == --stage-report ) ]]; then stage "$1"; return; fi
   [[ "${1-}" == --run && $# == 1 ]] || return 2
   local active good="" status fd next failures=0 request="$recovery/pending.json" result="$recovery/result" connected="$recovery/connected"
   [[ ! -L "$recovery/supervisor.lock" && ! -L "$request" && ! -L "$result" && ! -L "$connected" ]] || return 1
