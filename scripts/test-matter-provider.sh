@@ -19,11 +19,21 @@ printf '%s\n' '#!/usr/bin/env bash' 'printf "MOCK_SUPERVISOR=%s\n" "$*"' > "$tmp
 selector="$tmp/scripts/matter-provider.sh"
 unset MATTER_WA_PROVIDER
 bash -n "$selector"
-[[ "$(bash "$selector")" == *'MOCK=matter-supervised-run.sh:' ]]
+[[ "$(bash "$selector")" == "MOCK_SUPERVISOR=--run" ]]
+[[ "$(bash "$selector" --provider rust)" == *'MOCK=matter-supervised-run.sh:' ]]
+[[ "$(MATTER_WA_PROVIDER=rust bash "$selector")" == *'MOCK=matter-supervised-run.sh:' ]]
+[[ "$(MATTER_WA_PROVIDER=rust bash "$selector" --provider baileys)" == "MOCK_SUPERVISOR=--run" ]]
+[[ "$(bash "$selector" --provider-status)" == *'MATTER_PROVIDER_SELECTED=baileys'* ]]
+[[ "$(bash "$selector" --help)" == *'Default: baileys.'* ]]
 [[ "$(bash "$selector" --provider rust --check-only)" == *'MOCK=matter-verified-run.sh:--check-only' ]]
-[[ "$(bash "$selector" --build-only)" == *'MOCK=matter-verified-run.sh:--build-only' ]]
+[[ "$(bash "$selector" --provider rust --build-only)" == *'MOCK=matter-verified-run.sh:--build-only' ]]
+output="$(bash "$selector" --build-only)"
+[[ "$output" == *'MOCK_CARGO=build --manifest-path '*'/providers/baileys-rust/Cargo.toml --release'* ]]
+output="$(bash "$selector" --check-only)"
+[[ "$output" == *'MOCK_CARGO=check --manifest-path '*'/providers/baileys-rust/Cargo.toml --all-targets'* ]]
+[[ "$output" == *'MOCK_CARGO=test --manifest-path '*'/providers/baileys-rust/Cargo.toml --all-targets'* ]]
 [[ "$(MATTER_WA_PROVIDER=baileys bash "$selector" --provider rust)" == *'MOCK=matter-supervised-run.sh:' ]]
-[[ "$(bash "$selector" --provider baileys --provider-status)" == *'MATTER_PROVIDER_BAILEYS=RUST_NORMAL_EXPLICIT'* ]]
+[[ "$(bash "$selector" --provider baileys --provider-status)" == *'MATTER_PROVIDER_BAILEYS=RUST_NORMAL_DEFAULT'* ]]
 output="$(bash "$selector" --provider baileys --check-only)"
 [[ "$output" == *'MOCK_CARGO=check --manifest-path '*'/providers/baileys-rust/Cargo.toml --all-targets'* ]]
 [[ "$output" == *'MOCK_CARGO=test --manifest-path '*'/providers/baileys-rust/Cargo.toml --all-targets'* ]]

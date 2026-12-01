@@ -3,7 +3,7 @@
 set -Eeuo pipefail
 
 main() {
-  local root selected="${MATTER_WA_PROVIDER-rust}" action="run" launcher
+  local root selected="${MATTER_WA_PROVIDER-baileys}" action="run" launcher
   root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)" || return 1
   if [[ "${1-}" == --provider ]]; then
     if [[ $# -lt 2 ]]; then
@@ -26,10 +26,10 @@ main() {
     --check-only|--build-only|--pilot-build|--pilot-check|--pilot-resume-only|--pilot-pair-code) action="$1" ;;
     --provider-status|--provider-list)
       printf 'MATTER_PROVIDER_SELECTED=%s\n' "$selected"
-      printf '%s\n' 'MATTER_PROVIDER_RUST=AVAILABLE' 'MATTER_PROVIDER_BAILEYS=RUST_NORMAL_EXPLICIT' 'MATTER_PROVIDER_LIVE_STATUS=NOT_CHECKED'
+      printf '%s\n' 'MATTER_PROVIDER_RUST=AVAILABLE' 'MATTER_PROVIDER_BAILEYS=RUST_NORMAL_DEFAULT' 'MATTER_PROVIDER_LIVE_STATUS=NOT_CHECKED'
       return 0 ;;
     --help)
-      printf '%s\n' 'cargo run -- [--provider rust|baileys] [--check-only|--build-only|--pilot-build|--pilot-check|--pilot-resume-only|--pilot-pair-code|--provider-status|--provider-list|--help]' 'Default: rust. Baileys --check-only checks/tests LuferOS Baileys-Rust; --build-only builds its pilot; normal startup resumes the verified Baileys session. Explicit --pilot-build/--pilot-check/--pilot-pair-code/--pilot-resume-only use isolated code-only enrollment and read-only command tests.'
+      printf '%s\n' 'cargo run -- [--provider rust|baileys] [--check-only|--build-only|--pilot-build|--pilot-check|--pilot-resume-only|--pilot-pair-code|--provider-status|--provider-list|--help]' 'Default: baileys. Explicit --provider rust or MATTER_WA_PROVIDER=rust selects the legacy provider. Baileys --check-only checks/tests LuferOS Baileys-Rust; --build-only builds its pilot; normal startup resumes the verified Baileys session. Explicit --pilot-build/--pilot-check/--pilot-pair-code/--pilot-resume-only use isolated code-only enrollment and read-only command tests.'
       return 0 ;;
     *) printf '%s\n' 'Accion desconocida; use --help' >&2; return 2 ;;
   esac

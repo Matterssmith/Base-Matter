@@ -1,3 +1,7 @@
+## 2026-12-01 — Baileys-Rust predeterminado
+
+`cargo run` y `bash scripts/matter-provider.sh` sin argumentos seleccionan Baileys-Rust en modo normal mediante el supervisor de mantenimiento existente: construcción/snapshot verificado, sesión existente, exclusión de instancias y recuperación de la última versión buena del mismo proveedor. No solicita vinculación ni hace fallback al proveedor anterior. `cargo run -- --check-only` y `cargo run -- --build-only` seleccionan Baileys sin conectar; `cargo run -- --provider rust` o `MATTER_WA_PROVIDER=rust` conservan la selección explícita legacy. La opción CLI prevalece sobre la variable. Pruebas offline del selector actualizadas; no se modifica Vault, auth ni lógica HTML. CI y ejecución real pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-11-30 — Metadatos WAProto adicionales para Rich HTML
 
 Comparación de Aura Reed JS (commands/system/testv2.js, 58eb537) con WAProto de Baileys fijado: se añade DeviceListMetadata vacío explícito, messageDisclaimerText vacío y response_id JSON igual al botResponseId propio. Se aplica por defecto a todos los HTML. Se excluyen proofs, firmas, cadenas de certificados y atribución de reenvío de terceros: su procedencia Meta no está verificada y no corresponden a mensajes generados localmente. Pruebas de serialización ampliadas; compilación, ACK 479 y render pendientes de verificar. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
