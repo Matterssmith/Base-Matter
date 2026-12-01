@@ -362,6 +362,39 @@ fn git_report(root: &std::path::Path, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+#[derive(Debug)]
+struct StageFailure {
+    phase: &'static str,
+    code: Option<i32>,
+    candidate: Option<String>,
+}
+
+impl std::fmt::Display for StageFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Verified update failed ({})", self.phase)
+    }
+}
+impl std::error::Error for StageFailure {}
+
+fn parse_stage_failure(stderr: &[u8], code: Option<i32>) -> StageFailure {
+    let mut failure = StageFailure { phase: "Preflight / verificación", code, candidate: None };
+    let text = String::from_utf8_lossy(stderr);
+    for line in text.lines() {
+        let Some(value) = line.strip_prefix("MATTER_UPDATE_FAILURE=") else { continue; };
+        let Some((phase, candidate)) = value.split_once(':') else { continue; };
+        failure.phase = match phase {
+            "PREFLIGHT" => "Preflight / verificación",
+            "FETCH" => "Git / descarga",
+            "BUILD" => "Pruebas / compilación",
+            "SNAPSHOT" => "Integridad / snapshot",
+            "STAGE" => "Preparación / activación",
+            _ => continue,
+        };
+        failure.candidate = valid_revision(candidate).then(|| candidate.to_owned());
+    }
+    failure
+}
+
 fn stage_update(root: PathBuf) -> Result<UpdateReport> {
     let started = Instant::now();
     // Never interpolate command text into a process or pass bridge/Vault secrets.
@@ -371,7 +404,9 @@ fn stage_update(root: PathBuf) -> Result<UpdateReport> {
         bail!("Unsafe maintenance source");
     }
     let output = fixed_command("bash", &root).arg(&helper).arg("--stage-report").output()?;
-    if !output.status.success() { bail!("Verified update failed"); }
+    if !output.status.success() {
+        return Err(parse_stage_failure(&output.stderr, output.status.code()).into());
+    }
     let value = std::str::from_utf8(&output.stdout)?;
     let mut revisions = value.lines();
     let before = revisions.next().filter(|s| valid_revision(s)).ok_or_else(|| anyhow!("Missing source revision"))?;
@@ -416,6 +451,8 @@ async fn maintenance_reply(messages: &MessagesSocket, chat: &str, body: String) 
 }
 
 async fn report_text(messages: &MessagesSocket, chat: &str, title: &str, body: &str, plain: bool) -> Result<()> {
+    // Maintenance has its own official Matter frame, independent of menu style.
+    let plain = plain && !matches!(title, "Update" | "Restart" | "Reload");
     let text = maintenance_report::styled(title, body, plain)?;
     maintenance_reply(messages, chat, text).await
 }
@@ -455,32 +492,42 @@ async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: M
                 lines.extend(report.changes.iter().map(|line| format!("• {line}")));
             }
             lines.push("Compilación: verificada".into());
+            lines.push("Sesión: conservada".into());
             lines.push(format!("Duración: {:.2}s", report.elapsed.as_secs_f64()));
             lines.push("Bot: Activo".into());
-            let text = maintenance_report::update_message(&lines.join("\n"), Some("Integridad: OK\nPruebas: OK"), &action, target.plain);
+            let text = maintenance_report::update_message(&lines.join("\n"), Some("Integridad: OK\nPruebas: OK"), &action, false);
             (text, AlertKind::Success)
         }
-        Err(_) => {
-            let phase = maintenance_dir(config).ok().and_then(|dir| {
-                let path = dir.join("update.phase");
-                let meta = std::fs::symlink_metadata(&path).ok()?;
-                if !meta.is_file() || meta.len() > 32 { return None; }
-                std::fs::read_to_string(path).ok()
-            });
-            let phase = match phase.as_deref().map(str::trim) {
-                Some("FETCH") => "Git / descarga",
-                Some("BUILD") => "Pruebas / compilación",
-                _ => "Preflight / verificación",
-            };
-            let body = format!("Estado: Fallido\nEtapa: {phase}\nVersión activa: {}\nSesión: conservada\nRegistro privado: update.log\nBot: Activo", short_revision(&active));
-            (maintenance_report::styled("Update", &body, target.plain), AlertKind::Error)
+        Err(error) => {
+            let failure = error.downcast_ref::<StageFailure>();
+            let phase = failure.map(|failure| failure.phase).unwrap_or("Preflight / verificación");
+            let mut lines = vec![
+                "Estado: Fallido".to_owned(),
+                "Recuperación: versión activa conservada".to_owned(),
+                "Sesión: conservada".to_owned(),
+                format!("Versión activa: {}", short_revision(&active)),
+                format!("Etapa: {phase}"),
+            ];
+            if let Some(failure) = failure {
+                if let Some(code) = failure.code {
+                    lines.push(format!("Código de salida: {code}"));
+                }
+                if let Some(candidate) = &failure.candidate {
+                    lines.push(format!("Versión rechazada: {}", short_revision(candidate)));
+                }
+            }
+            lines.push("Registro privado: update.log".into());
+            lines.push(format!("Duración: {:.2}s", unix_ms().saturating_sub(target.started_ms) as f64 / 1000.0));
+            lines.push("Bot: Activo".into());
+            let action = maintenance_report::UpdateAction::Note("Activación: cancelada".into());
+            (maintenance_report::update_message(&lines.join("\n"), Some("Nueva versión: no verificada\nReinicio: no iniciado"), &action, false), AlertKind::Error)
         }
     };
     if activate != 0 {
         target.operation = if activate == 75 { "restart".into() } else { "reload".into() };
+        target.plain = false;
         target.previous = active;
         if request_maintenance(config, &target).is_err() {
-            activate = 0;
             let _ = report_text(messages, &target.chat, "Update", "Estado: Bloqueado\nMotivo: activación pendiente o estado privado no disponible.\nCódigo preparado; usa =/>restart.", target.plain).await;
             command_alert(messages, config, &target.chat, &target.key, AlertKind::Admission, &mut target.processing, None).await;
             return 0;
@@ -1009,6 +1056,18 @@ mod tests {
     fn ipc_denial_and_transport_error_have_distinct_alerts() {
         assert_eq!(ipc_alert(&anyhow!("Controller denied the operation")), AlertKind::Denied);
         assert_eq!(ipc_alert(&anyhow!("Transport failed")), AlertKind::Error);
+    }
+
+    #[test]
+    fn stage_failure_only_accepts_bounded_metadata() {
+        let candidate = "a".repeat(40);
+        let input = format!("private text\nMATTER_UPDATE_FAILURE=BUILD:{candidate}\n");
+        let failure = parse_stage_failure(input.as_bytes(), Some(17));
+        assert_eq!(failure.phase, "Pruebas / compilación");
+        assert_eq!(failure.code, Some(17));
+        assert_eq!(failure.candidate.as_deref(), Some(candidate.as_str()));
+        let failure = parse_stage_failure(b"MATTER_UPDATE_FAILURE=BUILD:/private/file", Some(1));
+        assert!(failure.candidate.is_none());
     }
 
     #[test]

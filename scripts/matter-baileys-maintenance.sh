@@ -44,29 +44,45 @@ stage_result() {
     *) return 2 ;;
   esac
 }
+# Fixed machine-readable failure metadata; no raw compiler output on IPC.
+stage_failure() {
+  local phase="$1" candidate="${2:-}" code="${3:-1}"
+  if ! valid_sha "$candidate"; then candidate=""; fi
+  printf 'MATTER_UPDATE_FAILURE=%s:%s\n' "$phase" "$candidate" >&2
+  return "$code"
+}
 stage() {
-  local protocol="$1" fd before after url
-  [[ ! -L "$recovery/stage.lock" && ! -L "$recovery/update.log" && ! -L "$recovery/update.phase" ]] || return 1
-  exec {fd}>"$recovery/stage.lock"
-  flock -n "$fd" || return 1
-  [[ "$(git -C "$root" symbolic-ref --quiet --short HEAD)" == alpha ]] || return 1
+  local protocol="$1" fd before after url code
+  [[ ! -L "$recovery/stage.lock" && ! -L "$recovery/update.log" && ! -L "$recovery/update.phase" ]] || { stage_failure PREFLIGHT; return; }
+  exec {fd}>"$recovery/stage.lock" || { stage_failure PREFLIGHT; return; }
+  flock -n "$fd" || { stage_failure PREFLIGHT; return; }
+  [[ "$(git -C "$root" symbolic-ref --quiet --short HEAD)" == alpha ]] || { stage_failure PREFLIGHT; return; }
   printf '%s\n' PREFLIGHT > "$recovery/update.phase"
-  git -C "$root" diff --quiet HEAD -- || return 1
-  url="$(git -C "$root" remote get-url origin)" || return 1
-  case "$url" in https://github.com/Matterssmith/Base-Matter|https://github.com/Matterssmith/Base-Matter.git|git@github.com:Matterssmith/Base-Matter.git) ;; *) return 1;; esac
-  before="$(git -C "$root" rev-parse HEAD)" || return 1
+  git -C "$root" diff --quiet HEAD -- || { stage_failure PREFLIGHT; return; }
+  url="$(git -C "$root" remote get-url origin)" || { stage_failure PREFLIGHT; return; }
+  case "$url" in https://github.com/Matterssmith/Base-Matter|https://github.com/Matterssmith/Base-Matter.git|git@github.com:Matterssmith/Base-Matter.git) ;; *) stage_failure PREFLIGHT; return;; esac
+  before="$(git -C "$root" rev-parse HEAD)" || { stage_failure PREFLIGHT; return; }
   printf '%s\n' FETCH > "$recovery/update.phase"
-  if ! (cd "$root" && GIT_TERMINAL_PROMPT=0 timeout 60s git fetch --no-tags origin refs/heads/alpha:refs/remotes/origin/alpha && git merge-base --is-ancestor HEAD refs/remotes/origin/alpha && git merge --ff-only refs/remotes/origin/alpha) >"$recovery/update.log" 2>&1; then return 1; fi
-  after="$(git -C "$root" rev-parse HEAD)" || return 1
+  if (cd "$root" && GIT_TERMINAL_PROMPT=0 timeout 60s git fetch --no-tags origin refs/heads/alpha:refs/remotes/origin/alpha && git merge-base --is-ancestor HEAD refs/remotes/origin/alpha && git merge --ff-only refs/remotes/origin/alpha) >"$recovery/update.log" 2>&1; then
+    :
+  else
+    code=$?; stage_failure FETCH "" "$code"; return
+  fi
+  after="$(git -C "$root" rev-parse HEAD)" || { stage_failure FETCH; return; }
   printf '%s\n' BUILD > "$recovery/update.phase"
   if ! snapshot "$after"; then
-    bash "$root/scripts/matter-baileys-pilot.sh" --pilot-build >>"$recovery/update.log" 2>&1 || return 1
-    snapshot "$after" >>"$recovery/update.log" 2>&1 || return 1
+    if bash "$root/scripts/matter-baileys-pilot.sh" --pilot-build >>"$recovery/update.log" 2>&1; then
+      :
+    else
+      code=$?; stage_failure BUILD "$after" "$code"; return
+    fi
+    snapshot "$after" >>"$recovery/update.log" 2>&1 || { stage_failure SNAPSHOT "$after"; return; }
   fi
-  atomic_text "$recovery/staged" "$after" || return 1
+  atomic_text "$recovery/staged" "$after" || { stage_failure STAGE "$after"; return; }
   printf '%s\n' VERIFIED > "$recovery/update.phase"
   stage_result "$protocol" "$before" "$after"
 }
+
 run_snapshot() {
   local sha="$1" d="$recovery/$1"
   snapshot_valid "$d" && no_runtime || return 1

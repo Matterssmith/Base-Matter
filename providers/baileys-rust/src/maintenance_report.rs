@@ -110,8 +110,9 @@ fn update_blocks<'a>(
                 children: changes,
             });
         }
-        if let Some(verification) = verification.filter(|value| !value.trim().is_empty()) {
-            rows.push(ReportRow {
+    }
+    if let Some(verification) = verification.filter(|value| !value.trim().is_empty()) {
+        rows.push(ReportRow {
                 text: if plain {
                     "Verificación"
                 } else {
@@ -119,7 +120,6 @@ fn update_blocks<'a>(
                 },
                 children: verification.lines().collect(),
             });
-        }
     }
     if let UpdateAction::Note(note) = action {
         rows.extend(note.lines().map(ReportRow::line));
@@ -158,7 +158,7 @@ fn policy_path(session: &Path) -> Result<PathBuf> {
 pub fn update_policy(session: &Path) -> Result<String> {
     let path = policy_path(session)?;
     match fs::symlink_metadata(&path) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok("reload".into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok("restart".into()),
         Err(error) => Err(error.into()),
         Ok(meta) => {
             if !meta.is_file() || meta.len() > 16 {
@@ -205,7 +205,7 @@ pub fn set_update(session: &Path, command: &str) -> Result<String> {
     }
     let policy = update_policy(session)?;
     Ok(format!(
-        "Modo: {policy}\nmanual: actualizar sin reiniciar.\nrestart: verificar y reiniciar automáticamente.\nreload (predeterminado): reconectar el socket con la misma versión; código Rust nuevo requiere restart."
+        "Modo: {policy}\nmanual: actualizar sin reiniciar.\nrestart (predeterminado): verificar y reiniciar automáticamente.\nreload: reconectar el socket con la misma versión; código Rust nuevo requiere restart."
     ))
 }
 
@@ -214,10 +214,36 @@ pub fn set_update(session: &Path, command: &str) -> Result<String> {
 mod tests {
     use super::*;
     #[test]
+    fn update_defaults_to_restart_and_explicit_policy_is_preserved() {
+        let dir = std::env::temp_dir().join(format!("matter-baileys-update-policy-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let session = dir.join("session.db");
+        assert_eq!(update_policy(&session).unwrap(), "restart");
+        assert!(set_update(&session, "=/>set update").unwrap().contains("restart (predeterminado)"));
+        for mode in ["manual", "reload", "restart"] {
+            set_update(&session, &format!("=/>set update {mode}")).unwrap();
+            assert_eq!(update_policy(&session).unwrap(), mode);
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn no_new_commits_can_still_show_verified_activation() {
+        let output = update_message("Estado: Sin actualizaciones\nCommits aplicados: 0",
+            Some("Pruebas: OK"), &UpdateAction::Note("Activación: Reinicio autorizado.".into()), false).unwrap();
+        assert!(output.starts_with("╭─ 💠 𝗨𝗽𝗱𝗮𝘁𝗲"));
+        assert!(output.contains("𝗩𝗲𝗿𝗶𝗳𝗶𝗰𝗮𝗰𝗶ó𝗻"));
+        assert!(output.contains("Pruebas: OK"));
+    }
+
+    #[test]
     fn update_report_keeps_original_sections() {
         let body = "Estado: Código actualizado\nCommits aplicados: 1\nCambios (máx. 5):\n• abc1234 fix: prueba\nDuración: 1s";
         let output = update_message(body, Some("Integridad: OK"), &UpdateAction::Note("Activar: =/>restart".into()), false).unwrap();
-        assert!(output.contains("abc1234 fix: prueba"));
+        assert!(output.starts_with("╭─ 💠 𝗨𝗽𝗱𝗮𝘁𝗲"));
+        assert!(output.contains("│·♪·╠[ 𝗖𝗮𝗺𝗯𝗶𝗼𝘀\n│·♪·　 └ abc1234 fix: prueba"));
+        assert!(output.contains("𝗩𝗲𝗿𝗶𝗳𝗶𝗰𝗮𝗰𝗶ó𝗻"));
+        assert!(output.ends_with("╰───────────⟨ 🌀"));
         assert!(output.contains("Integridad: OK"));
         assert!(output.contains("=/>restart"));
     }

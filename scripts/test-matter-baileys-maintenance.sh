@@ -40,4 +40,10 @@ new="$(printf '%040d' 2)"
 [[ "$(stage_result --stage "$old" "$new")" == "$new" ]]
 [[ "$(stage_result --stage-report "$old" "$new")" == "$(printf '%s\n%s' "$old" "$new")" ]]
 ! stage_result --stage invalid "$new"
+code=0
+failure="$(stage_failure BUILD "$new" 17 2>&1)" || code=$?
+[[ "$code" == 17 && "$failure" == "MATTER_UPDATE_FAILURE=BUILD:$new" ]]
+code=0
+failure="$(stage_failure PREFLIGHT '/private/path' 2>&1)" || code=$?
+[[ "$code" == 1 && "$failure" == "MATTER_UPDATE_FAILURE=PREFLIGHT:" ]]
 printf '%s\n' MATTER_BAILEYS_MAINTENANCE_TESTS=OK
