@@ -1,3 +1,7 @@
+## 2026-12-01 — Registro exclusivo del SDK para Lufer
+
+Nuevo target/baileys-logs/baileys-sdk.log: sólo eventos compiler-message de Cargo atribuidos al paquete baileys-rs del overlay fijado o a la dependencia git LuferOS/Baileys-Rust; guarda warning/error/failure-note con notas y sugerencias, normaliza rutas locales. No incluye advertencias de matter-baileys-rust, Base-Matter, otras dependencias, salida de pruebas ni stderr sin atribución. El registro general baileys-build.log permanece privado e intacto; no reutilizarlo para compartir. Nuevo archivo append 0600; no recupera avisos históricos. Prueba simulada de separación y retorno de fallo añadida; CI/host pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-01 — Diagnósticos de compilación separados (Baileys)
 
 El lanzador Baileys normal, pilot-build y check/build-only ejecutan Cargo con salida JSON mediante scripts/matter-cargo-log.py. Los warnings/errores detallados de rustc (SDK y adaptador), mensajes no rutinarios de Cargo y salida de pruebas se guardan en target/baileys-logs/baileys-build.log (append, directorio 0700, archivo 0600). Compiling/Checking/Building y progreso continúan en la terminal; se imprime resumen y ruta del log, con código de retorno real. No desactiva warnings ni cambia gates. Python3 ya era requisito del overlay. No captura el Cargo exterior que construye base-matter ni logs de WhatsApp en vivo. CI y ejecución real pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

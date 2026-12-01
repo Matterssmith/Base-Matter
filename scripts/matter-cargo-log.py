@@ -16,7 +16,7 @@ ANSI = re.compile(rb"\x1b\[[0-?]*[ -/]*[@-~]")
 EVENTS = {"compiler-artifact", "build-script-executed", "build-finished"}
 
 
-def private_log(root):
+def private_log(root, filename):
     target = root / "target"
     directory = target / "baileys-logs"
     for path in (target, directory):
@@ -28,7 +28,7 @@ def private_log(root):
     info = directory.stat()
     if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
         raise OSError(f"log directory must belong to the current user and have mode 700: {directory}")
-    path = directory / "baileys-build.log"
+    path = directory / filename
     fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
     info = os.fstat(fd)
     if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_nlink != 1:
@@ -38,9 +38,40 @@ def private_log(root):
     return path, os.fdopen(fd, "ab", buffering=0)
 
 
+def sdk_diagnostic(event, root):
+    """Only diagnostics attributed by Cargo to the upstream baileys-rs package."""
+    package = event.get("package_id")
+    manifest = event.get("manifest_path")
+    if not isinstance(package, str) or not isinstance(manifest, str):
+        return False
+    if Path(manifest).resolve() == root / "target/baileys-code-only/sdk/Cargo.toml":
+        # Cargo's modern path IDs use either #name@version or #version.
+        fragment = package.rpartition("#")[2]
+        return package.startswith("baileys-rs ") or (
+            package.startswith("path+file://") and
+            (fragment.startswith("baileys-rs@") or re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][\w.+-]+)?", fragment))
+        )
+    # Direct git dependency (non-overlay check/build): match the exact repo and
+    # Cargo's package name, not a substring such as matter-baileys-rust.
+    origin = re.match(r"^git\+https://github\.com/LuferOS/Baileys-Rust(?:\.git)?(?:\?[^#]*)?#", package)
+    if origin:
+        fragment = package.rpartition("#")[2]
+        target = event.get("target", {})
+        return fragment.startswith("baileys-rs@") or (
+            isinstance(target, dict) and target.get("name") in ("baileys_rs", "baileys-rs")
+            and re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][\w.+-]+)?", fragment)
+        )
+    return re.fullmatch(r"baileys-rs [^ ]+ \(https://github\.com/LuferOS/Baileys-Rust(?:\.git)?(?:[?#][^)]*)?\)", package) is not None
+
+
 def run(args):
     root = Path(__file__).resolve().parent.parent
-    path, log = private_log(root)
+    path, log = private_log(root, "baileys-build.log")
+    try:
+        sdk_path, sdk_log = private_log(root, "baileys-sdk.log")
+    except OSError:
+        log.close()
+        raise
     lock = threading.Lock()
     counts = {"warning": 0, "error": 0}
     failures = []
@@ -49,16 +80,27 @@ def run(args):
         with lock:
             log.write(data)
 
-    def diagnostic(message):
+    def diagnostic(event):
+        message = event["message"]
         level = message.get("level", "")
         if level in counts:
             counts[level] += 1
         rendered = message.get("rendered") or f"{level}: {message.get('message', '')}"
-        record(rendered.rstrip().encode("utf-8", "replace") + b"\n\n")
+        data = rendered.rstrip().encode("utf-8", "replace") + b"\n\n"
+        record(data)
+        if sdk_diagnostic(event, root) and level in ("warning", "error", "failure-note"):
+            # Strip local checkout and home paths from the shareable copy.
+            sdk_root = str(Path(event["manifest_path"]).parent)
+            clean = rendered.replace(sdk_root, "baileys-rs").replace(str(root), "<project>")
+            home = str(Path.home())
+            if home != "/":
+                clean = clean.replace(home, "<home>")
+            sdk_log.write(clean.rstrip().encode("utf-8", "replace") + b"\n\n")
 
-    with log:
+    with log, sdk_log:
         record(b"\n--- Cargo " + args[0].encode("utf-8", "replace") + b" ---\n")
         print(f"MATTER_BAILEYS_LOG={path}", flush=True)
+        print(f"MATTER_BAILEYS_SDK_LOG={sdk_path}", flush=True)
         env = os.environ.copy()
         env["CARGO_TERM_COLOR"] = "never"
         # Cargo normally detects a piped stderr as non-interactive.
@@ -106,7 +148,7 @@ def run(args):
                 except (ValueError, UnicodeError):
                     event = None
                 if isinstance(event, dict) and event.get("reason") == "compiler-message" and isinstance(event.get("message"), dict):
-                    diagnostic(event["message"])
+                    diagnostic(event)
                 elif isinstance(event, dict) and event.get("reason") in EVENTS:
                     continue
                 else:

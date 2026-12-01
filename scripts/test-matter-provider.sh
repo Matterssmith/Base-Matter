@@ -56,4 +56,40 @@ done
 result=0
 output="$(bash "$selector" --check-only --build-only 2>&1)" || result=$?
 [[ "$result" == 2 && "$output" != *MOCK=* ]]
+
+# SDK-only diagnostics must never include Matter warnings, other dependencies,
+# unstructured errors or test output; a real failure must remain nonzero.
+cat > "$tmp/bin/cargo" <<'MOCK'
+#!/usr/bin/env bash
+python3 - <<'PYMOCK'
+import json
+from pathlib import Path
+root = Path.cwd()
+# The mock derives the checkout from PATH instead of relying on the caller cwd.
+import os
+root = Path(os.environ["PATH"].split(os.pathsep)[0]).parent
+for package, manifest, label in [
+    ("path+file://" + str(root / "target/baileys-code-only/sdk") + "#baileys-rs@0.1.0", root / "target/baileys-code-only/sdk/Cargo.toml", "SDK_ONLY_WARNING"),
+    ("git+https://github.com/LuferOS/Baileys-Rust.git?rev=123#baileys-rs@0.1.0", root / "git-checkout/Cargo.toml", "SDK_ONLY_ERROR"),
+    ("path+file://" + str(root) + "#matter-baileys-rust@0.1.0", root / "providers/baileys-rust/Cargo.toml", "MATTER_PRIVATE_WARNING"),
+    ("registry+https://github.com/rust-lang/crates.io-index#other@1.0.0", root / "other/Cargo.toml", "DEPENDENCY_WARNING"),
+]:
+    print(json.dumps({"reason":"compiler-message","package_id":package,"manifest_path":str(manifest),"message":{"level":"error" if label.endswith("ERROR") else "warning","rendered":label}}))
+print("PRIVATE_TEST_OUTPUT")
+import sys
+print("error: PRIVATE_CARGO_ERROR", file=sys.stderr)
+PYMOCK
+exit 17
+MOCK
+result=0
+output="$(bash "$selector" --provider baileys --build-only 2>&1)" || result=$?
+[[ "$result" == 17 ]]
+sdk_log="$tmp/target/baileys-logs/baileys-sdk.log"
+full_log="$tmp/target/baileys-logs/baileys-build.log"
+grep -q SDK_ONLY_WARNING "$sdk_log"
+grep -q SDK_ONLY_ERROR "$sdk_log"
+! grep -Eq 'MATTER_PRIVATE|DEPENDENCY_WARNING|PRIVATE_TEST|PRIVATE_CARGO' "$sdk_log"
+grep -q MATTER_PRIVATE_WARNING "$full_log"
+grep -q PRIVATE_CARGO_ERROR "$full_log"
+
 printf '%s\n' 'MATTER_PROVIDER_TESTS=OK'
