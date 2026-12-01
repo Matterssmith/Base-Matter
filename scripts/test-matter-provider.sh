@@ -10,7 +10,7 @@ printf '%s\n' '#!/usr/bin/env bash' 'printf "MOCK_CARGO=%s\n" "$*"' > "$tmp/bin/
 printf '%s\n' '#!/usr/bin/env bash' 'printf "MOCK_PROTOC\n"' > "$tmp/bin/protoc"
 chmod +x "$tmp/bin/cargo" "$tmp/bin/protoc"
 export PATH="$tmp/bin:$PATH"
-cp "$root/scripts/matter-provider.sh" "$tmp/scripts/"
+cp "$root/scripts/matter-provider.sh" "$root/scripts/matter-cargo-log.py" "$tmp/scripts/"
 for kind in supervised verified; do
   printf '%s\n' '#!/usr/bin/env bash' 'printf "MOCK=%s:%s\n" "$(basename "$0")" "$*"' > "$tmp/scripts/matter-$kind-run.sh"
 done

@@ -31,15 +31,15 @@ main() {
   fi
   case "$action" in
     --pilot-build)
-      command -v cargo >/dev/null && command -v protoc >/dev/null || { fail 'Cargo and protoc required'; return 1; }
+      command -v cargo >/dev/null && command -v protoc >/dev/null && command -v python3 >/dev/null || { fail 'Cargo, protoc and python3 required'; return 1; }
       mkdir -p "$target"
       rm -f -- "$stamp" "$sums"
-      cargo test --manifest-path "$root/Cargo.toml" --locked --target-dir "$target"
+      python3 "$root/scripts/matter-cargo-log.py" test --manifest-path "$root/Cargo.toml" --locked --target-dir "$target"
       bash "$root/scripts/matter-baileys-sdk.sh"
       local sdk_config="$root/target/baileys-code-only/cargo-patch.toml"
-      cargo --config "$sdk_config" test --manifest-path "$root/providers/baileys-rust/Cargo.toml" --features code-enrollment --target-dir "$target"
-      cargo build --manifest-path "$root/Cargo.toml" --locked --release --bin whatsapp-matter-control --target-dir "$target"
-      cargo --config "$sdk_config" build --manifest-path "$root/providers/baileys-rust/Cargo.toml" --features code-enrollment --locked --release --target-dir "$target"
+      python3 "$root/scripts/matter-cargo-log.py" --config "$sdk_config" test --manifest-path "$root/providers/baileys-rust/Cargo.toml" --features code-enrollment --target-dir "$target"
+      python3 "$root/scripts/matter-cargo-log.py" build --manifest-path "$root/Cargo.toml" --locked --release --bin whatsapp-matter-control --target-dir "$target"
+      python3 "$root/scripts/matter-cargo-log.py" --config "$sdk_config" build --manifest-path "$root/providers/baileys-rust/Cargo.toml" --features code-enrollment --locked --release --target-dir "$target"
       untracked="$(git -C "$root" ls-files --others --exclude-standard)"
       [[ "$(git -C "$root" rev-parse HEAD)" == "$revision" ]] && git -C "$root" diff --quiet HEAD -- && [[ -z "$untracked" || "$untracked" == providers/baileys-rust/Cargo.lock ]] && [[ -f "$lock" && ! -L "$lock" ]] || { fail 'source changed during build'; return 1; }
       (cd "$target" && sha256sum release/whatsapp-matter-control release/matter-baileys-rust "$lock" > SHA256SUMS)

@@ -57,8 +57,8 @@ main() {
         return
       fi
       if [[ "$action" == --check-only || "$action" == --build-only ]]; then
-        if ! command -v cargo >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1; then
-          printf '%s\n' 'Cargo y protoc requeridos para Baileys-Rust' >&2
+        if ! command -v cargo >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
+          printf '%s\n' 'Cargo, protoc y python3 requeridos para Baileys-Rust' >&2
           return 3
         fi
         local manifest="$root/providers/baileys-rust/Cargo.toml"
@@ -69,10 +69,10 @@ main() {
         printf '%s\n' 'MATTER_PROVIDER_SELECTED=baileys' 'MATTER_PROVIDER_IMPLEMENTATION=LUFEROS_BAILEYS_RUST'
         if [[ "$action" == --check-only ]]; then
           printf '%s\n' 'MATTER_BAILEYS_CHECK=OFFLINE_ONLY'
-          cargo check --manifest-path "$manifest" --all-targets
-          cargo test --manifest-path "$manifest" --all-targets
+          python3 "$root/scripts/matter-cargo-log.py" check --manifest-path "$manifest" --all-targets
+          python3 "$root/scripts/matter-cargo-log.py" test --manifest-path "$manifest" --all-targets
         else
-          cargo build --manifest-path "$manifest" --release
+          python3 "$root/scripts/matter-cargo-log.py" build --manifest-path "$manifest" --release
           printf '%s\n' 'MATTER_BAILEYS_BUILD=PILOT_ONLY'
         fi
         return
