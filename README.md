@@ -1,3 +1,7 @@
+## 2026-11-30 — Diagnóstico de ACK HTML real de Baileys
+
+El operador confirma BadAck correlacionado tanto para HTML experimental como nativo. Se conserva únicamente el código numérico acotado del servidor (otro valor se informa como UNKNOWN), se distingue el ACK vacío/0 en el SDK fijado y se notifica el rechazo tardío una sola vez en el mismo chat autenticado. El mensaje inicial de test aclara que el ACK sigue pendiente; no hay reintentos HTML ni respaldo clásico automático. Se añaden pruebas de correlación, duplicados y sanitización. Se mantiene d8e1d41: upstream bbf0eab mejora MessageAck y BadAck, pero todavía requiere validación de compatibilidad antes de actualizar el pin. No se conoce aún el código real del host ni se afirma render. Compilación y prueba real pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-11-30 — Firma pública de pruebas HTML y regresión IPC
 
 Se comprueba en ambos proveedores que los tres comandos HTML exactos se firman con el remitente real en grupo y privado, sin elevar a owner; se rechazan argumentos arbitrarios y un chat privado ajeno. El puente verifica despacho de las tres variantes en grupo habilitado y rechazo de replay. Solo pruebas y documentación; no cambia la lógica de autorización, Vault ni sesiones. Ejecución de pruebas y render pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
