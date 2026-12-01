@@ -667,6 +667,7 @@ async fn handle(
     let wants_html = probe.is_some() || explicit_web || mode.as_deref() == Some("web");
     if wants_html {
         if !html {
+            let _ = trace.send("TEXTO", Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Text("HTML desactivado en la configuración del socket.".into()), MessageGenerationOptions::default())).await;
             return Ok(AlertKind::Admission);
         }
         let sent = match probe {
@@ -696,7 +697,8 @@ async fn handle(
         };
         // A probe always returns a diagnostic; the menu stays HTML-only on SDK success.
         if probe.is_some() || kind != AlertKind::HtmlUnverified {
-            let report = format!("HTML · {label}");
+            let variant = match probe { Some(HtmlProbe::Experimental) => "HTML experimental", Some(HtmlProbe::Native) => "HTML nativo", None => "Menú web" };
+            let report = format!("{variant} · {label}");
             let _ = trace.send("TEXTO", Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Text(report), MessageGenerationOptions::default())).await;
         }
         return Ok(kind);
@@ -735,7 +737,8 @@ async fn handle(
         Ok(AlertKind::Success) if buttons_sent => ("BOTONES SIN VERIFICAR", true),
         Ok(AlertKind::Success) => ("ACEPTADO", true),
         Ok(AlertKind::HtmlUnverified) => ("HTML SIN VERIFICAR", true),
-        Ok(AlertKind::Admission | AlertKind::Denied | AlertKind::HtmlTimeout) => ("INCIERTO", false),
+        Ok(AlertKind::HtmlTimeout) => ("INCIERTO", false),
+        Ok(AlertKind::Admission | AlertKind::Denied) => ("INCIERTO", false),
         Err(error) if error.downcast_ref::<tokio::time::error::Elapsed>().is_some() => ("INCIERTO", false),
         _ => ("FALLO", false),
     };
