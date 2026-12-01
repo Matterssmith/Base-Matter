@@ -28,15 +28,31 @@ pub fn build_html_message(builder: &AiRichBuilder) -> Message {
     // the upstream helper from adding its normal message secret and version.
     message.message_context_info = None;
     let mut message = attach_experimental_context(message);
+    let nonce: [u8; 16] = rand::random();
+    let response_id = format!("matterssmith-{}", hex::encode(nonce));
     if let Some(context) = message.message_context_info.as_mut() {
-        let nonce: [u8; 16] = rand::random();
+        // Explicit empty device metadata matches the wire schema without
+        // inventing sender or recipient device hashes, indexes or timestamps.
+        context.device_list_metadata = Some(Default::default());
         context.bot_metadata = Some(
             BotMetadata {
-                bot_response_id: Some(format!("matterssmith-{}", hex::encode(nonce))),
+                bot_response_id: Some(response_id.clone()),
+                message_disclaimer_text: Some(String::new()),
                 ..Default::default()
             }
             .into(),
         );
+    }
+    if let Some(unified) = message
+        .rich_response_message
+        .as_mut()
+        .and_then(|rich| rich.unified_response.as_mut())
+    {
+        let mut payload = builder.build_payload_value();
+        payload["response_id"] = serde_json::Value::String(response_id);
+        // Serializing a JSON Value to an in-memory byte vector is infallible
+        // for this object of strings and arrays.
+        unified.data = Some(serde_json::to_vec(&payload).expect("HTML JSON serialization"));
     }
     message
 }
@@ -172,6 +188,7 @@ mod tests {
             assert!(decoded.bot_forwarded_message.is_none());
             let context = decoded.message_context_info.as_ref().unwrap();
             assert_eq!(context.device_list_metadata_version, Some(2));
+            assert!(context.device_list_metadata.is_some());
             let secret = context.message_secret.as_ref().unwrap();
             assert_eq!(secret.len(), 32);
             assert_ne!(previous_secret.as_ref(), Some(secret));
@@ -179,6 +196,11 @@ mod tests {
             let metadata = context.bot_metadata.as_ref().unwrap();
             let id = metadata.bot_response_id.as_ref().unwrap();
             assert!(id.starts_with("matterssmith-"));
+            assert_eq!(metadata.message_disclaimer_text.as_deref(), Some(""));
+            let raw = decoded.rich_response_message.as_ref().unwrap()
+                .unified_response.as_ref().unwrap().data.as_ref().unwrap();
+            let payload: serde_json::Value = serde_json::from_slice(raw).unwrap();
+            assert_eq!(payload["response_id"].as_str(), Some(id.as_str()));
             assert_ne!(previous_id.as_ref(), Some(id));
             previous_id = Some(id.clone());
             assert!(metadata.persona_id.is_none());

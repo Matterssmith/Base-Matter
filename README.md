@@ -1,3 +1,7 @@
+## 2026-11-30 — Metadatos WAProto adicionales para Rich HTML
+
+Comparación de Aura Reed JS (commands/system/testv2.js, 58eb537) con WAProto de Baileys fijado: se añade DeviceListMetadata vacío explícito, messageDisclaimerText vacío y response_id JSON igual al botResponseId propio. Se aplica por defecto a todos los HTML. Se excluyen proofs, firmas, cadenas de certificados y atribución de reenvío de terceros: su procedencia Meta no está verificada y no corresponden a mensajes generados localmente. Pruebas de serialización ampliadas; compilación, ACK 479 y render pendientes de verificar. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-11-30 — Contexto WAProto por defecto para HTML Baileys
 
 Las tres rutas HTML construyen el mismo payload de AiRichBuilder y completan MessageContextInfo mediante attach_experimental_context (versión de lista de dispositivos 2, secreto nuevo de 32 bytes). BotMetadata lleva un bot_response_id propio aleatorio, no identidad, procedencia o firma de Meta AI. El SDK sigue añadiendo su nodo bot experimental al relay Raw. No se inventan credenciales, capabilities ni reenvíos; no se modifica la sesión, Vault o autorización. El rechazo 479 sigue pendiente de la corrección upstream anunciada por Lufer; esta preparación no demuestra aceptación ni render. Tests offline de serialización y unicidad añadidos, ejecución pendiente. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
