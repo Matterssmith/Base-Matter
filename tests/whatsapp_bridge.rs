@@ -622,10 +622,25 @@ fn public_test_is_readonly_and_obeys_chat_activation() {
             ..
         }) if command == "test"
     ));
-    public.message_id = "visual-public-html".into();
-    public.text = "=/>test html".into();
-    sign(&mut public, &SECRET);
-    assert!(bridge.ingest(&public).is_err());
+    for (index, command) in ["=/>test html", "=/>test html nativo", "=/>test html native"]
+        .into_iter()
+        .enumerate()
+    {
+        public.message_id = format!("visual-public-html-{index}");
+        public.text = command.into();
+        sign(&mut public, &SECRET);
+        assert!(matches!(
+            bridge.ingest(&public).unwrap(),
+            WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension {
+                command,
+                ..
+            }) if command == "test"
+        ));
+        assert_eq!(
+            bridge.ingest(&public).unwrap(),
+            WhatsAppBridgeOutcome::Duplicate
+        );
+    }
 }
 
 // Créditos:

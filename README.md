@@ -1,3 +1,7 @@
+## 2026-11-30 — Firma pública de pruebas HTML y regresión IPC
+
+Se comprueba en ambos proveedores que los tres comandos HTML exactos se firman con el remitente real en grupo y privado, sin elevar a owner; se rechazan argumentos arbitrarios y un chat privado ajeno. El puente verifica despacho de las tres variantes en grupo habilitado y rechazo de replay. Solo pruebas y documentación; no cambia la lógica de autorización, Vault ni sesiones. Ejecución de pruebas y render pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-11-30 — Regresión de permisos de pruebas HTML
 
 Se alinea `tests/group_control.rs` con la política vigente de Baileys: `=/>test html`, `=/>test html nativo` y el alias `native` son pruebas públicas de solo lectura en grupos habilitados, también disponibles al propietario. Se comprueba que el acceso directo reservado al propietario, el alcance autenticado del chat, los comandos mutantes y la desactivación del grupo siguen protegidos. No se cambia el controlador ni se toca Vault, sesión o proveedor. Ejecución de pruebas y render en dispositivo pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
