@@ -425,6 +425,9 @@ fn incoming_readonly_commands_bind_real_sender_and_never_gain_owner_authority() 
         "=/>test",
         "=/>test ui",
         "=/>test row",
+        "=/>test html",
+        "=/>test html nativo",
+        "=/>test html native",
         "=/>test ack audio",
     ] {
         incoming.text = text;
@@ -464,7 +467,7 @@ fn incoming_readonly_commands_bind_real_sender_and_never_gain_owner_authority() 
             sign_frame(&signed, &config.bridge_key).unwrap()
         );
     }
-    // Unknown commands and owner-only Rich HTML probes fail before IPC.
+    // Unknown commands and malformed HTML probes fail before IPC.
     for text in [
         "=/>status --debug",
         "=/>menu unknown",
@@ -472,7 +475,8 @@ fn incoming_readonly_commands_bind_real_sender_and_never_gain_owner_authority() 
         "=/>menu unset",
         "=/>menu config extra",
         "=/>help run(unknown)",
-        "=/>test html",
+        "=/>test html arbitrary",
+        "=/>test html nativo extra",
         "=/>test run",
         "=/>test ack invalid",
         "=/>reload --global",
@@ -523,12 +527,29 @@ fn incoming_readonly_commands_bind_real_sender_and_never_gain_owner_authority() 
         signed.signature,
         sign_frame(&signed, &config.bridge_key).unwrap()
     );
-    // Rich HTML never becomes available to foreign private chats.
-    incoming.text = "=/>test html";
-    assert!(config
-        .signed_public_readonly(&incoming, Some(OWNER), Some(VERIFIED_LID))
-        .unwrap()
-        .is_none());
+    // Valid private HTML probes are signed as the real sender, not the owner.
+    for text in ["=/>test html", "=/>test html nativo", "=/>test html native"] {
+        incoming.text = text;
+        let signed = config
+            .signed_public_readonly(&incoming, Some(OWNER), Some(VERIFIED_LID))
+            .unwrap()
+            .expect("valid private HTML probe should be signed");
+        assert_eq!(signed.actor_id, public_id);
+        assert_ne!(signed.actor_id, config.actor_id);
+        assert_eq!(signed.chat_jid, public_id);
+        assert!(!signed.from_me);
+        assert_eq!(signed.owner_jid, OWNER);
+        assert_eq!(
+            signed.signature,
+            sign_frame(&signed, &config.bridge_key).unwrap()
+        );
+        incoming.chat_jid = "another@s.whatsapp.net";
+        assert!(config
+            .signed_public_readonly(&incoming, Some(OWNER), Some(VERIFIED_LID))
+            .unwrap()
+            .is_none());
+        incoming.chat_jid = public_id;
+    }
     incoming.text = "=/>status";
     incoming.chat_jid = "another@s.whatsapp.net";
     assert!(config
