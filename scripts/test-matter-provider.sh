@@ -29,17 +29,23 @@ bash -n "$selector"
 [[ "$(bash "$selector" --provider rust --build-only)" == *'MOCK=matter-verified-run.sh:--build-only' ]]
 full_log="$tmp/target/baileys-logs/baileys-build.log"
 output="$(bash "$selector" --build-only)"
-[[ "$output" == *'MOCK_CARGO=build --manifest-path '*'/providers/baileys-rust/Cargo.toml --release'* ]]
+[[ "$(cat "$full_log")" == *'MOCK_CARGO=build --manifest-path '*'/providers/baileys-rust/Cargo.toml --release'* ]]
+[[ "$output" != *MOCK_CARGO=* ]]
 output="$(bash "$selector" --check-only)"
-[[ "$output" == *'MOCK_CARGO=check --manifest-path '*'/providers/baileys-rust/Cargo.toml --all-targets'* ]]
-[[ "$output" == *'MOCK_CARGO=test --manifest-path '*'/providers/baileys-rust/Cargo.toml --all-targets'* ]]
+[[ "$(cat "$full_log")" == *'MOCK_CARGO=check --manifest-path '*'/providers/baileys-rust/Cargo.toml --all-targets'* ]]
+[[ "$output" != *MOCK_CARGO=* ]]
+[[ "$(cat "$full_log")" == *'MOCK_CARGO=test --manifest-path '*'/providers/baileys-rust/Cargo.toml --all-targets'* ]]
+[[ "$output" != *MOCK_CARGO=* ]]
 [[ "$(MATTER_WA_PROVIDER=baileys bash "$selector" --provider rust)" == *'MOCK=matter-supervised-run.sh:' ]]
 [[ "$(bash "$selector" --provider baileys --provider-status)" == *'MATTER_PROVIDER_BAILEYS=RUST_NORMAL_DEFAULT'* ]]
 output="$(bash "$selector" --provider baileys --check-only)"
-[[ "$output" == *'MOCK_CARGO=check --manifest-path '*'/providers/baileys-rust/Cargo.toml --all-targets'* ]]
-[[ "$output" == *'MOCK_CARGO=test --manifest-path '*'/providers/baileys-rust/Cargo.toml --all-targets'* ]]
+[[ "$(cat "$full_log")" == *'MOCK_CARGO=check --manifest-path '*'/providers/baileys-rust/Cargo.toml --all-targets'* ]]
+[[ "$output" != *MOCK_CARGO=* ]]
+[[ "$(cat "$full_log")" == *'MOCK_CARGO=test --manifest-path '*'/providers/baileys-rust/Cargo.toml --all-targets'* ]]
+[[ "$output" != *MOCK_CARGO=* ]]
 output="$(bash "$selector" --provider baileys --build-only)"
-[[ "$output" == *'MOCK_CARGO=build --manifest-path '*'/providers/baileys-rust/Cargo.toml --release'* ]]
+[[ "$(cat "$full_log")" == *'MOCK_CARGO=build --manifest-path '*'/providers/baileys-rust/Cargo.toml --release'* ]]
+[[ "$output" != *MOCK_CARGO=* ]]
 [[ "$output" == *'MATTER_BAILEYS_BUILD=PILOT_ONLY'* ]]
 [[ "$(bash "$selector" --provider baileys)" == "MOCK_SUPERVISOR=--run" ]]
 [[ "$(MATTER_WA_PROVIDER=baileys bash "$selector")" == "MOCK_SUPERVISOR=--run" ]]
