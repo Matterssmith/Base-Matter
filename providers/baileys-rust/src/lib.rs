@@ -52,6 +52,46 @@ pub fn rich_menu_fixture(menu: &str) -> Option<Message> {
     Some(attach_experimental_context(message))
 }
 
+
+/// Exact test variants, never arbitrary HTML input from chat.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HtmlProbe { Experimental, Native }
+
+pub fn html_probe(command: &str) -> Option<HtmlProbe> {
+    let words: Vec<_> = command.split_whitespace().collect();
+    match words.as_slice() {
+        ["=/>test", "html"] => Some(HtmlProbe::Experimental),
+        ["=/>test", "html", "nativo" | "native"] => Some(HtmlProbe::Native),
+        _ => None,
+    }
+}
+
+pub const TEST_HTML: &str = "<div><h1>Matter-Bot</h1><p>Prueba HTML</p><p>Si ves este contenido con formato, WhatsApp lo ha renderizado.</p></div>";
+
+/// Build native menu content using only escaped controller output, not chat HTML.
+pub fn native_menu_builder(menu: &str) -> Option<AiRichBuilder> {
+    if menu.is_empty() || menu.len() > 3800 || menu.chars().any(|c| c.is_control() && c != '\n') { return None; }
+    let mut html = String::from("<div><h2>Matter-Bot</h2>");
+    for line in menu.lines() {
+        if line.trim().is_empty() { continue; }
+        html.push_str("<p>");
+        for c in line.chars() {
+            match c {
+                '&' => html.push_str("&amp;"),
+                '<' => html.push_str("&lt;"),
+                '>' => html.push_str("&gt;"),
+                '"' => html.push_str("&quot;"),
+                '\'' => html.push_str("&#39;"),
+                _ => html.push(c),
+            }
+        }
+        html.push_str("</p>");
+        if html.len() > 11990 { return None; }
+    }
+    html.push_str("</div>");
+    Some(AiRichBuilder::new().title("Matter-Bot").footer("Matterssmith").add_native_html_section(html, "", Vec::new()))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -85,6 +125,17 @@ mod tests {
         assert!(extract_experimental_nodes(&decoded)
             .iter()
             .any(|node| node.tag == "bot"));
+    }
+
+    #[test]
+    fn probes_and_native_menu_are_distinct_and_escaped() {
+        assert_eq!(html_probe("=/>test html"), Some(HtmlProbe::Experimental));
+        assert_eq!(html_probe("=/>test html nativo"), Some(HtmlProbe::Native));
+        assert!(html_probe("=/>test html <script>").is_none());
+        let payload = native_menu_builder("<script>\n=/>menu").unwrap().build_payload_value();
+        let primitive = &payload["sections"][0]["view_model"]["primitive"];
+        assert_eq!(primitive["__typename"], "GenAIaeacdsnwHtmlPrimitive");
+        assert!(primitive["payload"].as_str().unwrap().contains("&lt;script&gt;"));
     }
 
     #[test]
