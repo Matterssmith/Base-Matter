@@ -34,4 +34,10 @@ printf 'tampered\n' > "$recovery/$sha/matter-baileys-rust"
 ! snapshot_valid "$recovery/$sha"
 ! snapshot ../other
 ! valid_sha ../../other
+# Preserve the one-line wire contract used by already running providers.
+old="$(printf '%040d' 1)"
+new="$(printf '%040d' 2)"
+[[ "$(stage_result --stage "$old" "$new")" == "$new" ]]
+[[ "$(stage_result --stage-report "$old" "$new")" == "$(printf '%s\n%s' "$old" "$new")" ]]
+! stage_result --stage invalid "$new"
 printf '%s\n' MATTER_BAILEYS_MAINTENANCE_TESTS=OK
