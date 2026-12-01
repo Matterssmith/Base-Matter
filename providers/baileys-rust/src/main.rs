@@ -35,7 +35,8 @@ fn pilot_readonly(command: &str) -> bool {
     let parts: Vec<_> = command.split_whitespace().collect();
     match parts.as_slice() {
         ["=/>anti"] | ["=/>anti", "--chat"] => true,
-        ["=/>test", "html"] | ["=/>test", "html", "nativo" | "native"] => true,
+        ["=/>test"] | ["=/>test", "ui" | "html"] | ["=/>test", "html", "nativo" | "native"] => true,
+        ["=/>test", "ack", "a" | "b" | "one" | "two"] => true,
         ["=/>bot"] => true,
         ["=/>vault"] | ["=/>vault", "status"] => true,
         ["=/>status" | "=/>estado" | "=/>menu" | "=/>menú" | "=/>help" | "=/>h" | "=/>ayuda" | "=/>credits" | "=/>creditos" | "=/>créditos"] => true,
@@ -171,6 +172,8 @@ impl RichDiagnostics {
                     "HTML_TEST" => "HTML experimental",
                     "HTML_NATIVE" => "HTML nativo",
                     "HTML_MENU" => "Menú web",
+                    "BUTTONS" => "Botones nativos",
+                    "UI_TEST" => "Prueba UI nativa",
                     _ => return None,
                 };
                 return Some((
@@ -692,6 +695,25 @@ async fn handle(
     };
 
     // Only a successful controller ACK with a response reaches this branch.
+    if text.split_whitespace().eq(["=/>test", "ui"]) {
+        if !buttons {
+            trace.send("TEXTO", Duration::from_secs(20), messages.send_message(&chat,
+                AnyMessageContent::Text("Botones nativos desactivados en la configuración del socket.".into()),
+                MessageGenerationOptions::default())).await?.map_err(|_| anyhow!("UI diagnostic rejected"))?;
+            return Ok(AlertKind::Admission);
+        }
+        let sent = trace.send("UI NATIVA", Duration::from_secs(20), messages.send_message(
+            &chat, AnyMessageContent::Raw(matter_baileys_rust::ui::native_ui_probe()),
+            MessageGenerationOptions::default(),
+        )).await?.map_err(|_| anyhow!("Baileys native UI probe rejected"))?;
+        if sent.key.from_me == Some(true) && sent.key.remote_jid.as_deref() == Some(chat.as_str()) {
+            if let Some(id) = sent.key.id.as_deref() {
+                diagnostics.remember(&chat, id, "UI_TEST");
+            }
+        }
+        buttons_sent = true;
+        return Ok(AlertKind::Success);
+    }
     let probe = html_probe(text);
     let explicit_web = matches!(text.trim(), "=/>menu web" | "=/>menú web");
     let wants_html = probe.is_some() || explicit_web || mode.as_deref() == Some("web");
@@ -847,8 +869,10 @@ async fn run() -> Result<u8> {
     #[cfg(not(feature = "code-enrollment"))]
     let mut socket_rx = messages.socket.subscribe();
     let mut recv_rx = recv.subscribe();
-    let html = env::var("MATTER_WA_BAILEYS_HTML_PILOT").as_deref() == Ok("1");
-    let buttons = env::var("MATTER_WA_BAILEYS_BUTTONS_PILOT").as_deref() == Ok("1");
+    // Default on; honor explicit local opt-out. The launcher mirrors the
+    // canonical UI flags into the provider-specific flags.
+    let html = !matches!(env::var("MATTER_WA_BAILEYS_HTML_PILOT").as_deref(), Ok("0" | "off" | "false"));
+    let buttons = !matches!(env::var("MATTER_WA_BAILEYS_BUTTONS_PILOT").as_deref(), Ok("0" | "off" | "false"));
     let mut opened = false;
     let mut update_job: Option<UpdateJob> = None;
     let mut restart_code = 0u8;

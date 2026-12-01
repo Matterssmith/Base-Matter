@@ -13,6 +13,10 @@ use std::collections::HashSet;
 
 pub fn button_command(id: &str) -> Option<&'static str> {
     match id {
+        "matter.test.a" => Some("=/>test ack a"),
+        "matter.test.b" => Some("=/>test ack b"),
+        "matter.test.one" => Some("=/>test ack one"),
+        "matter.test.two" => Some("=/>test ack two"),
         "matter.read.status" => Some("=/>status"),
         "matter.read.ping" => Some("=/>ping"),
         "matter.read.menu" => Some("=/>menu"),
@@ -113,6 +117,22 @@ fn card(body: String, buttons: Vec<NativeButtonInput>) -> Message {
     })
 }
 
+/// Explicit, read-only NativeFlow probe; both buttons and selector use
+/// allowlisted signed commands, never arbitrary callback text.
+pub fn native_ui_probe() -> Message {
+    card("🧪 Prueba de botones WhatsApp\nPulsa A, B o una opción del selector. Cada selección solicita un acuse del controlador.".to_owned(), vec![
+        NativeButtonInput::QuickReply { display_text: "Prueba A".into(), id: "matter.test.a".into() },
+        NativeButtonInput::QuickReply { display_text: "Prueba B".into(), id: "matter.test.b".into() },
+        NativeButtonInput::SingleSelect {
+            title: "Seleccionar".into(),
+            sections: json!([{"title":"Prueba UI","rows":[
+                {"title":"Opción 1","id":"matter.test.one"},
+                {"title":"Opción 2","id":"matter.test.two"}
+            ]}]),
+        },
+    ])
+}
+
 /// One bounded card per three commands, then the format selector.
 /// Never send arbitrary IDs or URL/flow buttons from controller data.
 pub fn navigation_cards(body: &str, mode: &str, items: &[MenuItem]) -> Result<Vec<Message>> {
@@ -179,6 +199,31 @@ mod tests {
         assert_eq!(json["id"], "matter.read.ping");
         assert!(navigation_cards("Menu", "buttons", &[MenuItem { id: "=/>restart".into(), title: "bad".into() }]).is_err());
         assert!(navigation_cards("Menu", "web", &items).is_err());
+    }
+
+    #[test]
+    fn ui_probe_contains_two_buttons_and_selector_with_known_ids() {
+        let decoded = Message::decode(native_ui_probe().encode_to_vec().as_slice()).unwrap();
+        let native = decoded.interactive_message.unwrap().interactive_message.unwrap();
+        let interactive_message::InteractiveMessage::NativeFlowMessage(flow) = native else {
+            panic!("wrong native payload");
+        };
+        assert_eq!(flow.buttons.len(), 3);
+        for (button, id, command) in [
+            (&flow.buttons[0], "matter.test.a", "=/>test ack a"),
+            (&flow.buttons[1], "matter.test.b", "=/>test ack b"),
+        ] {
+            assert_eq!(button.name.as_deref(), Some("quick_reply"));
+            let params: serde_json::Value = serde_json::from_str(button.button_params_json.as_deref().unwrap()).unwrap();
+            assert_eq!(params["id"], id);
+            assert_eq!(button_command(id), Some(command));
+        }
+        assert_eq!(flow.buttons[2].name.as_deref(), Some("single_select"));
+        let params: serde_json::Value = serde_json::from_str(flow.buttons[2].button_params_json.as_deref().unwrap()).unwrap();
+        assert_eq!(params["sections"][0]["rows"][0]["id"], "matter.test.one");
+        assert_eq!(params["sections"][0]["rows"][1]["id"], "matter.test.two");
+        assert_eq!(button_command("matter.test.one"), Some("=/>test ack one"));
+        assert_eq!(button_command("matter.test.two"), Some("=/>test ack two"));
     }
 
     #[test]

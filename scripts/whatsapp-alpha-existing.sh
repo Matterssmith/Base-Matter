@@ -137,6 +137,18 @@ main() {
       export "${ui_override_keys[$ui_override_index]}=${ui_override_values[$ui_override_index]}"
     fi
   done
+  if [[ "$baileys_pilot" == 1 ]]; then
+    # UI capabilities default to enabled, except explicit operator opt-out.
+    # Never change enrollment, permissions or private session configuration.
+    for ui_override_name in "${ui_override_keys[@]}"; do
+      case "${!ui_override_name-}" in
+        0|off|false) export "$ui_override_name=0" ;;
+        *) export "$ui_override_name=1" ;;
+      esac
+    done
+    export MATTER_WA_BAILEYS_HTML_PILOT="$MATTER_WA_RICH_HTML"
+    export MATTER_WA_BAILEYS_BUTTONS_PILOT="$MATTER_WA_NATIVE_BUTTONS"
+  fi
   for vault_var in ${!MATTER_VAULT_@}; do
     unset "$vault_var"
   done
