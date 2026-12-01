@@ -538,15 +538,19 @@ impl ControlDispatcher {
                 Ok(DispatchResult::Extension { command: "help".to_owned(), output })
             }
             ["=/>test"]
-            | ["=/>test", "ui" | "row"]
+            | ["=/>test", "ui" | "row" | "html"]
+            | ["=/>test", "html", "nativo" | "native"]
             | ["=/>test", "ack", "a" | "b" | "one" | "two" | "audio" | "mp4" | "link"] => {
+                if !decision.decision.enabled { return Ok(DispatchResult::Inactive); }
                 let output = match parts.as_slice() {
+                    ["=/>test", "html"] => "Prueba Rich HTML experimental autorizada.".to_owned(),
+                    ["=/>test", "html", "nativo" | "native"] => "Prueba HTML nativa autorizada.".to_owned(),
                     ["=/>test", "ui"] => "🧪 Prueba NativeFlow: botones y selector. Si aparecen, púlsalos. No se modifica ningún dato.".to_owned(),
                     ["=/>test", "row"] => "🧪 Prueba ButtonsRow: Audio, MP4 y Enlace. No se ejecutan descargas.".to_owned(),
                     ["=/>test", "ack", selected] => format!(
                         "🧪 ACK {selected}: comando de texto autorizado. Solo una respuesta                          interactiva detectada por el proveedor prueba la pulsación."
                     ),
-                    _ => "🧪 Pruebas del chat: =/>test ui (NativeFlow), =/>test row (ButtonsRow), =/>test html (Rich HTML experimental en grupos habilitados).".to_owned(),
+                    _ => "🧪 Pruebas del chat: =/>test ui (NativeFlow), =/>test row (ButtonsRow), =/>test html (Rich HTML experimental), =/>test html nativo (HTML nativo).".to_owned(),
                 };
                 Ok(DispatchResult::Extension {
                     command: "test".to_owned(),
@@ -875,6 +879,7 @@ impl ControlDispatcher {
                 }
                 ["test"]
                 | ["test", "ui" | "html" | "row"]
+                | ["test", "html", "nativo" | "native"]
                 | ["test", "ack", "a" | "b" | "one" | "two" | "audio" | "mp4" | "link"] => {
                     let admission =
                         self.activation
@@ -902,6 +907,7 @@ impl ControlDispatcher {
                             "El cliente puede ocultar botones clásicos antiguos.",
                         ]
                         .join("\n"),
+                        ["test", "html", "nativo" | "native"] => "Prueba HTML nativa autorizada.".to_owned(),
                         ["test", "html"] => [
                             "🧪 Prueba HTML experimental",
                             "Disponible en grupos habilitados y en el chat privado del propietario.",
@@ -920,6 +926,7 @@ impl ControlDispatcher {
                             "=/>test ui — botones NativeFlow y selector",
                             "=/>test row — botones clásicos Audio/MP4/Enlace",
                             "=/>test html — envío Rich HTML experimental",
+                            "=/>test html nativo — envío HTML nativo",
                             "Los test de ejecución de código siguen pendientes.",
                         ]
                         .join("\n"),
