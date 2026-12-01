@@ -120,7 +120,14 @@ async fn send_pong(
     Ok(())
 }
 
-// Correlate only messages emitted by this pilot. Never print IDs or server error strings.
+// Correlate only our outgoing messages. Never print IDs or untrusted raw error strings.
+fn rich_error_code(error: &str) -> &str {
+    if !error.is_empty() && error.len() <= 8 && error.bytes().all(|b| b.is_ascii_digit()) {
+        error
+    } else {
+        "UNKNOWN"
+    }
+}
 #[derive(Default)]
 struct RichDiagnostics {
     pending: VecDeque<(String, String, &'static str)>,
@@ -146,9 +153,31 @@ impl RichDiagnostics {
         })
     }
 
-    fn observe(&self, event: &RecvEvent) {
+    fn observe(&mut self, event: &RecvEvent) -> Option<(String, String)> {
         let (key, state) = match event {
-            RecvEvent::BadAck { key, .. } => (key, "SERVER_REJECTED"),
+            // Older SDKs emit BadAck even when the error attribute is empty or zero.
+            RecvEvent::BadAck { key, error } if error.is_empty() || error == "0" => {
+                (key, "SERVER_ACK")
+            }
+            RecvEvent::BadAck { key, error } => {
+                let chat = key.remote_jid.as_deref()?;
+                let id = key.id.as_deref()?;
+                let kind = self.lookup(Some(chat), Some(id), key.from_me)?;
+                let code = rich_error_code(error);
+                println!("MATTER_BAILEYS_RICH={kind}:SERVER_REJECTED; CODE={code}; RENDER_UNVERIFIED");
+                // Consume only this correlated failure so duplicates cannot send repeated notices.
+                self.pending.retain(|(c, i, _)| c != chat || i != id);
+                let label = match kind {
+                    "HTML_TEST" => "HTML experimental",
+                    "HTML_NATIVE" => "HTML nativo",
+                    "HTML_MENU" => "Menú web",
+                    _ => return None,
+                };
+                return Some((
+                    chat.to_owned(),
+                    format!("{label} · WhatsApp rechazó el envío (ACK: {code})."),
+                ));
+            }
             RecvEvent::MessageStatusUpdate { key, status, .. } => {
                 use baileys_rs::proto::web_message_info::Status;
                 let state = match *status {
@@ -156,16 +185,17 @@ impl RichDiagnostics {
                     x if x == Status::DeliveryAck as i32 => "DELIVERY_ACK",
                     x if x == Status::Read as i32 => "READ_ACK",
                     x if x == Status::Played as i32 => "PLAYED_ACK",
-                    _ => return,
+                    _ => return None,
                 };
                 (key, state)
             }
             RecvEvent::MessageReceiptUpdate { key, .. } => (key, "PARTICIPANT_RECEIPT"),
-            _ => return,
+            _ => return None,
         };
         if let Some(kind) = self.lookup(key.remote_jid.as_deref(), key.id.as_deref(), key.from_me) {
             println!("MATTER_BAILEYS_RICH={kind}:{state}; RENDER_UNVERIFIED");
         }
+        None
     }
 }
 
@@ -690,7 +720,7 @@ async fn handle(
                         diagnostics.remember(&chat, id, match probe { Some(HtmlProbe::Experimental) => "HTML_TEST", Some(HtmlProbe::Native) => "HTML_NATIVE", None => "HTML_MENU" });
                     }
                 }
-                ("SDK aceptó el envío; visualización sin verificar.", AlertKind::HtmlUnverified)
+                ("SDK aceptó el envío; ACK del servidor pendiente; visualización sin verificar.", AlertKind::HtmlUnverified)
             }
             Ok(Err(_)) => ("El SDK rechazó el envío HTML.", AlertKind::Error),
             Err(_) => ("Tiempo de espera agotado; envío HTML no confirmado.", AlertKind::HtmlTimeout),
@@ -888,7 +918,14 @@ async fn run() -> Result<u8> {
                 },
                 event = recv_rx.recv(), if opened => {
                     let event = event?;
-                    diagnostics.observe(&event);
+                    if let Some((chat, report)) = diagnostics.observe(&event) {
+                        // Only a correlated outgoing HTML failure can trigger this diagnostic.
+                        // No HTML retry, no classic-menu fallback, no raw server payload.
+                        let _ = timeout(
+                            Duration::from_secs(5),
+                            messages.send_message(&chat, AnyMessageContent::Text(report), MessageGenerationOptions::default()),
+                        ).await;
+                    }
                     if let RecvEvent::MessageUpsert { message, is_offline } = event {
                         if handle(&messages, &config, message, is_offline, html, buttons, test_group.as_deref(), normal, &mut diagnostics, &mut update_job, &mut restart_code).await.is_err() {
                             eprintln!("MATTER_BAILEYS_COMMAND=REJECTED_OR_UNCERTAIN");
@@ -945,6 +982,31 @@ mod tests {
     fn ipc_denial_and_transport_error_have_distinct_alerts() {
         assert_eq!(ipc_alert(&anyhow!("Controller denied the operation")), AlertKind::Denied);
         assert_eq!(ipc_alert(&anyhow!("Transport failed")), AlertKind::Error);
+    }
+
+    #[test]
+    fn rich_rejection_reports_only_bounded_codes_and_consumes_matching_failure() {
+        let mut d = RichDiagnostics::default();
+        d.remember("a", "id", "HTML_TEST");
+        let ack = |chat: &str, from_me, error: &str| RecvEvent::BadAck {
+            key: WaMessageKey {
+                remote_jid: Some(chat.into()),
+                id: Some("id".into()),
+                from_me: Some(from_me),
+                ..Default::default()
+            },
+            error: error.into(),
+        };
+        assert!(d.observe(&ack("b", true, "479")).is_none());
+        assert!(d.observe(&ack("a", false, "479")).is_none());
+        assert!(d.observe(&ack("a", true, "0")).is_none());
+        assert_eq!(
+            d.observe(&ack("a", true, "479")),
+            Some(("a".into(), "HTML experimental · WhatsApp rechazó el envío (ACK: 479).".into()))
+        );
+        assert!(d.observe(&ack("a", true, "479")).is_none());
+        assert_eq!(rich_error_code("secret\n"), "UNKNOWN");
+        assert_eq!(rich_error_code("123456789"), "UNKNOWN");
     }
 
     #[test]
