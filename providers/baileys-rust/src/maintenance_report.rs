@@ -36,6 +36,7 @@ pub enum UpdateAction {
     None,
     Note(String),
     Reload(String),
+    Restart(String),
 }
 
 fn render_update_blocks(blocks: &[ReportBlock<'_>], plain: bool) -> Result<String> {
@@ -132,6 +133,10 @@ fn update_blocks<'a>(
     match action {
         UpdateAction::Reload(body) => blocks.push(ReportBlock {
             title: "Reload",
+            rows: body.lines().map(ReportRow::line).collect(),
+        }),
+        UpdateAction::Restart(body) => blocks.push(ReportBlock {
+            title: "Restart",
             rows: body.lines().map(ReportRow::line).collect(),
         }),
         UpdateAction::None | UpdateAction::Note(_) => {}
@@ -234,6 +239,22 @@ mod tests {
         assert!(output.starts_with("╭─ 💠 𝗨𝗽𝗱𝗮𝘁𝗲"));
         assert!(output.contains("𝗩𝗲𝗿𝗶𝗳𝗶𝗰𝗮𝗰𝗶ó𝗻"));
         assert!(output.contains("Pruebas: OK"));
+    }
+
+    #[test]
+    fn original_joined_frame_only_for_real_restart_or_reload() {
+        let body = "Estado: Código actualizado\nCommits aplicados: 1\nCambios (máx. 5):\n• abc1234 fix: prueba\nBot: Activo";
+        let restart = update_message(body, Some("Integridad: OK"), &UpdateAction::Restart(
+            "Estado: Completado\nControlador: activo\nWhatsApp: conectado\nSesión: conservada.".into()), false).unwrap();
+        assert!(restart.starts_with("╭─ 💠 𝗨𝗽𝗱𝗮𝘁𝗲"));
+        assert!(restart.contains("╰─╮╭────────⟨ 🌀\n   ││\n╭─ 💠 𝗥𝗲𝘀𝘁𝗮𝗿𝘁"));
+        assert_eq!(restart.matches("╭─ 💠").count(), 2);
+        assert!(restart.ends_with("╰───────────⟨ 🌀"));
+        let manual = update_message(body, Some("Integridad: OK"), &UpdateAction::None, false).unwrap();
+        assert_eq!(manual.matches("╭─ 💠").count(), 1);
+        let reload = update_message(body, Some("Integridad: OK"), &UpdateAction::Reload("Estado: Recargado".into()), false).unwrap();
+        assert!(reload.contains("╭─ 💠 𝗥𝗲𝗹𝗼𝗮𝗱"));
+        assert!(!reload.contains("╭─ 💠 𝗥𝗲𝘀𝘁𝗮𝗿𝘁"));
     }
 
     #[test]
