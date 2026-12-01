@@ -13,7 +13,7 @@ use baileys_rs::{
     types::{ConnectionState, SocketConfig, SocketEvent, WaMessage, WaMessageKey},
     utils::{
         fetch_latest_wa_web_version, use_multi_file_auth_state, AnyMessageContent,
-        MessageGenerationOptions, ReactionInput,
+        MessageGenerationOptions, ReactionInput, AiRichBuilder,
     },
 };
 use matter_baileys_rust::{
@@ -22,7 +22,7 @@ use matter_baileys_rust::{
     control::{Config, ControlAck, SessionLease},
     ipc::deliver,
     ping::{effective_ping_mode, matter_ping_message, ping_request, plain_ping_message, PingMode, PingTiming},
-    rich_menu_fixture,
+    html_probe, native_menu_builder, HtmlProbe, TEST_HTML,
     session::{read_existing, verify_identity},
 };
 use std::{collections::VecDeque, env, path::PathBuf, sync::Arc, time::{Duration, Instant}};
@@ -35,6 +35,7 @@ fn pilot_readonly(command: &str) -> bool {
     let parts: Vec<_> = command.split_whitespace().collect();
     match parts.as_slice() {
         ["=/>anti"] | ["=/>anti", "--chat"] => true,
+        ["=/>test", "html"] | ["=/>test", "html", "nativo" | "native"] => true,
         ["=/>bot"] => true,
         ["=/>vault"] | ["=/>vault", "status"] => true,
         ["=/>status" | "=/>estado" | "=/>menu" | "=/>menú" | "=/>help" | "=/>h" | "=/>ayuda" | "=/>credits" | "=/>creditos" | "=/>créditos"] => true,
@@ -660,6 +661,46 @@ async fn handle(
         _ => return Ok(AlertKind::Admission),
     };
 
+    // Only a successful controller ACK with a response reaches this branch.
+    let probe = html_probe(text);
+    let explicit_web = matches!(text.trim(), "=/>menu web" | "=/>menú web");
+    let wants_html = probe.is_some() || explicit_web || mode.as_deref() == Some("web");
+    if wants_html {
+        if !html {
+            return Ok(AlertKind::Admission);
+        }
+        let sent = match probe {
+            Some(HtmlProbe::Experimental) => trace.send("HTML TEST", Duration::from_secs(20),
+                messages.send_ai_rich_html(&chat, "Matter-Bot", "Matterssmith", TEST_HTML, MessageGenerationOptions::default())).await,
+            Some(HtmlProbe::Native) => {
+                let builder = AiRichBuilder::new().title("Matter-Bot").footer("Matterssmith")
+                    .add_native_html_section(TEST_HTML, "", Vec::new());
+                trace.send("HTML NATIVO", Duration::from_secs(20), messages.send_ai_rich(&chat, &builder, MessageGenerationOptions::default())).await
+            }
+            None => {
+                let builder = native_menu_builder(&body).ok_or_else(|| anyhow!("HTML menu rejected"))?;
+                trace.send("HTML MENU", Duration::from_secs(20), messages.send_ai_rich(&chat, &builder, MessageGenerationOptions::default())).await
+            }
+        };
+        let (label, kind) = match sent {
+            Ok(Ok(sent)) => {
+                if sent.key.from_me == Some(true) && sent.key.remote_jid.as_deref() == Some(chat.as_str()) {
+                    if let Some(id) = sent.key.id.as_deref() {
+                        diagnostics.remember(&chat, id, match probe { Some(HtmlProbe::Experimental) => "HTML_TEST", Some(HtmlProbe::Native) => "HTML_NATIVE", None => "HTML_MENU" });
+                    }
+                }
+                ("SDK aceptó el envío; visualización sin verificar.", AlertKind::HtmlUnverified)
+            }
+            Ok(Err(_)) => ("El SDK rechazó el envío HTML.", AlertKind::Error),
+            Err(_) => ("Tiempo de espera agotado; envío HTML no confirmado.", AlertKind::HtmlTimeout),
+        };
+        // A probe always returns a diagnostic; the menu stays HTML-only on SDK success.
+        if probe.is_some() || kind != AlertKind::HtmlUnverified {
+            let report = format!("HTML · {label}");
+            let _ = trace.send("TEXTO", Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Text(report), MessageGenerationOptions::default())).await;
+        }
+        return Ok(kind);
+    }
     let explicit_classic = matches!(text.trim(), "=/>menu classic" | "=/>menú classic");
     if buttons && !explicit_classic && matches!(mode.as_deref(), Some("classic" | "matter" | "buttons")) {
         let cards = matter_baileys_rust::ui::navigation_cards(&body, mode.as_deref().unwrap_or("classic"), &items)?;
@@ -678,29 +719,8 @@ async fn handle(
         buttons_sent = true;
         return Ok(AlertKind::Success);
     }
-    // Normal mode attempts native HTML in any authorized chat; render is unverified.
-    let wants_html = mode.as_deref() == Some("web") && html && (normal || !chat.ends_with("@g.us"));
-    let content = if wants_html {
-        let rich = rich_menu_fixture(&body).ok_or_else(|| anyhow!("HTML fixture rejected"))?;
-        AnyMessageContent::Raw(rich)
-    } else {
-        AnyMessageContent::Text(body)
-    };
-    let sent = trace.send(
-        if wants_html { "HTML" } else { "TEXTO" }, Duration::from_secs(20),
-        messages.send_message(&chat, content, MessageGenerationOptions::default()),
-    )
-    .await?
-    .map_err(|_| anyhow!("Baileys send rejected"))?;
-    if wants_html {
-        if sent.key.from_me == Some(true) && sent.key.remote_jid.as_deref() == Some(chat.as_str()) {
-            if let Some(id) = sent.key.id.as_deref() {
-                diagnostics.remember(&chat, id, "HTML");
-            }
-        }
-
-    }
-    Ok(if wants_html { AlertKind::HtmlUnverified } else { AlertKind::Success })
+    trace.send("TEXTO", Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Text(body), MessageGenerationOptions::default())).await?.map_err(|_| anyhow!("Baileys send rejected"))?;
+    Ok(AlertKind::Success)
     }.await;
     if let Some(key) = &key {
         let kind = match &result {
