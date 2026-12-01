@@ -136,6 +136,16 @@ pub fn native_ui_probe() -> Message {
     ])
 }
 
+/// Modern equivalent of the three-button row. Uses the same known callback
+/// IDs, with NativeFlow metadata supplied by the SDK.
+pub fn native_row_probe() -> Message {
+    card("🧪 Tarjeta de prueba (NativeFlow)\nElige Audio, MP4 o Enlace. No hay descargas.".into(),
+        [("Audio", "matter.test.row.audio"), ("MP4", "matter.test.row.mp4"), ("Enlace", "matter.test.row.link")]
+            .into_iter().map(|(label, id)| NativeButtonInput::QuickReply {
+                display_text: label.into(), id: id.into(),
+            }).collect())
+}
+
 /// Real legacy ButtonsMessage, not NativeFlow or text masquerading as buttons.
 /// The client may hide this older protocol variant.
 pub fn legacy_row_probe() -> Message {
@@ -255,6 +265,23 @@ mod tests {
         assert_eq!(params["sections"][0]["rows"][1]["id"], "matter.test.two");
         assert_eq!(button_command("matter.test.one"), Some("=/>test ack one"));
         assert_eq!(button_command("matter.test.two"), Some("=/>test ack two"));
+    }
+
+    #[test]
+    fn native_row_contains_three_quick_replies() {
+        let decoded = Message::decode(native_row_probe().encode_to_vec().as_slice()).unwrap();
+        assert!(decoded.buttons_message.is_none());
+        let native = decoded.interactive_message.unwrap().interactive_message.unwrap();
+        let interactive_message::InteractiveMessage::NativeFlowMessage(flow) = native else {
+            panic!("wrong native payload");
+        };
+        assert_eq!(flow.buttons.len(), 3);
+        for (button, id) in flow.buttons.iter().zip(["matter.test.row.audio", "matter.test.row.mp4", "matter.test.row.link"]) {
+            assert_eq!(button.name.as_deref(), Some("quick_reply"));
+            let params: serde_json::Value = serde_json::from_str(button.button_params_json.as_deref().unwrap()).unwrap();
+            assert_eq!(params["id"], id);
+            assert!(button_command(id).is_some());
+        }
     }
 
     #[test]

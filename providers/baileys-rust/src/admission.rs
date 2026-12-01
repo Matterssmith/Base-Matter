@@ -4,6 +4,7 @@
 use crate::control::{Config, Event, SignedFrame};
 use crate::ping::ping_request;
 use anyhow::Result;
+use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use baileys_rs::types::WaMessage;
 
 // Canonicalize only device suffixes; never manufacture a PN/LID association.
@@ -38,6 +39,29 @@ pub fn message_text(message: &WaMessage) -> Option<&str> {
     proto.conversation.as_deref().or_else(|| {
         proto.extended_text_message.as_ref().and_then(|ext| ext.text.as_deref())
     })
+}
+
+/// Match the former whatsapp-rust help reply protocol. The quoted text
+/// is metadata for help, never a command to execute.
+pub fn help_from_quote(message: &WaMessage, text: &str, chat: &str) -> Option<String> {
+    if !matches!(text.trim(), "=/>help" | "=/>h" | "=/>ayuda") {
+        return None;
+    }
+    let proto = message.message.as_ref()?;
+    if proto.protocol_message.is_some() { return None; }
+    let context = proto.extended_text_message.as_ref()?.context_info.as_ref()?;
+    if context.remote_jid.as_deref().is_some_and(|remote| remote != chat) {
+        return None;
+    }
+    let quoted = context.quoted_message.as_ref()?;
+    if quoted.protocol_message.is_some() { return None; }
+    let content = quoted.conversation.as_deref().or_else(|| {
+        quoted.extended_text_message.as_ref().and_then(|ext| ext.text.as_deref())
+    })?;
+    if content.is_empty() || content.len() > 1000 || content.contains('\0') {
+        return None;
+    }
+    Some(format!("=/>help --quoted {}", URL_SAFE_NO_PAD.encode(content)))
 }
 
 /// Caller must use identity from authenticated live socket credentials and
@@ -92,7 +116,14 @@ pub fn admit_text(
     };
     // Ping levels are local presentation choices. Sign only the existing
     // canonical read-only command; keep the original text for local rendering.
-    let text = if ping_request(text).is_some() { "=/>ping" } else { text };
+    let help = help_from_quote(message, text, &chat);
+    let text = if ping_request(text).is_some() {
+        "=/>ping"
+    } else if text.split_whitespace().eq(["=/>test", "row", "legacy"]) {
+        "=/>test row"
+    } else {
+        help.as_deref().unwrap_or(text)
+    };
     let event = Event {
         chat_jid: &chat,
         sender_jid: &sender,
@@ -112,6 +143,39 @@ pub fn admit_text(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn help_quote_is_readonly_bounded_and_chat_scoped() {
+        use baileys_rs::proto::{Message, ContextInfo, message::ExtendedTextMessage};
+        let chat = "120363123456789@g.us";
+        let message = |quoted: &str, remote: &str| WaMessage {
+            message: Some(Message {
+                extended_text_message: Some(ExtendedTextMessage {
+                    text: Some("=/>help".into()),
+                    context_info: Some(ContextInfo {
+                        remote_jid: Some(remote.into()),
+                        quoted_message: Some(Message {
+                            conversation: Some(quoted.into()),
+                            ..Default::default()
+                        }.into()),
+                        ..Default::default()
+                    }.into()),
+                    ..Default::default()
+                }.into()),
+                ..Default::default()
+            }.into()),
+            ..Default::default()
+        };
+        let original = message("=/>set anti link add t.me", chat);
+        let query = help_from_quote(&original, "=/>help", chat).unwrap();
+        assert!(query.starts_with("=/>help --quoted "));
+        assert_eq!(URL_SAFE_NO_PAD.decode(query.split_whitespace().last().unwrap()).unwrap(), b"=/>set anti link add t.me");
+        assert!(help_from_quote(&original, "=/>restart", chat).is_none());
+        assert!(help_from_quote(&original, "=/>help ping", chat).is_none());
+        assert!(help_from_quote(&original, "=/>help", "other@g.us").is_none());
+        assert!(help_from_quote(&message(&"x".repeat(1001), chat), "=/>help", chat).is_none());
+        assert!(help_from_quote(&message("=/>ping", chat), "=/>h", chat).is_some());
+    }
 
     #[test]
     fn device_suffix_normalization_is_strict() {

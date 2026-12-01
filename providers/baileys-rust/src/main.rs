@@ -36,6 +36,7 @@ fn pilot_readonly(command: &str) -> bool {
     match parts.as_slice() {
         ["=/>anti"] | ["=/>anti", "--chat"] => true,
         ["=/>test"] | ["=/>test", "ui" | "row" | "html"] | ["=/>test", "html", "nativo" | "native"] => true,
+        ["=/>test", "row", "legacy"] => true,
         ["=/>test", "ack", "a" | "b" | "one" | "two" | "audio" | "mp4" | "link"] => true,
         ["=/>bot"] => true,
         ["=/>vault"] | ["=/>vault", "status"] => true,
@@ -174,7 +175,8 @@ impl RichDiagnostics {
                     "HTML_MENU" => "Menú web",
                     "BUTTONS" => "Botones nativos",
                     "UI_TEST" => "Prueba UI nativa",
-                    "ROW_TEST" => "Prueba ButtonsRow",
+                    "ROW_TEST" => "Prueba ButtonsRow clásica",
+                    "ROW_NATIVE" => "Prueba de tres botones NativeFlow",
                     _ => return None,
                 };
                 return Some((
@@ -840,26 +842,43 @@ async fn handle(
     // Only a successful controller ACK with a response reaches this branch.
     let native_test = text.split_whitespace().eq(["=/>test", "ui"]);
     let row_test = text.split_whitespace().eq(["=/>test", "row"]);
-    if native_test || row_test {
+    let legacy_row = text.split_whitespace().eq(["=/>test", "row", "legacy"]);
+    if native_test || row_test || legacy_row {
         if !buttons {
             trace.send("TEXTO", Duration::from_secs(20), messages.send_message(&chat,
                 AnyMessageContent::Text("Botones nativos desactivados en la configuración del socket.".into()),
                 MessageGenerationOptions::default())).await?.map_err(|_| anyhow!("UI diagnostic rejected"))?;
             return Ok(AlertKind::Admission);
         }
-        let (label, kind, payload) = if row_test {
-            ("ROW", "ROW_TEST", matter_baileys_rust::ui::legacy_row_probe())
+        let (label, kind, payload) = if legacy_row {
+            ("ROW LEGACY", "ROW_TEST", matter_baileys_rust::ui::legacy_row_probe())
+        } else if row_test {
+            ("ROW NATIVA", "ROW_NATIVE", matter_baileys_rust::ui::native_row_probe())
         } else {
             ("UI NATIVA", "UI_TEST", matter_baileys_rust::ui::native_ui_probe())
         };
-        let sent = trace.send(label, Duration::from_secs(20), messages.send_message(
+        let sent = match trace.send(label, Duration::from_secs(20), messages.send_message(
             &chat, AnyMessageContent::Raw(payload),
             MessageGenerationOptions::default(),
-        )).await?.map_err(|_| anyhow!("Baileys native UI probe rejected"))?;
+        )).await {
+            Ok(Ok(sent)) => sent,
+            outcome => {
+                let reason = if matches!(outcome, Err(_)) { "tiempo de espera agotado; envío incierto" } else { "el SDK rechazó el envío" };
+                let _ = trace.send("TEXTO", Duration::from_secs(20), messages.send_message(&chat,
+                    AnyMessageContent::Text(format!("{label}: {reason}.")), MessageGenerationOptions::default())).await;
+                return Ok(AlertKind::Error);
+            }
+        };
         if sent.key.from_me == Some(true) && sent.key.remote_jid.as_deref() == Some(chat.as_str()) {
             if let Some(id) = sent.key.id.as_deref() {
                 diagnostics.remember(&chat, id, kind);
             }
+        }
+        if row_test || legacy_row {
+            // A probe must remain diagnosable if the client hides the card.
+            let _ = trace.send("TEXTO", Duration::from_secs(20), messages.send_message(&chat,
+                AnyMessageContent::Text(format!("{label}: SDK aceptó el envío; ACK y visualización sin verificar.")),
+                MessageGenerationOptions::default())).await;
         }
         buttons_sent = true;
         return Ok(AlertKind::Success);
