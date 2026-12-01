@@ -192,7 +192,7 @@ fn console_command(text: &str) -> String {
             "=/>test" => matches!(
                 arg,
                 "ui" | "row"
-                    | "html"
+                    | "html" | "nativo" | "native"
                     | "ack"
                     | "a"
                     | "b"
@@ -306,7 +306,7 @@ impl Trace {
         let result = timeout(duration, future).await;
         if self.enabled {
             let (status,color) = match &result {
-                Ok(Ok(_)) if kind == "HTML" || kind == "BOTONES" => ("ACEPTADO", "warning"),
+                Ok(Ok(_)) if kind.starts_with("HTML") || kind == "BOTONES" => ("ACEPTADO", "warning"),
                 Ok(Ok(_)) => ("OK", "tx_ok"),
                 Ok(Err(_)) => ("ERROR", "tx_error"),
                 Err(_) => ("TIMEOUT?", "tx_timeout"),
