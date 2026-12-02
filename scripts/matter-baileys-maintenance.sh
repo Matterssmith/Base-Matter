@@ -159,6 +159,11 @@ run_snapshot() {
   MATTER_WA_BAILEYS_MAINTENANCE=1 MATTER_WA_BAILEYS_ROOT="$root" MATTER_WA_BAILEYS_REVISION="$sha" \
   MATTER_WA_RECOVERY_ROOT="$root" bash "$d/launcher.sh" --resume-only "$d/whatsapp-matter-control" "$d/matter-baileys-rust" --vault-env /etc/base-matter/vault-alpha.env
 }
+retry_count() {
+  local failures="$1" elapsed="$2" authenticated="$3"
+  if [[ "$authenticated" == 1 ]] && (( elapsed >= 300 )); then failures=0; fi
+  printf '%s\n' "$((failures + 1))"
+}
 main() {
   root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
   state="$HOME/.local/share/base-matter/branches/alpha/whatsapp-test"
@@ -168,7 +173,7 @@ main() {
   safe_dir "$recovery" || return 1
   if [[ $# == 1 && ( "${1-}" == --stage || "${1-}" == --stage-report ) ]]; then stage "$1"; return; fi
   [[ "${1-}" == --run && $# == 1 ]] || return 2
-  local active good="" status fd next failures=0 request="$recovery/pending.json" result="$recovery/result" connected="$recovery/connected"
+  local active good="" status fd next failures=0 started elapsed authenticated request="$recovery/pending.json" result="$recovery/result" connected="$recovery/connected"
   [[ ! -L "$recovery/supervisor.lock" && ! -L "$request" && ! -L "$result" && ! -L "$connected" ]] || return 1
   exec {fd}>"$recovery/supervisor.lock"
   flock -n "$fd" && no_runtime || return 1
@@ -185,9 +190,12 @@ main() {
   while true; do
     [[ "$(git -C "$root" symbolic-ref --quiet --short HEAD)" == alpha ]] || return 1
     rm -f -- "$connected"
-    status=0
+    status=0; started=$SECONDS; authenticated=0
     run_snapshot "$active" || status=$?
-    if safe_file "$connected" && [[ "$(cat "$connected")" == "$active" ]]; then good="$active"; atomic_text "$recovery/last-good" "$good"; fi
+    elapsed=$((SECONDS - started))
+    if safe_file "$connected" && [[ "$(cat "$connected")" == "$active" ]]; then
+      authenticated=1; good="$active"; atomic_text "$recovery/last-good" "$good"
+    fi
     case "$status" in
       75|77)
         safe_file "$request" || return 1
@@ -202,13 +210,18 @@ main() {
         fi
         active="$next"; failures=0 ;;
       0|130|143) return "$status" ;;
+      78) printf '%s\n' 'MATTER_BAILEYS_RECOVERY=OPERATOR_REQUIRED; NO_PAIRING' >&2; return "$status" ;;
       *)
         if [[ -n "$good" && "$good" != "$active" ]]; then
           active="$good"; failures=0
           if safe_file "$request"; then atomic_text "$result" recovered; fi
         else
-          failures=$((failures + 1))
-          (( failures <= 2 )) || return "$status"
+          failures="$(retry_count "$failures" "$elapsed" "$authenticated")"
+          if (( failures > 2 )); then
+            printf 'MATTER_BAILEYS_RECOVERY=RETRY_EXHAUSTED; STATUS=%s\n' "$status" >&2
+            return "$status"
+          fi
+          printf 'MATTER_BAILEYS_RECOVERY=RETRY_%s; STATUS=%s; DELAY=%ss\n' "$failures" "$status" "$((failures * 5))" >&2
           sleep "$((failures * 5))"
         fi ;;
     esac

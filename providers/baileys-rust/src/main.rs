@@ -1530,7 +1530,7 @@ async fn run() -> Result<u8> {
     let mut diagnostics = RichDiagnostics::default();
     let deadline = tokio::time::sleep(Duration::from_secs(60));
     tokio::pin!(deadline);
-    let (node_tx, mut node_rx) = tokio::sync::mpsc::channel(128);
+    let (node_tx, mut node_rx) = tokio::sync::mpsc::channel(512);
     let processor = Arc::clone(&recv);
     let mut worker = tokio::spawn(async move {
         while let Some(node) = node_rx.recv().await {
@@ -1592,13 +1592,16 @@ async fn run() -> Result<u8> {
                     }
                 }
                 result = &mut worker => {
+                    eprintln!("MATTER_BAILEYS_EXIT_REASON=NODE_WORKER; JOIN_FAILED={}", result.is_err());
                     result??;
                     bail!("Baileys node worker stopped");
                 }
-                event = socket_rx.recv() => match event? {
+                event = socket_rx.recv() => match event.map_err(|e| event_receive_error("SOCKET", e))? {
                     SocketEvent::ConnectionUpdate(update) => {
                         if update.qr.is_some() {
-                            bail!("Unexpected pairing request; refusing");
+                            eprintln!("MATTER_BAILEYS_EXIT_REASON=UNEXPECTED_PAIRING");
+                            restart_code = 78;
+                            break Ok(());
                         }
                         match update.connection {
                             Some(ConnectionState::Open) => {
@@ -1646,7 +1649,15 @@ async fn run() -> Result<u8> {
                                     println!("MATTER_BAILEYS_PILOT=CONNECTED_READONLY_SELF_CHAT");
                                 }
                             }
-                            Some(ConnectionState::Close) => bail!("Baileys connection closed"),
+                            Some(ConnectionState::Close) => {
+                                let code = update.last_disconnect.as_ref().and_then(|reason| reason.status_code);
+                                eprintln!("MATTER_BAILEYS_EXIT_REASON=CONNECTION_CLOSE; CODE={}", code.map_or_else(|| "UNKNOWN".to_owned(), |v| v.to_string()));
+                                if matches!(code, Some(401 | 403 | 411 | 440 | 500)) {
+                                    restart_code = 78;
+                                    break Ok(());
+                                }
+                                bail!("Baileys connection closed");
+                            },
                             _ => {}
                         }
                     }
@@ -1699,11 +1710,21 @@ async fn run() -> Result<u8> {
                                 }
                             }
                         }
-                        node_tx.try_send(node).map_err(|_| anyhow!("Baileys node queue unavailable"))?;
+                        match timeout(Duration::from_secs(2), node_tx.send(node)).await {
+                            Ok(Ok(())) => {}
+                            Ok(Err(_)) => {
+                                eprintln!("MATTER_BAILEYS_EXIT_REASON=NODE_QUEUE_CLOSED");
+                                bail!("Baileys node queue closed");
+                            }
+                            Err(_) => {
+                                eprintln!("MATTER_BAILEYS_EXIT_REASON=NODE_QUEUE_SATURATED");
+                                bail!("Baileys node queue saturated");
+                            }
+                        }
                     }
                 },
                 event = recv_rx.recv(), if opened => {
-                    let event = event?;
+                    let event = event.map_err(|e| event_receive_error("MESSAGES", e))?;
                     if let Some((chat, report)) = diagnostics.observe(&event) {
                         // Only a correlated outgoing HTML failure can trigger this diagnostic.
                         // No HTML retry, no classic-menu fallback, no raw server payload.
@@ -1742,6 +1763,16 @@ async fn run() -> Result<u8> {
     if let Some(job) = update_job { let _ = job.task.await; }
     if let Some(job) = developer_job { job.task.abort(); }
     result.map(|_| restart_code)
+}
+
+// Lost protocol events require a controlled restart, not silent skipping.
+fn event_receive_error(stream: &str, error: tokio::sync::broadcast::error::RecvError) -> anyhow::Error {
+    use tokio::sync::broadcast::error::RecvError;
+    match error {
+        RecvError::Lagged(count) => eprintln!("MATTER_BAILEYS_EXIT_REASON=EVENT_LAG; STREAM={stream}; LOST={count}"),
+        RecvError::Closed => eprintln!("MATTER_BAILEYS_EXIT_REASON=EVENT_STREAM_CLOSED; STREAM={stream}"),
+    }
+    anyhow!("Baileys event stream unavailable")
 }
 
 // Use all logical CPUs available to this process, without a fixed worker cap.

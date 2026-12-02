@@ -118,4 +118,7 @@ python3 "$root/scripts/matter-eval-bundle.py" "$target" "$tmp/new-layout" "$sha"
 # Missing recorded transitive artifacts must still fail closed.
 mv "$target/release/build/SDK/fixture-hash/out/libtransitive_SDK-abc.rlib" "$tmp/missing-lib"
 ! python3 "$root/scripts/matter-eval-bundle.py" "$target" "$tmp/broken-layout" "$sha"
+[[ "$(retry_count 2 300 1)" == 1 ]]
+[[ "$(retry_count 2 299 1)" == 3 ]]
+[[ "$(retry_count 2 999 0)" == 3 ]]
 printf '%s\n' MATTER_BAILEYS_MAINTENANCE_TESTS=OK
