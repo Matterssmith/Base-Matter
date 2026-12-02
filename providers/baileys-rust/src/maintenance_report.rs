@@ -31,6 +31,30 @@ pub fn styled(title: &str, body: &str, plain: bool) -> Result<String> {
     styled_sections(&[(title, body)], plain)
 }
 
+/// Initial notice is sent after admission but before the blocking stage starts.
+/// The policy describes the planned action, not a completed restart.
+pub fn update_started(active: &str, policy: &str) -> String {
+    let plan = match policy {
+        "restart" => "Automático, si hay versión pendiente verificada",
+        "reload" => "Recarga del socket, si corresponde",
+        "manual" => "Manual; no reinicia automáticamente",
+        _ => "Política no disponible; no se iniciará activación automática",
+    };
+    format!("Estado: Procesando\nEtapas: Git, pruebas y compilación\nVersión activa: {active}\nActivación prevista: {plan}\nBot: Activo\nSesión: conservada")
+}
+
+/// Distinguish build verification from actual activation using the full SHA.
+pub fn activation_result(state: &str, candidate: Option<&str>, active: &str) -> (&'static str, bool) {
+    match (state, candidate) {
+        ("restarted", Some(expected)) if expected == active => ("Cambios: aplicados y versión activa verificada", true),
+        ("restarted", Some(_)) => ("Cambios: activación no confirmada; revisión distinta", false),
+        ("restarted", None) => ("Cambios: revisión activa comprobada, candidato no registrado", false),
+        ("reloaded", _) => ("Cambios de código: no activados; misma versión", true),
+        ("recovered" | "failed", _) => ("Cambios: no activados; versión anterior conservada", false),
+        _ => ("Cambios: activación no confirmada", false),
+    }
+}
+
 /// The execution path, not the wording of a notice, decides which blocks exist.
 pub enum UpdateAction {
     None,
@@ -218,6 +242,20 @@ pub fn set_update(session: &Path, command: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn update_initial_notice_and_actual_activation_are_distinct() {
+        let notice = styled("Update", &update_started("abc1234", "restart"), false).unwrap();
+        assert!(notice.contains("Estado: Procesando"));
+        assert!(notice.contains("Activación prevista: Automático"));
+        assert!(!notice.contains("Estado: Completado"));
+        assert!(!notice.contains("𝗥𝗲𝘀𝘁𝗮𝗿𝘁"));
+        assert_eq!(activation_result("restarted", Some("candidate"), "candidate"), ("Cambios: aplicados y versión activa verificada", true));
+        assert!(!activation_result("restarted", Some("candidate"), "previous").1);
+        assert!(!activation_result("recovered", Some("candidate"), "previous").1);
+        assert!(!activation_result("restarted", None, "candidate").1);
+        assert!(activation_result("reloaded", Some("candidate"), "previous").0.contains("no activados"));
+    }
+
     #[test]
     fn update_defaults_to_restart_and_explicit_policy_is_preserved() {
         let dir = std::env::temp_dir().join(format!("matter-baileys-update-policy-{}", std::process::id()));

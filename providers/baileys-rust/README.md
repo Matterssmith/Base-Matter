@@ -1,3 +1,7 @@
+## 2026-12-01 — Aviso inicial Update y resultado de activación comprobado
+
+`=/>update` envía el marco clásico de inicio tras autorización y antes de iniciar Git/pruebas/compilación, además de la reacción de procesamiento. Informa revisión activa y política prevista, sin afirmar que ya reinició. Si el SDK rechaza ese aviso, no inicia el trabajo. Se conserva el informe final Update + Restart/Reload unido tras reconexión autenticada. El sidecar privado incorpora el SHA completo del candidato; el reporte sólo afirma cambios aplicados cuando la revisión activa coincide exactamente. Recarga no activa código nuevo; manual deja cambios preparados; versión ya activa evita reinicio; fallo conserva la versión anterior. Sidecars antiguos se leen sin candidato y no se afirma activación exacta. No modifica permisos ni sesión. Pruebas de aviso y resultado añadidas; compilación y verificación WhatsApp pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-01 — Ayuda general y ayuda específica por respuesta
 ### Precisión de la correlación
 

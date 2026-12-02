@@ -322,6 +322,8 @@ struct DeferredUpdate {
     chat: String,
     message_id: String,
     body: String,
+    #[serde(default)]
+    candidate: Option<String>,
 }
 
 fn deferred_update_matches(update: &DeferredUpdate, target: &MaintenanceTarget) -> bool {
@@ -329,11 +331,12 @@ fn deferred_update_matches(update: &DeferredUpdate, target: &MaintenanceTarget) 
         && update.previous == target.previous
         && update.chat == target.chat
         && Some(update.message_id.as_str()) == target.key.id.as_deref()
+        && update.candidate.as_deref().is_none_or(valid_revision)
         && update.body.len() <= 2400
         && !update.body.chars().any(|c| c.is_control() && c != '\n')
 }
 
-fn save_deferred_update(config: &Config, target: &MaintenanceTarget, body: String) -> Result<()> {
+fn save_deferred_update(config: &Config, target: &MaintenanceTarget, body: String, candidate: String) -> Result<()> {
     use std::io::Write;
     let dir = maintenance_dir(config)?;
     let path = dir.join("update-report.json");
@@ -344,6 +347,7 @@ fn save_deferred_update(config: &Config, target: &MaintenanceTarget, body: Strin
         chat: target.chat.clone(),
         message_id: target.key.id.clone().ok_or_else(|| anyhow!("Missing maintenance key"))?,
         body,
+        candidate: Some(candidate),
     };
     if !deferred_update_matches(&update, target) { bail!("Invalid deferred Update"); }
     let mut options = std::fs::OpenOptions::new();
@@ -559,8 +563,9 @@ async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: M
                     activate = 77;
                     maintenance_report::UpdateAction::Note("Recarga: socket actual, misma versión.\nActivar código: =/>restart".into())
                 }
-                (true, _) => maintenance_report::UpdateAction::Note("Activar: =/>restart".into()),
-                _ => maintenance_report::UpdateAction::None,
+                (true, Ok("manual")) => maintenance_report::UpdateAction::Note("Cambios de código: preparados, pendientes de activación\nReinicio: no realizado (manual)\nActivar: =/>restart".into()),
+                (true, _) => maintenance_report::UpdateAction::Note("Cambios de código: preparados, pendientes de activación\nReinicio: bloqueado por política no disponible".into()),
+                _ => maintenance_report::UpdateAction::Note("Cambios: versión preparada ya activa\nReinicio: no necesario".into()),
             };
             let mut lines = vec![
                 format!("Estado: {}", if report.commits > 0 { "Código actualizado" } else if pending { "Sin actualizaciones" } else { "Actualizado" }),
@@ -578,7 +583,7 @@ async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: M
             lines.push(format!("Duración: {:.2}s", report.elapsed.as_secs_f64()));
             lines.push("Bot: Activo".into());
             let update_body = lines.join("\n");
-            if activate != 0 { deferred_body = Some(update_body.clone()); }
+            if activate != 0 { deferred_body = Some((update_body.clone(), report.after.clone())); }
             let text = maintenance_report::update_message(&update_body, Some("Integridad: OK\nPruebas: OK"), &action, false);
             (text, AlertKind::Success)
         }
@@ -616,10 +621,10 @@ async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: M
             command_alert(messages, config, &target.chat, &target.key, AlertKind::Admission, &mut target.processing, None).await;
             return 0;
         }
-        // Do not send a separate preliminary Update message. The original
-        // reaction stays pending until the verified authenticated reconnect.
-        if let Some(update_body) = deferred_body {
-            if save_deferred_update(config, &target, update_body).is_ok() {
+        // The initial notice was already sent before staging. Preserve the
+        // final joined report and processing reaction through reconnection.
+        if let Some((update_body, candidate)) = deferred_body {
+            if save_deferred_update(config, &target, update_body, candidate).is_ok() {
                 return activate;
             }
         }
@@ -667,7 +672,7 @@ async fn report_restart(messages: &MessagesSocket, config: &Config) -> Result<()
         bail!("Invalid maintenance report target");
     }
     let state = std::fs::read_to_string(&result)?;
-    let (label, kind) = match state.trim() {
+    let (mut label, mut kind) = match state.trim() {
         "restarted" => ("Estado: Completado", AlertKind::Success),
         "reloaded" => ("Estado: Recargado", AlertKind::Success),
         "recovered" | "failed" => ("Estado: Fallido\nRecuperación: versión anterior verificada", AlertKind::Error),
@@ -675,6 +680,11 @@ async fn report_restart(messages: &MessagesSocket, config: &Config) -> Result<()
         _ => bail!("Unknown maintenance result"),
     };
     let update = read_deferred_update(&dir, &target);
+    let activation = update.as_ref().map(|report| maintenance_report::activation_result(state.trim(), report.candidate.as_deref(), &revision));
+    if activation.is_some_and(|(_, verified)| !verified) && matches!(state.trim(), "restarted" | "reloaded") {
+        label = "Estado: Activación sin confirmar";
+        kind = AlertKind::Admission;
+    }
     // Consume before sending: never replay an uncertain report automatically.
     std::fs::remove_file(&pending)?;
     std::fs::remove_file(&result)?;
@@ -682,7 +692,8 @@ async fn report_restart(messages: &MessagesSocket, config: &Config) -> Result<()
     let title = if target.operation == "reload" || state.trim() == "reloaded" { "Reload" } else { "Restart" };
     let scope = if title == "Reload" { "Socket actual" } else { "Runtime Matter" };
     let duration = if target.started_ms > 0 { format!("\nDuración: {:.2}s", unix_ms().saturating_sub(target.started_ms) as f64 / 1000.0) } else { String::new() };
-    let body = format!("{label}\nÁmbito: {scope}\nControlador: activo\nWhatsApp: conectado\nSesión: conservada.\nVersión anterior: {}\nVersión activa: {}\nVerificación: conexión autenticada{duration}", short_revision(&target.previous), short_revision(&revision));
+    let activation_line = activation.map(|(line, _)| format!("\n{line}")).unwrap_or_default();
+    let body = format!("{label}\nÁmbito: {scope}\nControlador: activo\nWhatsApp: conectado\nSesión: conservada.\nVersión anterior: {}\nVersión activa: {}{activation_line}\nVerificación: conexión autenticada{duration}", short_revision(&target.previous), short_revision(&revision));
     let sent = if let Some(update) = update {
         let action = if title == "Reload" {
             maintenance_report::UpdateAction::Reload(body)
@@ -804,7 +815,11 @@ async fn handle(
             let target = MaintenanceTarget { chat: chat.clone(), key, processing, plain, operation: operation.to_owned(), previous: active_revision(), started_ms: unix_ms() };
             if frame.text.trim() == "=/>update" {
                 let root = PathBuf::from(env::var_os("MATTER_WA_BAILEYS_ROOT").ok_or_else(|| anyhow!("Missing maintenance source"))?);
-                // The processing reaction is the progress indicator; no extra text.
+                let policy = maintenance_report::update_policy(&config.session_db);
+                let notice = maintenance_report::update_started(short_revision(&target.previous), policy.as_deref().unwrap_or("unknown"));
+                // Send the real start notice before Git/build begins; if the
+                // SDK rejects it, the update must not silently start.
+                report_text(messages, &chat, "Update", &notice, false).await?;
                 let task = tokio::task::spawn_blocking(move || stage_update(root));
                 *update = Some(UpdateJob { target, task });
             } else {
