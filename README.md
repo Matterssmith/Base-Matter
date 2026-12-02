@@ -1,4 +1,7 @@
 ## 2026-12-01 — Ayuda general y ayuda específica por respuesta
+### Precisión de la correlación
+
+La respuesta de set update conserva el modo explícito; el registro de ayuda de Pong queda fuera de la medición Send.
 
 En Baileys, help/h/ayuda sobre el mensaje que contiene el comando conserva la ficha general. Sobre una respuesta emitida por el bot, se correlaciona el ID saliente verificado y el chat con una caché privada en memoria (512 entradas, hasta 24h o reinicio). Se firma sólo una consulta help --quoted al catálogo; tras autorización se muestra el comando y la explicación concreta de variantes documentadas (test, ping, menú, set ping/menu/update, mantenimiento, status, bot, anti, style/lang). Se omiten argumentos libres o sensibles; para otras variantes registradas se devuelve la ficha general y se avisa de que no hay detalle específico. Se rastrean respuestas de texto, botones, HTML, diagnósticos y Pong (nivel efectivo). Mantenimiento final también se correlaciona después de reconectar. No se conservan mensajes completos, secretos, destinos privados ni datos de Codex en disco. Citas antiguas sin correlación mantienen la ruta anterior. Pruebas de alcance, expiración y redacción añadidas; compilación y ejecución real pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 

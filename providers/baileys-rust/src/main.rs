@@ -97,6 +97,7 @@ async fn send_pong(
         "TEXTO", Duration::from_secs(20),
         messages.send_message(chat, AnyMessageContent::Text(body), MessageGenerationOptions::default()),
     ).await?.map_err(|_| anyhow!("Baileys ping send rejected"))?;
+    let send_finished = Instant::now();
     let effective = if text.split_whitespace().count() == 1 {
         match mode {
             PingMode::Quick => "=/>ping quick",
@@ -107,7 +108,6 @@ async fn send_pong(
         }
     } else { text };
     response_help::remember(chat, effective, &sent);
-    let send_finished = Instant::now();
     if mode == PingMode::Quick {
         return Ok(());
     }
@@ -836,7 +836,8 @@ async fn handle(
         if normal && frame.text.split_whitespace().take(2).eq(["=/>set", "update"]) {
             if update.is_some() { bail!("Maintenance busy"); }
             let body = maintenance_report::set_update(&config.session_db, &frame.text)?;
-            report_text(messages, &chat, "Set Update", &body, plain).await?;
+            let report = maintenance_report::styled("Set Update", &body, plain)?;
+            maintenance_reply(messages, &chat, report, text).await?;
             return Ok(AlertKind::Success);
         }
         if is_alert_config {
