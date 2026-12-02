@@ -88,6 +88,8 @@ jobs:
 
       - name: Test local provider selector (offline)
         run: bash scripts/test-matter-provider.sh
+      - name: Verify private diagnostic metadata (synthetic)
+        run: python3 -m unittest discover -s tests -p 'test_matter_vault_diagnostics.py' -v
       - name: Verify mandatory decision and continuity records
         run: python3 scripts/check_continuity.py
 

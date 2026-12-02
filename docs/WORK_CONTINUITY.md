@@ -1,3 +1,7 @@
+## 2026-12-01 — ACK y diagnóstico privado de mantenimiento
+
+Se registra la separación de ACK Row/UI/Legacy y de html native; el informe completo de Update precede al reinicio y exige ACK correlacionado. Base genera diagnóstico estructurado privado sin datos de sesión ni logs brutos para el uploader aislado de Vault-Matter. CI del ACK aprobó compilación y pruebas offline; falló el requisito de continuidad, corregido en esta revisión sin omitir el gate. Se añaden pruebas del exportador al workflow. Activación real y despliegue de Vault pendientes. README revisados: 2/2. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-11-30 — Compatibilidad del protocolo de actualización
 
 El proveedor anterior espera un único SHA en stdout de `--stage`; el informe ampliado necesita SHA anterior y nuevo. Se conserva `--stage` con una sola línea y el proveedor nuevo usa `--stage-report` con dos líneas, ambas verificadas. Esto elimina una incompatibilidad demostrable entre versiones, sin afirmar que sea la causa exclusiva del fallo del host. Prueba offline añadida; falta ejecutar y verificar `update.log`/compilación en el servidor. No se toca sesión ni Vault. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
