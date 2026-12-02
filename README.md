@@ -3561,3 +3561,14 @@ Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 Las tarjetas NativeFlow con `single_select` se envuelven en `viewOnceMessage` mediante el SDK, conservando los ID permitidos y el enrutamiento de permisos. Las tarjetas de respuestas rápidas sin selector no cambian. `=/>test ui` y los selectores de navegación requieren comprobación visual y selección real en WhatsApp, tanto en grupo como en privado. La captura del 1 de diciembre confirma que los dos probes HTML llegan como mensaje incompatible en el cliente; el ACK de transporte no demuestra renderizado. No se declara reparado el HTML ni se sustituye por texto o enlaces.
 
 Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+
+### Reproducción literal del ejemplo HTML de LuferOS (2026-12-01)
+
+Los comandos de diagnóstico, en privado y grupos, reproducen las dos llamadas del ejemplo de LuferOS con la revisión del SDK fijada en Cargo.toml:
+- `=/>test html`: helper `send_ai_rich_html`, título Panel del Bot, pie Baileys-Rust y el HTML literal del ejemplo.
+- `=/>test html native`: `AiRichBuilder` con título Vista Nativa HTML, pie Baileys-Rust Engine, disclaimer Respuesta generada por bot, HTML Bot Card y URL del repositorio de LuferOS.
+
+Ambas conservan las opciones del ejemplo (`user_jid` de las credenciales, mensaje citado y demás valores predeterminados). No añaden `bot_jid` ni `wrap_bot_forwarded` al builder de prueba. Se ejecutan por separado para correlacionar los ACK; no se modifica el builder del menú web. La consola identifica las variantes mediante `MATTER_BAILEYS_HTML_EXAMPLE=LUFEROS_DIRECT` y `MATTER_BAILEYS_HTML_EXAMPLE=LUFEROS_NATIVE`. Un ACK o recibo de participante no prueba renderizado. La reproducción debe verificarse visualmente en el dispositivo receptor.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

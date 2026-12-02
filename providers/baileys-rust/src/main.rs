@@ -23,7 +23,7 @@ use matter_baileys_rust::{
     control::{Config, ControlAck, SessionLease},
     ipc::deliver,
     ping::{effective_ping_mode, matter_ping_message, ping_request, plain_ping_message, PingMode, PingTiming},
-    html_probe, native_menu_builder, HtmlProbe, TEST_HTML,
+    html_probe, native_menu_builder, HtmlProbe,
     session::{read_existing, verify_identity},
 };
 use std::{collections::VecDeque, env, path::PathBuf, sync::Arc, time::{Duration, Instant}};
@@ -1078,19 +1078,56 @@ async fn handle(
             let _ = response_help::send(&trace, &chat, text, "TEXTO", Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Text("HTML desactivado en la configuración del socket.".into()), MessageGenerationOptions::default())).await;
             return Ok(AlertKind::Admission);
         }
-        // Use LuferOS's upstream rich sender and wrapper, not hand-built Raw.
-        // Bind metadata to the authenticated bot identity instead of the SDK's default AI JID.
-        let (label, builder) = match probe {
-            Some(HtmlProbe::Experimental) => ("HTML TEST", AiRichBuilder::new().title("Matter-Bot").footer("Matterssmith")
-                .add_html_section(TEST_HTML, Vec::new())),
-            Some(HtmlProbe::Native) => ("HTML NATIVO", AiRichBuilder::new().title("Matter-Bot").footer("Matterssmith")
-                .add_native_html_section(TEST_HTML, "https://github.com/Matterssmith/Base-Matter", Vec::new())),
-            None => ("HTML MENU", native_menu_builder(&body).ok_or_else(|| anyhow!("HTML menu rejected"))?),
+        // The probes reproduce LuferOS's README example verbatim at the
+        // SDK call boundary. Keep the production menu's builder separate.
+        let options = MessageGenerationOptions {
+            user_jid: creds.me.as_ref().map(|m| m.id.clone()),
+            quoted: Some(Box::new(message.clone())),
+            ..Default::default()
         };
-        let own_jid = creds.me.as_ref().map(|m| m.id.clone()).ok_or_else(|| anyhow!("Missing authenticated bot identity"))?;
-        let builder = builder.bot_jid(own_jid.clone()).wrap_bot_forwarded(true);
-        let options = MessageGenerationOptions { user_jid: Some(own_jid), quoted: Some(Box::new(message.clone())), ..Default::default() };
-        let sent = response_help::send(&trace, &chat, text, label, Duration::from_secs(20), messages.send_ai_rich(&chat, &builder, options)).await;
+        let sent = match probe {
+            Some(HtmlProbe::Experimental) => {
+                println!("MATTER_BAILEYS_HTML_EXAMPLE=LUFEROS_DIRECT");
+                response_help::send(
+                    &trace, &chat, text, "HTML TEST", Duration::from_secs(20),
+                    messages.send_ai_rich_html(
+                        &chat,
+                        "Panel del Bot",
+                        "Baileys-Rust",
+                        "<div><h2>Hola</h2><p>Tarjeta HTML en 1:1 y grupos</p></div>",
+                        options,
+                    ),
+                ).await
+            }
+            Some(HtmlProbe::Native) => {
+                println!("MATTER_BAILEYS_HTML_EXAMPLE=LUFEROS_NATIVE");
+                let builder = AiRichBuilder::new()
+                    .title("Vista Nativa HTML")
+                    .footer("Baileys-Rust Engine")
+                    .disclaimer("Respuesta generada por bot")
+                    .add_native_html_section(
+                        "<div style='padding:12px'><h3>Bot Card</h3><p>Sin BadAck 479</p></div>",
+                        "https://github.com/LuferOS/Baileys-Rust",
+                        vec![],
+                    );
+                response_help::send(
+                    &trace, &chat, text, "HTML NATIVO", Duration::from_secs(20),
+                    messages.send_ai_rich(&chat, &builder, options),
+                ).await
+            }
+            None => {
+                let own_jid = options.user_jid.clone()
+                    .ok_or_else(|| anyhow!("Missing authenticated bot identity"))?;
+                let builder = native_menu_builder(&body)
+                    .ok_or_else(|| anyhow!("HTML menu rejected"))?
+                    .bot_jid(own_jid)
+                    .wrap_bot_forwarded(true);
+                response_help::send(
+                    &trace, &chat, text, "HTML MENU", Duration::from_secs(20),
+                    messages.send_ai_rich(&chat, &builder, options),
+                ).await
+            }
+        };
         let (label, kind) = match sent {
             Ok(Ok(sent)) => {
                 if sent.key.from_me == Some(true) && sent.key.remote_jid.as_deref() == Some(chat.as_str()) {
