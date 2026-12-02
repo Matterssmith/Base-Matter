@@ -448,7 +448,6 @@ fn incoming_readonly_commands_bind_real_sender_and_never_gain_owner_authority() 
         "=/>test ui",
         "=/>test row",
         "=/>test html",
-        "=/>test html nativo",
         "=/>test html native",
         "=/>test ack audio",
     ] {
@@ -499,6 +498,7 @@ fn incoming_readonly_commands_bind_real_sender_and_never_gain_owner_authority() 
         "=/>help run(unknown)",
         "=/>test html arbitrary",
         "=/>test html nativo extra",
+        "=/>test html nativo",
         "=/>test run",
         "=/>test ack invalid",
         "=/>reload --global",
@@ -550,7 +550,7 @@ fn incoming_readonly_commands_bind_real_sender_and_never_gain_owner_authority() 
         sign_frame(&signed, &config.bridge_key).unwrap()
     );
     // Valid private HTML probes are signed as the real sender, not the owner.
-    for text in ["=/>test html", "=/>test html nativo", "=/>test html native"] {
+    for text in ["=/>test html", "=/>test html native"] {
         incoming.text = text;
         let signed = config
             .signed_public_readonly(&incoming, Some(OWNER), Some(VERIFIED_LID))

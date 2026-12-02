@@ -1,3 +1,7 @@
+## 2026-12-01 — Corrección de verificación ACK por familia
+
+CI de 9ffda28: Windows confirmó fallo en tests/menu_catalog.rs por esperar Legacy visible; los gates de formato de Base y whatsapp-rust también fallaron. Baileys-Rust offline aprobó. Se actualizan las expectativas del catálogo, IPC y proveedor anterior al contrato nuevo y se aplica el formato indicado por rustfmt. No se omiten pruebas ni se alteran permisos, sesiones o rollback. Nueva CI pendiente. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-01 — ACK por familia y Legacy explícito
 
 Baileys separa `=/>test ack row audio|mp4|link`, `=/>test ack ui a|b|one|two` y `=/>test ack legacy audio|mp4|link`. Las consultas `=/>test ack row|ui|legacy` muestran sólo su familia. `=/>test legacy` y `=/>test row legacy` son explícitos; no aparecen en la ayuda general. IDs modernos y clásicos separados: las tarjetas row anteriores con IDs ambiguos deben regenerarse. `=/>test html native` es el único nombre de la variante nativa; `=/>test html` conserva el experimental. El proveedor anterior mantiene internamente sus ACK históricos. Sin cambios de autorización, IPC o sesiones. Compilación y prueba real pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

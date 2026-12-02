@@ -622,7 +622,7 @@ fn public_test_is_readonly_and_obeys_chat_activation() {
             ..
         }) if command == "test"
     ));
-    for (index, command) in ["=/>test html", "=/>test html nativo", "=/>test html native"]
+    for (index, command) in ["=/>test html", "=/>test html native"]
         .into_iter()
         .enumerate()
     {

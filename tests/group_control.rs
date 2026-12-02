@@ -227,7 +227,12 @@ fn html_ui_row_and_ack_tests_are_allowed_in_owner_or_public_group_scopes() {
             .unwrap()
             .enabled
     );
-    for command in ["=/>test", "=/>test ui", "=/>test row", "=/>test ack row audio"] {
+    for command in [
+        "=/>test",
+        "=/>test ui",
+        "=/>test row",
+        "=/>test ack row audio",
+    ] {
         assert!(
             matches!(
                 control.dispatch_public_readonly("wa-alpha", outsider, group, Some(group), command),
@@ -241,10 +246,7 @@ fn html_ui_row_and_ack_tests_are_allowed_in_owner_or_public_group_scopes() {
         Ok(DispatchResult::Extension { command: ref kind, .. }) if kind == "test"
     ));
     // HTML probes are public read-only commands in an enabled group.
-    for command in [
-        "=/>test html",
-        "=/>test html native",
-    ] {
+    for command in ["=/>test html", "=/>test html native"] {
         assert!(matches!(
             control.dispatch_public_readonly("wa-alpha", outsider, group, Some(group), command),
             Ok(DispatchResult::Extension { command: ref kind, .. }) if kind == "test"
@@ -299,10 +301,7 @@ fn html_ui_row_and_ack_tests_are_allowed_in_owner_or_public_group_scopes() {
             .unwrap(),
         DispatchResult::Inactive
     );
-    for command in [
-        "=/>test html",
-        "=/>test html native",
-    ] {
+    for command in ["=/>test html", "=/>test html native"] {
         assert_eq!(
             control
                 .dispatch_public_readonly("wa-alpha", outsider, group, Some(group), command)
