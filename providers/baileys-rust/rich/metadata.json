@@ -1,0 +1,28 @@
+{
+  "schema_version": 1,
+  "provenance": "Observed presentation schema in pinned LuferOS/Baileys-Rust; research reference by IdkDev, Matterssmith technical contributor. Not an official Meta authorization.",
+  "sdk_revision": "b91d902fddd1eb8856dadc2d64911d700bab4dab",
+  "types": {
+    "response": "GenAIUnifiedResponse",
+    "section": "GenAIUnifiedResponseSection",
+    "layout": "GenAISingleLayoutViewModel",
+    "inline_html": "FOAHtmlPrimitiveDemoDONOTUSE",
+    "native_html": "GenAIaeacdsnwHtmlPrimitive",
+    "markdown": "GenAIMarkdownTextUXPrimitive",
+    "sheet": "FOAIDNixelButtonSheets"
+  },
+  "limits": {
+    "eval_html_bytes": 2048,
+    "menu_html_bytes": 12000,
+    "serialized_json_bytes": 700000
+  },
+  "native_flow": {
+    "wrap_single_select": true
+  },
+  "research": {
+    "sheet": "offline_only",
+    "client_render": "unverified",
+    "automatic_download": "unverified",
+    "client_to_bot": "unverified"
+  }
+}
