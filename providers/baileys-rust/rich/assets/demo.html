@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+body{background:#10091f;color:#eee;font:16px system-ui;margin:0;padding:16px}
+main{max-width:400px;margin:auto;border:1px solid #8b5cf6;border-radius:14px;padding:16px}
+canvas{width:100%;height:auto;background:#271743;border-radius:8px}
+button{background:#c4b5fd;color:#171026;border:0;border-radius:8px;padding:12px;min-height:44px}
+</style>
+<main><h1>Matter Rich</h1><p id="n">0</p><canvas id="c" width="240" height="80"></canvas><button id="plus">Sumar</button><button id="zero">Reiniciar</button></main>
+<script>
+(()=>{let n=0;const label=document.getElementById("n"),c=document.getElementById("c"),g=c.getContext("2d");function draw(){label.textContent=String(n);if(g){g.clearRect(0,0,240,80);g.fillStyle="#c4b5fd";g.fillRect(8,20,Math.min(n*12,224),40);}}document.getElementById("plus").onclick=()=>{n++;draw()};document.getElementById("zero").onclick=()=>{n=0;draw()};draw()})();
+</script>
+</html>
