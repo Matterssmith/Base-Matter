@@ -357,3 +357,15 @@ fn incomplete_or_oversized_tcp_frames_fail_closed() {
             .enabled
     );
 }
+
+#[test]
+fn eval_without_vault_is_denied_at_ipc_even_for_socket_owner() {
+    let (service, activation) = make();
+    activation
+        .set_live_bot_policy("socket-a", "alice", Some("kind:self"), Some(true))
+        .unwrap();
+    assert_eq!(
+        service.dispatch(&signed("eval-no-vault", "=/>eval 2+2")),
+        ControlIpcOutcome::Denied
+    );
+}

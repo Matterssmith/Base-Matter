@@ -121,6 +121,17 @@ impl WhatsAppControlIpc {
             return (outcome, None);
         }
         let result = match self.bridge.ingest(frame) {
+            // This is a machine authorization token, not a chat response.
+            // The bridge has already verified Vault, chat policy and replay.
+            Ok(WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension {
+                command,
+                output,
+            })) if command == "eval"
+                && frame.text.split_whitespace().next() == Some("=/>eval")
+                && output == "MATTER_EVAL_AUTHORIZED_V1" =>
+            {
+                return (ControlIpcOutcome::Applied, Some(output));
+            }
             Ok(WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension {
                 output, ..
             })) => (ControlIpcOutcome::Applied, Some(output)),

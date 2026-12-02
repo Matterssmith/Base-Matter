@@ -1,3 +1,7 @@
+## 2026-12-01 — Eval: ACK interno sin decoración
+
+La autorización específica de Eval emitida por el bridge tras verificar Vault y reclamar el replay se preserva byte por byte en IPC, antes del renderer. El proveedor exige el marcador exacto; la decoración Matter lo convertía en texto y bloqueaba la ejecución. No se modifica la autoridad global, el aislamiento, la sesión ni la política de chat. Se añade regresión IPC de denegación sin Vault. CI y ejecución en WhatsApp pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-01 — Reparación de permisos Eval
 
 El log del propietario muestra IPC DENEGADO antes de ejecutar JavaScript. Se elimina el opt-in y las listas de JID/ grupo del Eval; exclusivamente owners globales activos (principal/secundario) verificados por Vault, en chat habilitado. No hay elevación para admins ni fallback local. Se reconoce el verbo en consola sin imprimir código. Prueba negativa del bridge sin autoridad Vault añadida. CI del commit previo: compilación, tests y Clippy del núcleo pasan, verificación de continuidad falla; se actualizan los cuatro documentos. CI del nuevo commit e idkbot pendientes. README revisados: 2/2. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
