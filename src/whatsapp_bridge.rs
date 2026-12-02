@@ -580,30 +580,21 @@ impl WhatsAppControlBridge {
             }
             return Ok(WhatsAppBridgeOutcome::Dispatched(DispatchResult::Inactive));
         }
-        // Eval is a separate opt-in development capability, never a grant of
-        // global-owner, shell, or arbitrary socket privileges.
+        // Eval is restricted to active global owners (primary and secondary)
+        // independently verified by Vault. Chat admins, local socket owners
+        // without a global grant and configured JID lists confer no authority.
         if frame.text.split_whitespace().next() == Some("=/>eval") {
             let principal = if is_owner {
                 self.config.owner_jid.as_str()
             } else {
                 frame.actor_id.as_str()
             };
-            let enabled = std::env::var("MATTER_EVAL_ENABLED").as_deref() == Ok("1");
-            let owner = self
-                .global_vault
+            self.global_vault
                 .as_ref()
-                .is_some_and(|vault| vault.require_global_owner(principal).is_ok());
-            let delegated = std::env::var("MATTER_EVAL_DEVELOPER_JIDS")
-                .ok()
-                .is_some_and(|value| {
-                    value
-                        .split(',')
-                        .any(|jid| jid.trim() == principal && valid_user_jid(jid.trim()))
-                });
-            let group_allowed = group_id.is_none()
-                || std::env::var("MATTER_EVAL_GROUP_JID").ok().as_deref() == group_id;
-            if !enabled || !(owner || delegated) || !group_allowed || frame.text.len() > 4096 {
-                bail!("Eval development capability denied");
+                .ok_or_else(|| anyhow!("Vault Eval authority unavailable"))?
+                .require_global_owner(principal)?;
+            if frame.text.len() > 4096 {
+                bail!("Eval request exceeds limit");
             }
             if !self
                 .replay

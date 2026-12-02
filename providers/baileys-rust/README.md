@@ -271,3 +271,10 @@ Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 CI 46495591640: Baileys-Rust offline y adaptador aprobaron; núcleo rechazado por tres diferencias de rustfmt en baileys_person.rs y Windows por import anyhow exclusivo de Unix. Se aplican las diferencias exactas y se mueve el import al módulo Unix sin deshabilitar Clippy ni modificar permisos, sesión o transporte. Nuevo CI y vinculación real pendientes. README revisados.
 
 Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+
+## 2026-12-01 — Eval restringido por Vault
+
+Eval solo está autorizado para los owners globales activos de Vault (principal y secundario; este último es el co-owner actualmente representable por la autoridad global). Funciona en chats privados y grupos activos, sin MATTER_EVAL_ENABLED, MATTER_EVAL_DEVELOPER_JIDS ni MATTER_EVAL_GROUP_JID. Los administradores de WhatsApp, propietarios locales sin autoridad global y JID configurados no conceden acceso. La comprobación es fresca, con rechazo si Vault falta o deniega, y protección contra replay. No se ejecuta en piloto read-only. Se mantiene el aislamiento del proceso. La consola muestra el verbo =/>eval y oculta el código. CI y ejecución aislada real pendientes.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

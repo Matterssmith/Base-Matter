@@ -71,6 +71,7 @@ fn recognized_command(text: &str) -> bool {
             | "=/>restart"
             | "=/>reload"
             | "=/>codex"
+            | "=/>eval"
             | "=/>anti"
             | "=/>ping"
             | "=/>bot"
@@ -362,6 +363,8 @@ mod tests {
     #[test]
     fn command_preview_hides_payloads_and_control_sequences() {
         assert_eq!(console_command("=/>codex private payload"),"=/>codex …");
+        assert_eq!(console_command("=/>eval"),"=/>eval");
+        assert_eq!(console_command("=/>eval 2+2"),"=/>eval …");
         assert_eq!(console_command("=/>ping 4"),"=/>ping 4");
         assert_eq!(console_command("=/>set alerts reaction"),"=/>set alerts reaction");
         assert_eq!(console_command("hello"),"");

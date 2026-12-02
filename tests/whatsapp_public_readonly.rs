@@ -573,3 +573,30 @@ fn public_anti_inspections_are_read_only_and_scoped_to_enabled_chat() {
         ))
         .is_err());
 }
+
+
+#[test]
+fn eval_denies_public_and_socket_owner_without_live_vault_authority() {
+    let (bridge, activation) = fixture();
+    activation
+        .set_live_bot_policy("socket-1", "owner", Some("kind:self"), Some(true))
+        .unwrap();
+    bridge
+        .ingest(&frame("eval-power", "=/>bot on", "owner", OWNER_JID, true))
+        .unwrap();
+    bridge
+        .ingest(&frame("eval-socket", "=/>bot --mod on", "owner", OWNER_JID, true))
+        .unwrap();
+    bridge
+        .ingest(&frame("eval-group", "=/>bot group on", "owner", OWNER_JID, true))
+        .unwrap();
+    for (id, actor, chat, own) in [
+        ("eval-public", READER, GROUP, false),
+        ("eval-self", "owner", OWNER_JID, true),
+        ("eval-owner-group", "owner", GROUP, true),
+    ] {
+        assert!(bridge
+            .ingest(&frame(id, "=/>eval 2+2", actor, chat, own))
+            .is_err());
+    }
+}

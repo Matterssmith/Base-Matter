@@ -3578,7 +3578,7 @@ Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 `=/>eval` ejecuta expresiones o bloques JavaScript (inspirado en la interfaz de Aura Reed, `cmd/system/eval.ts`), fuera del proceso del bot. No entrega el socket, el sistema de archivos, credenciales ni el entorno al código. Requiere Linux con Node en /usr/bin/node, bubblewrap con --disable-userns, espacios de nombres de usuario habilitados, util-linux (prlimit) y coreutils (timeout). Si el aislamiento no arranca, no hay ejecución alternativa.
 
-Deshabilitado por defecto. Configurar el entorno del controlador (y reiniciarlo) con MATTER_EVAL_ENABLED=1, MATTER_EVAL_DEVELOPER_JIDS=<JID exacto separado por comas> (opcional, además de los owners globales verificados por Vault), MATTER_EVAL_GROUP_JID=<grupo de pruebas exacto> (opcional; sin esto solo privados). No concede roles globales al colaborador; respeta políticas de activación y protección contra replay. No utilizar números/IDs sin verificación. El provider solo ejecuta después del ACK específico del controlador; no se habilita en piloto de solo lectura.
+Eval solo está autorizado para los owners globales activos de Vault (principal y secundario; este último es el co-owner actualmente representable por la autoridad global). Funciona en chats privados y grupos activos, sin MATTER_EVAL_ENABLED, MATTER_EVAL_DEVELOPER_JIDS ni MATTER_EVAL_GROUP_JID. Los administradores de WhatsApp, propietarios locales sin autoridad global y JID configurados no conceden acceso. La comprobación es fresca, con rechazo si Vault falta o deniega, y protección contra replay. No se ejecuta en piloto read-only. Se mantiene el aislamiento del proceso.
 
 Ejemplos:
 - `=/>eval 2+2`

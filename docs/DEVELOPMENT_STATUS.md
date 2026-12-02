@@ -1,3 +1,7 @@
+## 2026-12-01 — Reparación de permisos Eval
+
+El log del propietario muestra IPC DENEGADO antes de ejecutar JavaScript. Se elimina el opt-in y las listas de JID/ grupo del Eval; exclusivamente owners globales activos (principal/secundario) verificados por Vault, en chat habilitado. No hay elevación para admins ni fallback local. Se reconoce el verbo en consola sin imprimir código. Prueba negativa del bridge sin autoridad Vault añadida. CI del commit previo: compilación, tests y Clippy del núcleo pasan, verificación de continuidad falla; se actualizan los cuatro documentos. CI del nuevo commit e idkbot pendientes. README revisados: 2/2. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-01 — LuferOS Rich HTML b91d902
 
 Se fija el SDK b91d902fddd1eb8856dadc2d64911d700bab4dab, con send_ai_rich y el encapsulado bot_forwarded_message; las tres rutas HTML usan el sender upstream con identidad propia autenticada, opciones de cita y metadatos generados por el SDK, sin nodo bot que causa 479. Se adapta el overlay code-only al nuevo socket (12 sustituciones comprobadas por coincidencia exacta y ausencia de ruta QR). Se preserva el handshake Matter y se deshabilita el companion-finish automático duplicado del SDK; el overlay anterior queda en caché separado. No se cambia sesión, no se solicita vinculación, ni se afirma visualización. Se ajustan pruebas Protobuf. Compilación, regresión de autenticación y render real en privado/grupo pendientes. README revisados: 2/2. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
