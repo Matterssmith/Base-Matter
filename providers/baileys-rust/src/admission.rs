@@ -30,10 +30,10 @@ pub fn canonical_user(jid: &str) -> Option<String> {
 /// Extract only original, non-edited text.
 pub fn message_text(message: &WaMessage) -> Option<&str> {
     let proto = message.message.as_ref()?;
-    if proto.protocol_message.is_some() {
+    if proto.protocol_message.is_some() || proto.edited_message.is_some() {
         return None;
     }
-    if proto.interactive_response_message.is_some() || proto.buttons_response_message.is_some() || proto.list_response_message.is_some() || proto.template_button_reply_message.is_some() {
+    if crate::ui::response_content(proto).is_some() {
         return crate::ui::selected_command(proto);
     }
     proto.conversation.as_deref().or_else(|| {

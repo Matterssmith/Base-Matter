@@ -84,27 +84,67 @@ pub fn button_command(id: &str) -> Option<&'static str> {
 
 #[derive(Deserialize)]
 struct Selection {
-    #[serde(alias = "selectedRowId", alias = "selected_row_id", alias = "selectedId", alias = "selectedButtonId")]
+    #[serde(
+        alias = "selectedRowId",
+        alias = "selected_row_id",
+        alias = "rowId",
+        alias = "row_id",
+        alias = "selectedId",
+        alias = "selected_id",
+        alias = "selectedButtonId",
+        alias = "selected_button_id"
+    )]
     id: String,
+}
+
+/// Unwrap only original interactive responses, never edits or quoted text.
+pub(crate) fn response_content(mut message: &Message) -> Option<&Message> {
+    for depth in 0..=5 {
+        if message.protocol_message.is_some() || message.edited_message.is_some() {
+            return None;
+        }
+        if message.interactive_response_message.is_some()
+            || message.buttons_response_message.is_some()
+            || message.list_response_message.is_some()
+            || message.template_button_reply_message.is_some()
+        {
+            return Some(message);
+        }
+        if depth == 5 {
+            return None;
+        }
+        let wrapper = message.ephemeral_message.as_ref()
+            .or_else(|| message.view_once_message.as_ref())
+            .or_else(|| message.view_once_message_v2.as_ref())
+            .or_else(|| message.view_once_message_v2_extension.as_ref())?;
+        message = std::borrow::Borrow::<Message>::borrow(wrapper.message.as_ref()?);
+    }
+    None
 }
 
 /// Treat all selections as untrusted IDs, not free-form command strings.
 pub fn selected_command(message: &Message) -> Option<&'static str> {
-    if message.protocol_message.is_some() {
-        return None;
-    }
+    let message = response_content(message)?;
     if let Some(response) = &message.interactive_response_message {
         let interactive_response_message::InteractiveResponseMessage::NativeFlowResponseMessage(flow) =
             response.interactive_response_message.as_ref()?;
         if !matches!(flow.name.as_deref(), None | Some("quick_reply" | "single_select")) {
+            eprintln!("MATTER_BAILEYS_SELECTION=UNSUPPORTED_FLOW");
             return None;
         }
-        let raw = flow.params_json.as_deref()?;
-        if raw.len() > 2048 {
+        let Some(raw) = flow.params_json.as_deref().filter(|raw| raw.len() <= 2048) else {
+            eprintln!("MATTER_BAILEYS_SELECTION=MISSING_OR_OVERSIZE_PARAMS");
             return None;
+        };
+        let Ok(selection) = serde_json::from_str::<Selection>(raw) else {
+            eprintln!("MATTER_BAILEYS_SELECTION=INVALID_PARAMS");
+            return None;
+        };
+        let command = button_command(&selection.id);
+        if command.is_none() {
+            eprintln!("MATTER_BAILEYS_SELECTION=UNKNOWN_ID");
         }
-        let selection: Selection = serde_json::from_str(raw).ok()?;
-        return button_command(&selection.id);
+        return command;
     }
     if let Some(response) = &message.buttons_response_message {
         return button_command(response.selected_button_id.as_deref()?);
@@ -355,5 +395,35 @@ mod tests {
         assert_eq!(selected_command(&message(r#"{"selectedButtonId":"matter.test.row.native.audio"}"#, "quick_reply")), Some("=/>test ack row audio"));
         assert_eq!(selected_command(&message(r#"{"selectedRowId":"matter.test.one"}"#, "single_select")), Some("=/>test ack ui one"));
         assert!(selected_command(&message(r#"{"id":"matter.test.row.native.audio","selectedButtonId":"matter.test.row.native.mp4"}"#, "quick_reply")).is_none());
+        for (params, expected) in [
+            (r#"{"row_id":"matter.test.one"}"#, "=/>test ack ui one"),
+            (r#"{"rowId":"matter.test.two"}"#, "=/>test ack ui two"),
+            (r#"{"selected_id":"matter.read.menu.web"}"#, "=/>menu web"),
+            (r#"{"selected_row_id":"matter.read.menu.buttons"}"#, "=/>menu buttons"),
+        ] {
+            let original = message(params, "single_select");
+            assert_eq!(selected_command(&original), Some(expected));
+            let wrapped = Message {
+                ephemeral_message: Some(baileys_rs::proto::message::FutureProofMessage {
+                    message: Some(original.clone().into()),
+                }.into()),
+                ..Default::default()
+            };
+            assert_eq!(selected_command(&wrapped), Some(expected));
+            let incoming = baileys_rs::types::WaMessage {
+                message: Some(wrapped),
+                ..Default::default()
+            };
+            assert_eq!(crate::admission::message_text(&incoming), Some(expected));
+            let edited = Message {
+                edited_message: Some(baileys_rs::proto::message::FutureProofMessage {
+                    message: Some(original.into()),
+                }.into()),
+                ..Default::default()
+            };
+            assert!(selected_command(&edited).is_none());
+        }
+        assert!(selected_command(&message(r#"{"id":"matter.test.one","row_id":"matter.test.two"}"#, "single_select")).is_none());
+        assert!(selected_command(&message(r#"{"row_id":"=/>restart"}"#, "single_select")).is_none());
     }
 }
