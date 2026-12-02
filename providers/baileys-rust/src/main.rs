@@ -1663,33 +1663,22 @@ async fn run() -> Result<u8> {
     result.map(|_| restart_code)
 }
 
-// Tune only Matter's Baileys runtime, not the host or another bot.
-fn runtime_workers(value: Option<&str>) -> Result<usize> {
-    match value {
-        None => Ok(4),
-        Some("2") => Ok(2),
-        Some("3") => Ok(3),
-        Some("4") => Ok(4),
-        Some(_) => bail!("MATTER_BAILEYS_TOKIO_WORKERS must be 2, 3 or 4"),
-    }
+// Use all logical CPUs available to this process, without a fixed worker cap.
+fn runtime_workers(available: Option<usize>) -> usize {
+    available.unwrap_or(1).max(1)
 }
 
 fn main() -> std::process::ExitCode {
-    let configured = match env::var("MATTER_BAILEYS_TOKIO_WORKERS") {
-        Ok(value) => Some(value),
-        Err(env::VarError::NotPresent) => None,
-        Err(_) => {
-            eprintln!("MATTER_BAILEYS_TOKIO=INVALID_CONFIGURATION");
-            return std::process::ExitCode::FAILURE;
-        }
-    };
-    let workers = match runtime_workers(configured.as_deref()) {
-        Ok(workers) => workers,
-        Err(_) => {
-            eprintln!("MATTER_BAILEYS_TOKIO=INVALID_CONFIGURATION; expected 2, 3 or 4");
-            return std::process::ExitCode::FAILURE;
-        }
-    };
+    let available = std::thread::available_parallelism().ok().map(|n| n.get());
+    let workers = runtime_workers(available);
+    // A legacy fixed worker setting must not silently defeat automatic selection.
+    if env::var_os("MATTER_BAILEYS_TOKIO_WORKERS").is_some() {
+        eprintln!("MATTER_BAILEYS_TOKIO_LEGACY_OVERRIDE=IGNORED");
+    }
+    if available.is_none() {
+        eprintln!("MATTER_BAILEYS_TOKIO_CPU_DETECTION=UNAVAILABLE; using one worker");
+    }
+    eprintln!("MATTER_BAILEYS_TOKIO_MODE=AUTO");
     let runtime = match tokio::runtime::Builder::new_multi_thread()
         .worker_threads(workers)
         .enable_all()
@@ -1716,20 +1705,23 @@ mod tests {
     use super::*;
 
     #[test]
-    fn tokio_workers_are_bounded_and_default_to_four() {
-        assert_eq!(runtime_workers(None).unwrap(), 4);
-        for count in 2..=4 {
-            let configured = count.to_string();
-            let workers = runtime_workers(Some(&configured)).unwrap();
+    fn tokio_workers_use_all_available_parallelism_without_a_fixed_cap() {
+        assert_eq!(runtime_workers(None), 1);
+        assert_eq!(runtime_workers(Some(0)), 1);
+        for count in [1, 2, 4, 8, 16, 64, 128, 256] {
+            assert_eq!(runtime_workers(Some(count)), count);
+        }
+    }
+
+    #[test]
+    fn tokio_runtime_uses_the_selected_worker_count() {
+        for count in [1, 2, 4, 8] {
             let runtime = tokio::runtime::Builder::new_multi_thread()
-                .worker_threads(workers)
+                .worker_threads(runtime_workers(Some(count)))
                 .enable_all()
                 .build()
                 .unwrap();
             assert_eq!(runtime.metrics().num_workers(), count);
-        }
-        for invalid in ["", "0", "1", "5", "64", " 4", "auto"] {
-            assert!(runtime_workers(Some(invalid)).is_err());
         }
     }
 
