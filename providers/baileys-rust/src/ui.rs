@@ -11,15 +11,22 @@ use serde::Deserialize;
 use serde_json::json;
 use std::collections::HashSet;
 
+pub fn valid_test_ack(family: &str, selection: &str) -> bool {
+    matches!((family, selection), ("row" | "legacy", "audio" | "mp4" | "link") | ("ui", "a" | "b" | "one" | "two"))
+}
+
 pub fn button_command(id: &str) -> Option<&'static str> {
     match id {
-        "matter.test.row.audio" => Some("=/>test ack audio"),
-        "matter.test.row.mp4" => Some("=/>test ack mp4"),
-        "matter.test.row.link" => Some("=/>test ack link"),
-        "matter.test.a" => Some("=/>test ack a"),
-        "matter.test.b" => Some("=/>test ack b"),
-        "matter.test.one" => Some("=/>test ack one"),
-        "matter.test.two" => Some("=/>test ack two"),
+        "matter.test.row.legacy.audio" => Some("=/>test ack legacy audio"),
+        "matter.test.row.legacy.mp4" => Some("=/>test ack legacy mp4"),
+        "matter.test.row.legacy.link" => Some("=/>test ack legacy link"),
+        "matter.test.row.native.audio" => Some("=/>test ack row audio"),
+        "matter.test.row.native.mp4" => Some("=/>test ack row mp4"),
+        "matter.test.row.native.link" => Some("=/>test ack row link"),
+        "matter.test.a" => Some("=/>test ack ui a"),
+        "matter.test.b" => Some("=/>test ack ui b"),
+        "matter.test.one" => Some("=/>test ack ui one"),
+        "matter.test.two" => Some("=/>test ack ui two"),
         "matter.read.status" => Some("=/>status"),
         "matter.read.ping" => Some("=/>ping"),
         "matter.read.menu" => Some("=/>menu"),
@@ -144,7 +151,7 @@ pub fn native_ui_probe() -> Message {
 /// IDs, with NativeFlow metadata supplied by the SDK.
 pub fn native_row_probe() -> Message {
     card("🧪 Tarjeta de prueba (NativeFlow)\nElige Audio, MP4 o Enlace. No hay descargas.".into(),
-        [("Audio", "matter.test.row.audio"), ("MP4", "matter.test.row.mp4"), ("Enlace", "matter.test.row.link")]
+        [("Audio", "matter.test.row.native.audio"), ("MP4", "matter.test.row.native.mp4"), ("Enlace", "matter.test.row.native.link")]
             .into_iter().map(|(label, id)| NativeButtonInput::QuickReply {
                 display_text: label.into(), id: id.into(),
             }).collect())
@@ -168,9 +175,9 @@ pub fn legacy_row_probe() -> Message {
             footer_text: Some("Matter-Bot · diagnóstico".into()),
             header_type: Some(buttons_message::HeaderType::Empty as i32),
             buttons: vec![
-                response("matter.test.row.audio", "Audio"),
-                response("matter.test.row.mp4", "MP4"),
-                response("matter.test.row.link", "Enlace"),
+                response("matter.test.row.legacy.audio", "Audio"),
+                response("matter.test.row.legacy.mp4", "MP4"),
+                response("matter.test.row.legacy.link", "Enlace"),
             ],
             ..Default::default()
         }.into()),
@@ -255,8 +262,8 @@ mod tests {
         };
         assert_eq!(flow.buttons.len(), 3);
         for (button, id, command) in [
-            (&flow.buttons[0], "matter.test.a", "=/>test ack a"),
-            (&flow.buttons[1], "matter.test.b", "=/>test ack b"),
+            (&flow.buttons[0], "matter.test.a", "=/>test ack ui a"),
+            (&flow.buttons[1], "matter.test.b", "=/>test ack ui b"),
         ] {
             assert_eq!(button.name.as_deref(), Some("quick_reply"));
             let params: serde_json::Value = serde_json::from_str(button.button_params_json.as_deref().unwrap()).unwrap();
@@ -267,8 +274,8 @@ mod tests {
         let params: serde_json::Value = serde_json::from_str(flow.buttons[2].button_params_json.as_deref().unwrap()).unwrap();
         assert_eq!(params["sections"][0]["rows"][0]["id"], "matter.test.one");
         assert_eq!(params["sections"][0]["rows"][1]["id"], "matter.test.two");
-        assert_eq!(button_command("matter.test.one"), Some("=/>test ack one"));
-        assert_eq!(button_command("matter.test.two"), Some("=/>test ack two"));
+        assert_eq!(button_command("matter.test.one"), Some("=/>test ack ui one"));
+        assert_eq!(button_command("matter.test.two"), Some("=/>test ack ui two"));
     }
 
     #[test]
@@ -280,12 +287,24 @@ mod tests {
             panic!("wrong native payload");
         };
         assert_eq!(flow.buttons.len(), 3);
-        for (button, id) in flow.buttons.iter().zip(["matter.test.row.audio", "matter.test.row.mp4", "matter.test.row.link"]) {
+        for (button, id) in flow.buttons.iter().zip(["matter.test.row.native.audio", "matter.test.row.native.mp4", "matter.test.row.native.link"]) {
             assert_eq!(button.name.as_deref(), Some("quick_reply"));
             let params: serde_json::Value = serde_json::from_str(button.button_params_json.as_deref().unwrap()).unwrap();
             assert_eq!(params["id"], id);
             assert!(button_command(id).is_some());
         }
+    }
+
+    #[test]
+    fn ack_families_are_disjoint() {
+        assert!(valid_test_ack("row", "audio"));
+        assert!(valid_test_ack("legacy", "audio"));
+        assert!(valid_test_ack("ui", "a"));
+        assert!(!valid_test_ack("row", "a"));
+        assert!(!valid_test_ack("ui", "audio"));
+        assert!(!valid_test_ack("legacy", "one"));
+        assert!(button_command("matter.test.row.audio").is_none());
+        assert_ne!(button_command("matter.test.row.native.audio"), button_command("matter.test.row.legacy.audio"));
     }
 
     #[test]
@@ -296,9 +315,9 @@ mod tests {
         let row = decoded.buttons_message.unwrap();
         assert_eq!(row.buttons.len(), 3);
         for (button, (label, id, command)) in row.buttons.iter().zip([
-            ("Audio", "matter.test.row.audio", "=/>test ack audio"),
-            ("MP4", "matter.test.row.mp4", "=/>test ack mp4"),
-            ("Enlace", "matter.test.row.link", "=/>test ack link"),
+            ("Audio", "matter.test.row.legacy.audio", "=/>test ack legacy audio"),
+            ("MP4", "matter.test.row.legacy.mp4", "=/>test ack legacy mp4"),
+            ("Enlace", "matter.test.row.legacy.link", "=/>test ack legacy link"),
         ]) {
             assert_eq!(button.button_id.as_deref(), Some(id));
             assert_eq!(button.button_text.as_ref().unwrap().display_text.as_deref(), Some(label));
@@ -333,8 +352,8 @@ mod tests {
         assert!(selected_command(&message(r#"{"id":"=/>restart"}"#, "quick_reply")).is_none());
         assert!(selected_command(&message(r#"{"id":"matter.read.ping","id":"matter.read.status"}"#, "quick_reply")).is_none());
         assert!(selected_command(&message(r#"{"id":"matter.read.ping"}"#, "cta_url")).is_none());
-        assert_eq!(selected_command(&message(r#"{"selectedButtonId":"matter.test.row.audio"}"#, "quick_reply")), Some("=/>test ack audio"));
-        assert_eq!(selected_command(&message(r#"{"selectedRowId":"matter.test.one"}"#, "single_select")), Some("=/>test ack one"));
-        assert!(selected_command(&message(r#"{"id":"matter.test.row.audio","selectedButtonId":"matter.test.row.mp4"}"#, "quick_reply")).is_none());
+        assert_eq!(selected_command(&message(r#"{"selectedButtonId":"matter.test.row.native.audio"}"#, "quick_reply")), Some("=/>test ack row audio"));
+        assert_eq!(selected_command(&message(r#"{"selectedRowId":"matter.test.one"}"#, "single_select")), Some("=/>test ack ui one"));
+        assert!(selected_command(&message(r#"{"id":"matter.test.row.native.audio","selectedButtonId":"matter.test.row.native.mp4"}"#, "quick_reply")).is_none());
     }
 }
