@@ -1,3 +1,7 @@
+## 2026-12-02 — Eval JavaScript secundario y compatibilidad AIRich
+
+Rust permanece predeterminado; `=/>eval rust`, `=/>eval js` / `javascript` y `=/>eval engines` seleccionan motor o ayuda. Node.js del sistema (/usr/bin/node) se ejecuta en Bubblewrap obligatorio, sin red, HOME real, Vault, auth ni checkout; límites de CPU, memoria por proceso, tiempo y salida. Se incluye un adaptador local para el import exacto `baileys/lib/Builders/ai-rich.js`: solo título, pie, una sección HTML FOA con trusted_sources vacío y envío al chat actual citado mediante referencias opacas. No instala Baileys JS, no entrega el socket real ni abre otra sesión. El worker prepara una acción; Rust valida estructura exacta y usa add_raw_section del SDK fijado, con ACK/render sin verificar. No es una reproducción del transporte JS upstream. Pruebas de selector y frontera añadidas; CI y host pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-02 — Reparar autorización IPC del Owner principal
 
 Eval confirmado en idkbot; Exec denegado antes de Cargo incluso tras actualizar Vault a 78502a0 (15 pruebas locales aprobadas). Se admite únicamente el registro exacto primary-owner-check-v1 en el cliente IPC, que antes lo rechazaba localmente. Se conserva la comprobación autenticada de slot 1, sin cache, sin permisos nuevos ni cambios de roles, sesión o aislamiento. Regresión verifica llegada a transporte ausente y rechazo de registros desconocidos. CI y activación real pendientes. README revisados. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

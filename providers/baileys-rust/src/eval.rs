@@ -125,9 +125,139 @@ fn artifacts() -> Result<(PathBuf, Artifacts)> {
     Ok((target, sdk))
 }
 
+
+// JavaScript runs separately from Rust and has no access to the live SDK/socket.
+const JS_WORKER: &str = include_str!("eval_js_worker.cjs");
+const JS_AIRICH: &str = include_str!("eval_js_airich.cjs");
+const JS_BOOTSTRAP: &str = r#"
+set -eu
+mkdir -p /work/node_modules/baileys/lib/Builders
+printf '%s' "$1" > /work/worker.cjs
+printf '%s' "$2" > /work/node_modules/baileys/lib/Builders/ai-rich.js
+exec /usr/bin/node --max-old-space-size=96 --jitless --no-warnings /work/worker.cjs
+"#;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Engine { Rust, JavaScript }
+
+fn engine_command(code: &str) -> (Engine, &str) {
+    let mut parts = code.splitn(2, char::is_whitespace);
+    match parts.next() {
+        Some("js" | "javascript") => (Engine::JavaScript, parts.next().unwrap_or("").trim()),
+        Some("rust") => (Engine::Rust, parts.next().unwrap_or("").trim()),
+        _ => (Engine::Rust, code),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct JsOutput {
+    result: String,
+    action: Option<Value>,
+}
+
+fn parse_js_output(output: &[u8]) -> Result<Evaluated> {
+    let response: JsOutput = serde_json::from_slice(output)
+        .map_err(|_| anyhow!("Resultado JavaScript inválido"))?;
+    match response.action {
+        None => Ok(Evaluated::Text(bounded(&response.result))),
+        Some(mut action) => {
+            let object = action.as_object_mut().ok_or_else(|| anyhow!("Acción JavaScript inválida"))?;
+            if object.get("kind").and_then(Value::as_str) != Some("airich")
+                || object.contains_key("result") {
+                bail!("Acción JavaScript no permitida");
+            }
+            object.insert("result".into(), Value::String(bounded(&response.result)));
+            // The independent typed validator below checks every field again.
+            serde_json::from_value::<Action>(action.clone())
+                .map_err(|_| anyhow!("Acción JavaScript inválida"))?;
+            Ok(Evaluated::Action(action))
+        }
+    }
+}
+
+// Only the exact HTML section family accepted by this adapter is forwarded.
+// No arbitrary protobuf, bot metadata, URLs, recipients or trust declarations.
+fn valid_airich_section(section: &Value) -> bool {
+    let Some(html) = section.pointer("/view_model/primitive/payload").and_then(Value::as_str) else {
+        return false;
+    };
+    valid(html, 2048) && section == &json!({
+        "view_model": {
+            "__typename": "GenAISingleLayoutViewModel",
+            "primitive": {
+                "__typename": "FOAHtmlPrimitiveDemoDONOTUSE",
+                "trusted_sources": [],
+                "payload": html
+            }
+        }
+    })
+}
+
+fn evaluate_js(code: &str, group: bool, progress: tokio::sync::mpsc::Sender<String>) -> Result<Evaluated> {
+    if code.is_empty() || code.len() > 4000 || code.contains('\0') {
+        bail!("Uso: =/>eval js <expresión o bloque JavaScript>");
+    }
+    if !Path::new("/usr/bin/node").is_file() {
+        bail!("JavaScript no disponible: requiere Node.js del sistema en /usr/bin/node");
+    }
+    let _ = progress.try_send("Verificando aislamiento JavaScript".into());
+    let mut child = Command::new("/usr/bin/timeout").env_clear().args([
+        "--kill-after=1s", "8s", "/usr/bin/prlimit",
+        "--cpu=5", "--nproc=64", "--nofile=64", "--fsize=1048576",
+        "--as=3221225472", "--", "/usr/bin/bwrap", "--unshare-all",
+        "--unshare-user", "--disable-userns", "--die-with-parent", "--new-session",
+        "--clearenv", "--cap-drop", "ALL",
+        "--ro-bind", "/usr/bin", "/usr/bin",
+        "--ro-bind", "/usr/lib", "/usr/lib",
+        "--ro-bind-try", "/usr/lib64", "/usr/lib64",
+        "--ro-bind-try", "/usr/share/nodejs", "/usr/share/nodejs",
+        "--symlink", "usr/bin", "/bin",
+        "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
+        "--proc", "/proc", "--dev", "/dev", "--size", "16777216", "--tmpfs", "/work",
+        "--setenv", "PATH", "/usr/bin", "--setenv", "HOME", "/work",
+        "--setenv", "TMPDIR", "/work", "--setenv", "LANG", "C",
+        "--remount-ro", "/", "--chdir", "/work", "--", "/usr/bin/sh", "-c",
+        JS_BOOTSTRAP, "matter-js", JS_WORKER, JS_AIRICH,
+    ]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
+        .spawn().map_err(|_| anyhow!("Aislamiento JavaScript no disponible; no se ejecutó"))?;
+    let _ = progress.try_send("Ejecutando JavaScript en aislamiento".into());
+    let stderr = child.stderr.take().ok_or_else(|| anyhow!("JavaScript stderr no disponible"))?;
+    let diagnostics = std::thread::spawn(move || {
+        capture_output(stderr, 4096).map(|(data, _)| data).unwrap_or_default()
+    });
+    let result = (|| -> Result<(Vec<u8>, bool)> {
+        let input = serde_json::to_vec(&json!({"code": code, "group": group}))?;
+        child.stdin.take().ok_or_else(|| anyhow!("JavaScript stdin no disponible"))?.write_all(&input)?;
+        Ok(capture_output(child.stdout.take().ok_or_else(|| anyhow!("JavaScript stdout no disponible"))?, 8192)?)
+    })();
+    if result.is_err() { let _ = child.kill(); }
+    let status = child.wait()?;
+    let stderr = diagnostics.join().unwrap_or_default();
+    let (output, truncated) = result?;
+    match status.code() {
+        Some(0) if !truncated => parse_js_output(&output),
+        Some(0) => bail!("Resultado JavaScript excede el límite"),
+        Some(124 | 137) => bail!("Eval JavaScript agotó el tiempo de aislamiento"),
+        _ => {
+            // Never transmit raw sandbox diagnostics or host paths.
+            let detail = String::from_utf8_lossy(&stderr);
+            let cause = if detail.contains("Operation not permitted") || detail.contains("Permission denied") {
+                "permisos o namespaces"
+            } else if detail.contains("not found") || detail.contains("No such file") {
+                "dependencia no disponible"
+            } else {
+                "error de JavaScript o aislamiento"
+            };
+            bail!("JavaScript no completado: {cause}; sin ejecución alternativa")
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
 enum Action {
+    Airich { title: String, footer: String, section: Value, result: String },
     Html { title: String, footer: String, html: String },
     Native { title: String, footer: String, html: String, url: String, disclaimer: String },
     Selector { body: String, title: String, first: String, second: String, wrap: bool },
@@ -306,15 +436,29 @@ fn evaluate(code: &str, group: bool, progress: tokio::sync::mpsc::Sender<String>
 
 pub async fn run(messages: &MessagesSocket, chat: &str, original: &WaMessage, code: &str,
     html_enabled: bool, buttons_enabled: bool, progress: tokio::sync::mpsc::Sender<String>) -> Result<Outcome> {
+    if code == "engines" {
+        let js = if Path::new("/usr/bin/node").is_file() { "Node.js presente; aislamiento por comprobar" } else { "Node.js no instalado en /usr/bin/node" };
+        return Ok(Outcome { report: format!("Motor predeterminado: Rust nativo\nJavaScript: {js}\nUso: =/>eval rust <código> | =/>eval js <código>\nAIRich: adaptador local limitado; no SDK JS completo"), sent: None });
+    }
+    let (engine, code) = engine_command(code);
     if code.is_empty() {
-        return Ok(Outcome { report: "Motor: Rust nativo\nUso: =/>eval <Rust>\nEjemplo: =/>eval api::help()\nÁmbito: chat actual; aislamiento requerido".into(), sent: None });
+        let report = match engine {
+            Engine::Rust => "Motor: Rust nativo\nUso: =/>eval <Rust>\nEjemplo: =/>eval api::help()\nAlternativa: =/>eval js <JavaScript>\nMotores: =/>eval engines\nÁmbito: chat actual; aislamiento requerido",
+            Engine::JavaScript => "Motor: JavaScript (Node.js aislado)\nUso: =/>eval js <expresión o bloque>\nEjemplo: =/>eval js 2+2\nAIRich: adaptador local de sección HTML; sin socket real",
+        };
+        return Ok(Outcome { report: report.into(), sent: None });
     }
     let code = code.to_owned();
     let group = chat.ends_with("@g.us");
     let worker_progress = progress.clone();
-    let result = tokio::task::spawn_blocking(move || evaluate(&code, group, worker_progress)).await
-        .map_err(|_| anyhow!("Worker Eval no disponible"))??;
-    let _ = progress.try_send("Evaluacion Rust terminada; validando resultado".into());
+    let result = tokio::task::spawn_blocking(move || match engine {
+        Engine::Rust => evaluate(&code, group, worker_progress),
+        Engine::JavaScript => evaluate_js(&code, group, worker_progress),
+    }).await.map_err(|_| anyhow!("Worker Eval no disponible"))??;
+    let _ = progress.try_send(match engine {
+        Engine::Rust => "Evaluacion Rust terminada; validando resultado",
+        Engine::JavaScript => "Evaluacion JavaScript terminada; validando resultado",
+    }.into());
     let action = match result {
         Evaluated::Text(text) => return Ok(Outcome {
             report: format!("Estado: Completado\nResultado: {text}"), sent: None,
@@ -328,7 +472,20 @@ pub async fn run(messages: &MessagesSocket, chat: &str, original: &WaMessage, co
         quoted: Some(Box::new(original.clone())),
         ..Default::default()
     };
+    let mut js_return = None;
     let (sent, family) = match action {
+        Action::Airich { title, footer, section, result } => {
+            if !html_enabled || !valid(&title,128) || !valid(&footer,128)
+                || !valid_airich_section(&section) || result.len() > 1003 {
+                bail!("AIRich deshabilitado o sección no válida");
+            }
+            let builder = AiRichBuilder::new().title(title).footer(footer).add_raw_section(section);
+            let sent = tokio::time::timeout(Duration::from_secs(20),
+                messages.send_ai_rich(chat,&builder,opts)).await?
+                .map_err(|_| anyhow!("SDK Rust rechazó AIRich"))?;
+            js_return = Some(result);
+            (sent, "HTML_TEST")
+        }
         Action::Html { title, footer, html } => {
             if !html_enabled || !valid(&title,128) || !valid(&footer,128) || !valid(&html,2048) {
                 bail!("HTML deshabilitado o parámetros no válidos");
@@ -374,13 +531,34 @@ pub async fn run(messages: &MessagesSocket, chat: &str, original: &WaMessage, co
             (sent, "UI_TEST")
         }
     };
-    Ok(Outcome { report: "Estado: SDK aceptó el envío\nResultado: ACK y visualización sin verificar".into(),
-        sent: Some((sent, family)) })
+    let mut report = "Estado: SDK aceptó el envío\nResultado: ACK y visualización sin verificar".to_owned();
+    if let Some(value) = js_return {
+        report.push_str(&format!("\nRetorno JavaScript: {value}"));
+    }
+    Ok(Outcome { report, sent: Some((sent, family)) })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn javascript_engine_and_exact_section_are_bounded() {
+        assert_eq!(engine_command("2+2"), (Engine::Rust, "2+2"));
+        assert_eq!(engine_command("rust 2+2"), (Engine::Rust, "2+2"));
+        assert_eq!(engine_command("js\nreturn 4;"), (Engine::JavaScript, "return 4;"));
+        assert_eq!(engine_command("javascript 2+2"), (Engine::JavaScript, "2+2"));
+        let section = json!({"view_model":{"__typename":"GenAISingleLayoutViewModel",
+            "primitive":{"__typename":"FOAHtmlPrimitiveDemoDONOTUSE","trusted_sources":[],"payload":"<p>Hola</p>"}}});
+        assert!(valid_airich_section(&section));
+        let mut bad = section.clone();
+        bad["view_model"]["primitive"]["trusted_sources"] = json!(["untrusted"]);
+        assert!(!valid_airich_section(&bad));
+        assert!(parse_js_output(br#"{"result":"4"}"#).is_ok());
+        assert!(parse_js_output(br#"{"result":"x","action":{"kind":"shell"}}"#).is_err());
+        let output = json!({"result":"AIRich enviado","action":{"kind":"airich","title":"Test","footer":"Eval","section":section}});
+        assert!(matches!(parse_js_output(&serde_json::to_vec(&output).unwrap()).unwrap(), Evaluated::Action(_)));
+    }
 
     #[test]
     fn native_source_uses_rust_and_preserves_expression() {
