@@ -118,6 +118,36 @@ mod tests {
     use super::*;
 
     #[test]
+    fn embedded_sheet_control_is_offline_and_bounded() {
+        let config: Value =
+            serde_json::from_str(include_str!("../rich/metadata.json")).unwrap();
+        let revision = config["sdk_revision"].as_str().unwrap();
+        assert!(include_str!("../Cargo.toml").contains(revision));
+        assert_eq!(config["research"]["sheet"], "offline_only");
+        let html = include_str!("../rich/assets/demo.html");
+        assert!(html.len() <= eval_html_limit());
+        let builder = AiRichBuilder::new()
+            .bot_jid("")
+            .add_markdown_section("Matter: control offline")
+            .add_embedded_screen_html("Demo", "Control", html, "", Vec::new());
+        let payload = builder.build_payload_value();
+        assert_eq!(
+            payload["sections"][0]["view_model"]["primitive"]["__typename"],
+            config["types"]["markdown"]
+        );
+        assert_eq!(
+            payload["embedded_screens"][0]["content"][0]["__typename"],
+            config["types"]["sheet"]
+        );
+        assert_eq!(
+            payload["embedded_screens"][0]["content"][0]["tabs"][0]["sections"][0]
+                ["view_model"]["primitive"]["payload"],
+            html
+        );
+        assert!(within_budget(&builder));
+    }
+
+    #[test]
     fn sections_match_pinned_sdk_and_legacy_adapter_normalizes() {
         let html = "<p>Control</p>";
         for url in [None, Some("")] {
