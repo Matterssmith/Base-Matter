@@ -163,10 +163,13 @@ fn safe_text(text: &str, max: usize) -> bool {
 }
 
 fn card(body: String, buttons: Vec<NativeButtonInput>) -> Message {
+    // Single-select cards need the compatibility envelope. Keep plain quick
+    // replies on their existing path; this is not evidence of client rendering.
+    let wrap_view_once = buttons.iter().any(|button| matches!(button, NativeButtonInput::SingleSelect { .. }));
     build_interactive_message(&InteractiveInput {
         body: Some(body),
         buttons,
-        wrap_view_once: false,
+        wrap_view_once,
         ..Default::default()
     })
 }
@@ -180,8 +183,8 @@ pub fn native_ui_probe() -> Message {
         NativeButtonInput::SingleSelect {
             title: "Seleccionar".into(),
             sections: json!([{"title":"Prueba UI","rows":[
-                {"title":"Opción 1","id":"matter.test.one"},
-                {"title":"Opción 2","id":"matter.test.two"}
+                {"title":"Opción 1","id":"matter.test.one","description":"Acuse de la opción 1"},
+                {"title":"Opción 2","id":"matter.test.two","description":"Acuse de la opción 2"}
             ]}]),
         },
     ])
@@ -296,7 +299,10 @@ mod tests {
     #[test]
     fn ui_probe_contains_two_buttons_and_selector_with_known_ids() {
         let decoded = Message::decode(native_ui_probe().encode_to_vec().as_slice()).unwrap();
-        let native = decoded.interactive_message.unwrap().interactive_message.unwrap();
+        assert!(decoded.interactive_message.is_none());
+        assert_eq!(baileys_rs::utils::extract_experimental_nodes(&decoded)[0].tag, "biz");
+        let inner = decoded.view_once_message.unwrap().message.unwrap();
+        let native = inner.interactive_message.unwrap().interactive_message.unwrap();
         let interactive_message::InteractiveMessage::NativeFlowMessage(flow) = native else {
             panic!("wrong native payload");
         };
@@ -316,6 +322,31 @@ mod tests {
         assert_eq!(params["sections"][0]["rows"][1]["id"], "matter.test.two");
         assert_eq!(button_command("matter.test.one"), Some("=/>test ack ui one"));
         assert_eq!(button_command("matter.test.two"), Some("=/>test ack ui two"));
+    }
+
+    #[test]
+    fn navigation_selector_has_compatibility_envelope() {
+        for mode in ["classic", "buttons"] {
+            let cards = navigation_cards("Menu", mode, &[]).unwrap();
+            let decoded = Message::decode(cards.last().unwrap().encode_to_vec().as_slice()).unwrap();
+            assert!(decoded.interactive_message.is_none());
+            let nodes = baileys_rs::utils::extract_experimental_nodes(&decoded);
+            assert_eq!(nodes.len(), 1);
+            assert_eq!(nodes[0].tag, "biz");
+            let inner = decoded.view_once_message.unwrap().message.unwrap();
+            let interactive_message::InteractiveMessage::NativeFlowMessage(flow) =
+                inner.interactive_message.unwrap().interactive_message.unwrap() else {
+                    panic!("wrong selector payload");
+                };
+            assert_eq!(flow.buttons.len(), 1);
+            assert_eq!(flow.buttons[0].name.as_deref(), Some("single_select"));
+            let params: serde_json::Value = serde_json::from_str(
+                flow.buttons[0].button_params_json.as_deref().unwrap()
+            ).unwrap();
+            for row in params["sections"][0]["rows"].as_array().unwrap() {
+                assert!(button_command(row["id"].as_str().unwrap()).is_some());
+            }
+        }
     }
 
     #[test]

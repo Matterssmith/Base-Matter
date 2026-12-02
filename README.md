@@ -3554,3 +3554,10 @@ Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 CI 46495591640: Baileys-Rust offline y adaptador aprobaron; núcleo rechazado por tres diferencias de rustfmt en baileys_person.rs y Windows por import anyhow exclusivo de Unix. Se aplican las diferencias exactas y se mueve el import al módulo Unix sin deshabilitar Clippy ni modificar permisos, sesión o transporte. Nuevo CI y vinculación real pendientes. README revisados.
 
 Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+
+### Compatibilidad experimental de selectores (2026-12-01)
+
+Las tarjetas NativeFlow con `single_select` se envuelven en `viewOnceMessage` mediante el SDK, conservando los ID permitidos y el enrutamiento de permisos. Las tarjetas de respuestas rápidas sin selector no cambian. `=/>test ui` y los selectores de navegación requieren comprobación visual y selección real en WhatsApp, tanto en grupo como en privado. La captura del 1 de diciembre confirma que los dos probes HTML llegan como mensaje incompatible en el cliente; el ACK de transporte no demuestra renderizado. No se declara reparado el HTML ni se sustituye por texto o enlaces.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
