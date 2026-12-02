@@ -149,7 +149,7 @@ def git(root, args, **kwargs):
 
 def sandbox(op, archive, toolchain, vendor=None):
     args = [
-        "/usr/bin/bwrap", "--unshare-all", "--disable-userns",
+        "/usr/bin/bwrap", "--unshare-all", "--unshare-user", "--disable-userns",
         "--die-with-parent", "--new-session", "--clearenv", "--cap-drop", "ALL",
     ]
     if op == "fetch":
@@ -225,6 +225,7 @@ def execute(args, log, output=None):
                           stderr=subprocess.PIPE if output is not None else subprocess.STDOUT) as proc:
         stream = proc.stderr if output is not None else proc.stdout
         remaining = MIB
+        test_index = 0
         for chunk in iter(lambda: stream.readline(4096), b""):
             if remaining:
                 size = min(remaining, len(chunk))
@@ -233,6 +234,9 @@ def execute(args, log, output=None):
             if chunk.endswith(b"\n"):
                 status = progress_line(chunk)
                 if status:
+                    if status.startswith("Prueba: "):
+                        test_index += 1
+                        status = f"Prueba #{test_index}: " + status[8:]
                     event(status)
         return proc.wait()
 
@@ -354,6 +358,7 @@ def self_test():
             offline = sandbox("test", "/fixture/source", "/fixture/toolchain", "/fixture/vendor")
             fetch = sandbox("fetch", "/fixture/source", "/fixture/toolchain")
             self.assertIn("--unshare-all", offline)
+            self.assertIn("--unshare-user", offline)
             self.assertIn("--disable-userns", offline)
             self.assertIn("--remount-ro", offline)
             self.assertNotIn("--share-net", offline)

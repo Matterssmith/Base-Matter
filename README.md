@@ -3629,3 +3629,8 @@ Exec exige Linux sin root, Bubblewrap sin privilegios, Python 3.11+ y systemd de
 ## 2026-12-02 — Exec aislado y progreso editable
 
 Owner principal exclusivo para Exec; Eval requiere owner global. Se corrige el probe del sandbox (cinco argumentos finales, no cuatro), se transmiten solo eventos Cargo tipados, sin log crudo; se conserva el registro privado. Exec/Eval se programan como trabajo único y bloquean mantenimiento concurrente. Update informa fases reales, preserva el ACK final antes de activar y crea una continuación ante rechazo confirmado. Las respuestas de texto normales usan una página inicialmente visualmente vacía y luego edición; reacciones, HTML y botones conservan su protocolo. No se afirma indetectabilidad ni render confirmado. CI anterior: proveedor y Windows aprobados, pruebas del núcleo/Clippy aprobadas; fallaron probe sintético y registros de continuidad, corregidos aquí. Verificación del nuevo commit y prueba WhatsApp/aislamiento real pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+
+## 2026-12-02 — Conservación de progreso y límites explícitos
+
+El informe final de Exec/Eval conserva las filas de su página, crea una continuación si no cabe y declara eventos omitidos por límites. Las pruebas Cargo se numeran sin transmitir nombres privados ni stdout libre. Exec exige un namespace de usuario explícito. El texto inicial vacío es un formato de presentación, no una garantía de invisibilidad; la edición y sus metadatos siguen siendo observables. CI 46901692950: núcleo, rustfmt, pruebas, Clippy y adaptador aprobados; validación completa del proveedor y del servidor compartido aún pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

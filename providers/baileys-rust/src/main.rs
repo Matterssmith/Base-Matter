@@ -420,6 +420,7 @@ struct DeveloperJob {
     lines: Vec<String>,
     full_page: bool,
     pages: usize,
+    omitted: usize,
 }
 
 impl DeveloperJob {
@@ -450,7 +451,7 @@ impl DeveloperJob {
         self.collect();
         if self.pages >= 20 {
             // Keep bounded chat traffic; the complete permitted transcript is local.
-            while self.progress.try_recv().is_ok() {}
+            while self.progress.try_recv().is_ok() { self.omitted += 1; }
         }
         if let Ok(body) = maintenance_report::styled(self.title, &self.body("Ejecutando"), false) {
             if self.notice.publish(messages, &self.target.chat, &body, self.command, roll).await.is_ok() {
@@ -463,8 +464,10 @@ impl DeveloperJob {
 
 async fn finish_developer(messages: &MessagesSocket, config: &Config,
     diagnostics: &mut RichDiagnostics, mut job: DeveloperJob, outcome: Result<eval::Outcome>) {
-    // Flush one last bounded page without delaying the final report indefinitely.
+    // Preserve pages already published; keep the last page and final result
+    // together, or roll over if the transport limit would be exceeded.
     if !job.progress.is_empty() { job.tick(messages).await; }
+    while job.progress.try_recv().is_ok() { job.omitted += 1; }
     let (result, mut kind) = match outcome {
         Ok(outcome) => {
             let kind = if let Some((sent, family)) = outcome.sent {
@@ -478,13 +481,22 @@ async fn finish_developer(messages: &MessagesSocket, config: &Config,
         }
         Err(error) => (format!("Estado: Error\nResultado: {}", eval::bounded(&error.to_string())), AlertKind::Error),
     };
-    let body = format!("{}\nDuración: {:.2}s{}",
-        result, unix_ms().saturating_sub(job.target.started_ms) as f64 / 1000.0,
-        if job.progress.is_empty() { "" } else { "\nSalida adicional: registro privado" });
-    let report = maintenance_report::styled(job.title, &body, false);
-    let sent = match report {
-        Ok(body) => job.notice.finish(messages, &job.target.chat, &body, job.command).await.is_ok(),
-        Err(_) => false,
+    let mut body = format!("{}\nDuración: {:.2}s",
+        result, unix_ms().saturating_sub(job.target.started_ms) as f64 / 1000.0);
+    if job.omitted > 0 {
+        body.push_str(&format!("\nEventos adicionales no mostrados: {} (registro privado)", job.omitted));
+    }
+    let mut with_progress = body.clone();
+    if !job.lines.is_empty() {
+        with_progress.push_str("\nProgreso de esta página:");
+        for line in &job.lines { with_progress.push('\n'); with_progress.push_str(line); }
+    }
+    let sent = match maintenance_report::styled(job.title, &with_progress, false) {
+        Ok(report) => job.notice.finish(messages, &job.target.chat, &report, job.command).await.is_ok(),
+        Err(_) => match maintenance_report::styled(job.title, &body, false) {
+            Ok(report) => job.notice.publish(messages, &job.target.chat, &report, job.command, true).await.is_ok(),
+            Err(_) => false,
+        },
     };
     if !sent { kind = AlertKind::Error; }
     command_alert(messages, config, &job.target.chat, &job.target.key, kind, &mut job.target.processing, None).await;
@@ -671,11 +683,6 @@ async fn maintenance_send(messages: &MessagesSocket, chat: &str, body: String, c
         .map_err(|_| anyhow!("Maintenance report send rejected"))?;
     response_help::remember(chat, command, &sent);
     Ok(sent.key)
-}
-
-fn verified_maintenance_key(key: &WaMessageKey, chat: &str) -> bool {
-    key.from_me == Some(true) && key.remote_jid.as_deref() == Some(chat)
-        && key.id.as_deref().is_some_and(|id| !id.is_empty() && id.len() <= 256 && !id.chars().any(char::is_control))
 }
 
 async fn maintenance_reply(messages: &MessagesSocket, chat: &str, body: String, command: &str) -> Result<()> {
@@ -1096,7 +1103,7 @@ async fn handle(
         *developer = Some(DeveloperJob {
             target: MaintenanceTarget { chat: chat.clone(), key, processing, plain, operation: command.into(), previous: active_revision(), started_ms: unix_ms() },
             sender: sender.clone(), notice, title, command, task, progress: rx,
-            lines: Vec::new(), full_page: false, pages: 1,
+            lines: Vec::new(), full_page: false, pages: 1, omitted: 0,
         });
         trace.finish(&messages.socket, &message, text, &chat, &sender, global_owner, frame.from_me, &ipc, "EN CURSO", false).await;
         return Ok(());

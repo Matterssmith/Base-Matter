@@ -78,26 +78,32 @@ fn isolated(op: &'static str, progress: tokio::sync::mpsc::Sender<String>) -> Re
         .arg(&root).arg(&revision).arg(snapshot).arg(op)
         .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null())
         .spawn().map_err(|_| anyhow!("Aislamiento Exec no disponible; no se ejecutó"))?;
+    let mut omitted = 0usize;
     if let Some(stdout) = child.stdout.take() {
         for line in BufReader::new(stdout).lines().map_while(std::result::Result::ok) {
             if let Some(event) = line.strip_prefix("MATTER_EXEC_EVENT=") {
                 if event.len() <= 160 && event.chars().all(|c| c.is_ascii() && !c.is_control()) {
-                    let _ = progress.try_send(event.to_owned());
+                    if progress.try_send(event.to_owned()).is_err() {
+                        omitted += 1;
+                    }
                 }
             }
         }
     }
     let status = child.wait()?;
     let label = if op == "fmt" { "fmt --check" } else { op };
+    let summary = if omitted == 0 { String::new() } else {
+        format!("\nEventos adicionales no transmitidos: {omitted}")
+    };
     match status.code() {
         Some(0) => Ok(format!(
-            "Estado: Completado\nComando: cargo {label}\nÁmbito: aislado; sin privilegios\nRegistro privado: target/matter-exec-private/last.log"
+            "Estado: Completado\nComando: cargo {label}\nÁmbito: aislado; sin privilegios\nRegistro privado: target/matter-exec-private/last.log{summary}"
         )),
         Some(65) => bail!("Exec bloqueado: límites cgroup o sandbox no verificados"),
         Some(66) => bail!("Exec bloqueado: snapshot, cache o revisión no verificados"),
         Some(67) => bail!("Faltan dependencias fijadas; usa =/>exec cargo fetch"),
         Some(68) => bail!("Exec ocupado; no se inició otro trabajo"),
-        Some(69) => bail!("Cargo o descarga no completados; registro privado: target/matter-exec-private/last.log"),
+        Some(69) => bail!("Cargo o descarga no completados; registro privado: target/matter-exec-private/last.log{summary}"),
         _ => bail!("Exec no completado: aislamiento no disponible, error o límite alcanzado; sin ejecución alternativa"),
     }
 }
