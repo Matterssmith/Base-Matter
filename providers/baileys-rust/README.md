@@ -1,3 +1,7 @@
+## 2026-12-01 — ACK por familia y Legacy explícito
+
+Baileys separa `=/>test ack row audio|mp4|link`, `=/>test ack ui a|b|one|two` y `=/>test ack legacy audio|mp4|link`. Las consultas `=/>test ack row|ui|legacy` muestran sólo su familia. `=/>test legacy` y `=/>test row legacy` son explícitos; no aparecen en la ayuda general. IDs modernos y clásicos separados: las tarjetas row anteriores con IDs ambiguos deben regenerarse. `=/>test html native` es el único nombre de la variante nativa; `=/>test html` conserva el experimental. El proveedor anterior mantiene internamente sus ACK históricos. Sin cambios de autorización, IPC o sesiones. Compilación y prueba real pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-01 — Acuse breve con plantilla clásica
 
 El segundo aviso de Update tras reconectar usa el marco oficial Restart (o Reload) con sólo estado y resultado de la activación. También se enmarca el fallo previo a activar. Se conserva el primer informe unido antes de reiniciar, la verificación SHA y las reacciones; no se repite el detalle completo. Prueba de formato añadida; compilación y WhatsApp pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
