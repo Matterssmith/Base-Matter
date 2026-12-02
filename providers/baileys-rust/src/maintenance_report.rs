@@ -31,18 +31,6 @@ pub fn styled(title: &str, body: &str, plain: bool) -> Result<String> {
     styled_sections(&[(title, body)], plain)
 }
 
-/// Initial notice is sent after admission but before the blocking stage starts.
-/// The policy describes the planned action, not a completed restart.
-pub fn update_started(active: &str, policy: &str) -> String {
-    let plan = match policy {
-        "restart" => "Automático, si hay versión pendiente verificada",
-        "reload" => "Recarga del socket, si corresponde",
-        "manual" => "Manual; no reinicia automáticamente",
-        _ => "Política no disponible; no se iniciará activación automática",
-    };
-    format!("Estado: Procesando\nEtapas: Git, pruebas y compilación\nVersión activa: {active}\nActivación prevista: {plan}\nBot: Activo\nSesión: conservada")
-}
-
 /// Distinguish build verification from actual activation using the full SHA.
 pub fn activation_result(state: &str, candidate: Option<&str>, active: &str) -> (&'static str, bool) {
     match (state, candidate) {
@@ -52,6 +40,27 @@ pub fn activation_result(state: &str, candidate: Option<&str>, active: &str) -> 
         ("reloaded", _) => ("Cambios de código: no activados; misma versión", true),
         ("recovered" | "failed", _) => ("Cambios: no activados; versión anterior conservada", false),
         _ => ("Cambios: activación no confirmada", false),
+    }
+}
+
+/// A short confirmation is emitted only after authenticated reconnection.
+pub fn short_activation_confirmation(
+    state: &str, candidate: Option<&str>, active: &str, previous: &str, operation: &str,
+) -> (&'static str, bool) {
+    match (state, operation) {
+        ("restarted", "restart") if candidate == Some(active) && active != previous =>
+            ("✅ Reinicio completado. Cambios aplicados.", true),
+        ("reloaded", "reload") if active == previous =>
+            ("✅ Recarga completada. Código nuevo pendiente.", true),
+        ("failed" | "recovered", _) if active == previous =>
+            ("❌ Activación fallida. Versión anterior conservada.", false),
+        ("failed" | "recovered", _) =>
+            ("❌ Activación fallida. Revisión activa distinta.", false),
+        ("interrupted", _) =>
+            ("⚠️ Activación interrumpida; resultado no confirmado.", false),
+        ("reloaded", _) =>
+            ("⚠️ Recarga no confirmada.", false),
+        _ => ("⚠️ Reinicio no confirmado; cambios sin verificar.", false),
     }
 }
 
@@ -243,12 +252,21 @@ pub fn set_update(session: &Path, command: &str) -> Result<String> {
 mod tests {
     use super::*;
     #[test]
-    fn update_initial_notice_and_actual_activation_are_distinct() {
-        let notice = styled("Update", &update_started("abc1234", "restart"), false).unwrap();
-        assert!(notice.contains("Estado: Procesando"));
-        assert!(notice.contains("Activación prevista: Automático"));
+    fn pre_restart_report_and_short_confirmation_are_distinct() {
+        let notice = update_message("Estado: Código actualizado\nCommits aplicados: 1",
+            Some("Integridad: OK"), &UpdateAction::Restart("Estado: Reiniciando\nActivación: pendiente de reconexión".into()), false).unwrap();
+        assert!(notice.contains("𝗨𝗽𝗱𝗮𝘁𝗲"));
+        assert!(notice.contains("𝗥𝗲𝘀𝘁𝗮𝗿𝘁"));
+        assert!(notice.contains("Estado: Reiniciando"));
         assert!(!notice.contains("Estado: Completado"));
-        assert!(!notice.contains("𝗥𝗲𝘀𝘁𝗮𝗿𝘁"));
+        let (short, ok) = short_activation_confirmation("restarted", Some("candidate"), "candidate", "previous", "restart");
+        assert!(ok);
+        assert_eq!(short, "✅ Reinicio completado. Cambios aplicados.");
+        assert!(!short_activation_confirmation("restarted", Some("candidate"), "previous", "previous", "restart").1);
+        assert!(!short_activation_confirmation("restarted", None, "candidate", "previous", "restart").1);
+        assert!(!short_activation_confirmation("recovered", Some("candidate"), "previous", "previous", "restart").1);
+        assert!(short_activation_confirmation("reloaded", Some("candidate"), "previous", "previous", "reload").1);
+        assert!(!short_activation_confirmation("reloaded", Some("candidate"), "candidate", "previous", "reload").1);
         assert_eq!(activation_result("restarted", Some("candidate"), "candidate"), ("Cambios: aplicados y versión activa verificada", true));
         assert!(!activation_result("restarted", Some("candidate"), "previous").1);
         assert!(!activation_result("recovered", Some("candidate"), "previous").1);
