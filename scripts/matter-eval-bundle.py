@@ -2,6 +2,7 @@
 """Copy only Rust link inputs into a private revision-bound recovery snapshot.
 Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 """
+import filecmp
 import hashlib
 import json
 import os
@@ -19,6 +20,8 @@ def bundle(source, destination, revision):
         raise ValueError("Eval revision mismatch")
     destination.mkdir(mode=0o700)
     copied = set()
+    dependencies = set()
+    manifest_modes = set()
 
     def checked(relative):
         path = Path(relative)
@@ -29,17 +32,20 @@ def bundle(source, destination, revision):
             raise ValueError("symlink in Eval artifact path")
         return actual
 
-    def copy(relative):
+    def copy(relative, alias=None):
         relative = Path(relative)
-        if relative in copied:
-            return
+        output_relative = Path(alias) if alias is not None else relative
         actual = checked(relative)
         if not actual.is_file():
             raise ValueError("Eval artifact is not a file")
-        output = destination / relative
+        output = destination / output_relative
+        if output_relative in copied:
+            if not filecmp.cmp(actual, output, shallow=False):
+                raise ValueError("conflicting Eval dependency filename: " + output.name)
+            return
         output.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         subprocess.run(["cp", "--reflink=auto", "--", str(actual), str(output)], check=True)
-        copied.add(relative)
+        copied.add(output_relative)
 
     for name, required in (
         ("EVAL_CORE.json", {"matter_base"}),
@@ -48,6 +54,16 @@ def bundle(source, destination, revision):
         manifest = json.loads(checked(name).read_text())
         if not required.issubset(manifest["externs"]):
             raise ValueError("incomplete Eval manifest")
+        manifest_modes.add("dependencies" in manifest)
+        if "dependencies" in manifest:
+            values = manifest["dependencies"]
+            if not isinstance(values, list) or not values:
+                raise ValueError("missing Eval dependencies")
+            for value in values:
+                path = Path(value)
+                if not path.parts or path.parts[0] != "release" or path.suffix not in {".rlib", ".rmeta", ".so"}:
+                    raise ValueError("invalid Eval dependency")
+                dependencies.add(path)
         for value in manifest["externs"].values():
             path = Path(value)
             if not path.parts or path.parts[0] != "release" or path.suffix != ".rlib":
@@ -72,10 +88,19 @@ def bundle(source, destination, revision):
                     raise ValueError("unsupported native Eval artifact")
         copy(name)
 
-    deps = checked("release/deps")
-    for item in deps.iterdir():
-        if item.suffix in {".rlib", ".so", ".rmeta"}:
-            copy(item.relative_to(source))
+    if len(manifest_modes) != 1:
+        raise ValueError("mixed Eval manifest formats")
+    if manifest_modes == {False}:
+        # Compatibility with old builds; never invent a missing dependency set.
+        deps = checked("release/deps")
+        dependencies.update(item.relative_to(source) for item in deps.iterdir()
+                            if item.suffix in {".rlib", ".so", ".rmeta"})
+    if not dependencies:
+        raise ValueError("empty Eval dependency set")
+    # Eval always sees a private, normalized dependency directory. Keep original
+    # explicit extern paths and native link inputs as well.
+    for path in sorted(dependencies):
+        copy(path, Path("release/deps") / path.name)
     copy("BASE_SHA")
     with (destination / "SHA256SUMS").open("x") as output:
         for relative in sorted(copied):

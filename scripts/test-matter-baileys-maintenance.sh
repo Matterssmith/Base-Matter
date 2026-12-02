@@ -76,4 +76,34 @@ failure="$(stage_failure BUILD "$new" 17 2>&1)" || code=$?
 code=0
 failure="$(stage_failure PREFLIGHT '/private/path' 2>&1)" || code=$?
 [[ "$code" == 1 && "$failure" == "MATTER_UPDATE_FAILURE=PREFLIGHT:" ]]
+# Reproduce the Cargo per-unit layout observed on idkbot (no release/deps).
+python3 - "$target" <<'PYLAYOUT'
+import json, sys
+from pathlib import Path
+target = Path(sys.argv[1])
+deps = target / "release/deps"
+for name in ("CORE", "SDK"):
+    p = target / ("EVAL_" + name + ".json")
+    m = json.loads(p.read_text())
+    files = []
+    for crate, old in m["externs"].items():
+        new = Path("release/build") / crate / "fixture-hash/out" / Path(old).name
+        (target / new).parent.mkdir(parents=True, exist_ok=True)
+        (target / old).rename(target / new)
+        m["externs"][crate] = str(new)
+        files.append(str(new))
+    transitive = Path("release/build") / name / "fixture-hash/out" / ("libtransitive_" + name + "-abc.rlib")
+    (target / transitive).parent.mkdir(parents=True, exist_ok=True)
+    (target / transitive).write_text("transitive " + name)
+    m["dependencies"] = files + [str(transitive)]
+    p.write_text(json.dumps(m))
+deps.rmdir()
+PYLAYOUT
+python3 "$root/scripts/matter-eval-bundle.py" "$target" "$tmp/new-layout" "$sha"
+(cd "$tmp/new-layout" && sha256sum --strict --check --status SHA256SUMS)
+[[ "$(cat "$tmp/new-layout/release/deps/libtransitive_SDK-abc.rlib")" == 'transitive SDK' ]]
+[[ -f "$tmp/new-layout/release/build/tokio/fixture-hash/out/libtokio.rlib" ]]
+# Missing recorded transitive artifacts must still fail closed.
+mv "$target/release/build/SDK/fixture-hash/out/libtransitive_SDK-abc.rlib" "$tmp/missing-lib"
+! python3 "$root/scripts/matter-eval-bundle.py" "$target" "$tmp/broken-layout" "$sha"
 printf '%s\n' MATTER_BAILEYS_MAINTENANCE_TESTS=OK

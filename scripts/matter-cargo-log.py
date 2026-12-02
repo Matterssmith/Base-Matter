@@ -77,6 +77,7 @@ def run(args):
     eval_manifest = os.environ.get("MATTER_EVAL_ARTIFACTS")
     eval_externs = {}
     eval_native = set()
+    eval_dependencies = set()
     eval_target = Path(eval_manifest).parent.resolve() if eval_manifest else None
 
     def record(data):
@@ -164,11 +165,21 @@ def run(args):
                     if eval_target is not None and isinstance(event, dict):
                         if event.get("reason") == "compiler-artifact":
                             name = event.get("target", {}).get("name", "").replace("-", "_")
-                            if name in {"baileys_rs", "matter_baileys_rust", "matter_base", "prost", "tokio", "serde_json"}:
-                                for filename in event.get("filenames", []):
-                                    artifact = Path(filename).resolve()
-                                    if artifact.suffix == ".rlib" and artifact.is_relative_to(eval_target / "release"):
-                                        eval_externs[name] = str(artifact.relative_to(eval_target))
+                            for filename in event.get("filenames", []):
+                                artifact = Path(filename)
+                                if not artifact.is_absolute() or not artifact.is_relative_to(eval_target / "release"):
+                                    continue
+                                if artifact.suffix not in {".rlib", ".rmeta", ".so"}:
+                                    continue
+                                if artifact.resolve(strict=True) != artifact or not artifact.is_file():
+                                    raise OSError("unsafe Eval compiler artifact")
+                                relative = str(artifact.relative_to(eval_target))
+                                # Cargo may put hashed link inputs in release/deps or
+                                # in per-unit release/build/<crate>/<hash>/out.
+                                if artifact.parent != eval_target / "release":
+                                    eval_dependencies.add(relative)
+                                if artifact.suffix == ".rlib" and name in {"baileys_rs", "matter_baileys_rust", "matter_base", "prost", "tokio", "serde_json"}:
+                                    eval_externs[name] = relative
                         elif event.get("reason") == "build-script-executed":
                             for item in event.get("linked_paths", []):
                                 kind, sep, value = item.partition("=")
@@ -201,11 +212,13 @@ def run(args):
             required = {"matter_base"} if manifest.name == "EVAL_CORE.json" else {"baileys_rs", "matter_baileys_rust", "prost", "tokio", "serde_json"}
             if not required.issubset(eval_externs):
                 raise OSError("Eval artifacts missing: " + ", ".join(sorted(required - eval_externs.keys())))
+            if not eval_dependencies:
+                raise OSError("Eval transitive link artifacts missing")
             if manifest.is_symlink() or manifest.exists():
                 raise OSError("Eval manifest must be freshly generated")
             fd = os.open(manifest, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
             with os.fdopen(fd, "w") as out:
-                json.dump({"sysroot": sysroot, "externs": eval_externs, "native": sorted(eval_native)}, out)
+                json.dump({"sysroot": sysroot, "externs": eval_externs, "native": sorted(eval_native), "dependencies": sorted(eval_dependencies)}, out)
                 out.write("\n")
         return status if status >= 0 else 128 - status
 

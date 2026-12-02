@@ -1677,3 +1677,8 @@ README revisados: 2/2 (registro existente; cambios del README principal document
 ## 2026-12-02 — Conservación de progreso y límites explícitos
 
 El informe final de Exec/Eval conserva las filas de su página, crea una continuación si no cabe y declara eventos omitidos por límites. Las pruebas Cargo se numeran sin transmitir nombres privados ni stdout libre. Exec exige un namespace de usuario explícito. El texto inicial vacío es un formato de presentación, no una garantía de invisibilidad; la edición y sus metadatos siguen siendo observables. CI 46901692950: núcleo, rustfmt, pruebas, Clippy y adaptador aprobados; validación completa del proveedor y del servidor compartido aún pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+
+## 2026-12-02 — Snapshot Eval con rutas reales de Cargo
+
+El servidor idkbot compiló 836398c pero rechazó el snapshot porque Cargo usa release/build/<crate>/<hash>/out y no release/deps. Se registran los artefactos de enlace transitivos emitidos por Cargo y se normalizan en release/deps dentro del snapshot privado; se conservan externs, rutas nativas y SHA256SUMS. Los conflictos de nombre y artefactos ausentes fallan de forma cerrada. Prueba de regresión para ambos layouts en CI; ejecución en idkbot y enlace Rust real pendientes. No se modifica el snapshot activo ni se omite su integridad. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

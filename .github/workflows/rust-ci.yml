@@ -47,6 +47,7 @@ jobs:
         with:
           node-version: '22'
       - run: bash scripts/test-matter-provider.sh
+      - run: bash scripts/test-matter-baileys-maintenance.sh
       - run: python3 -I providers/baileys-rust/src/exec_worker.py --self-test
       - run: node --test providers/whatsapp-baileys/tests/adapter.test.mjs
 
