@@ -9,7 +9,7 @@ license = "MIT"
 code-enrollment = []
 
 [dependencies]
-baileys-rs = { git = "https://github.com/LuferOS/Baileys-Rust.git", rev = "d8e1d41d1b2bb2301385aaa28e196c0fb6855367" }
+baileys-rs = { git = "https://github.com/LuferOS/Baileys-Rust.git", rev = "b91d902fddd1eb8856dadc2d64911d700bab4dab" }
 prost = "0.13"
 serde_json = "1"
 anyhow = "1.0"

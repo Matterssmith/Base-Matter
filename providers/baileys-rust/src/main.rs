@@ -23,7 +23,7 @@ use matter_baileys_rust::{
     control::{Config, ControlAck, SessionLease},
     ipc::deliver,
     ping::{effective_ping_mode, matter_ping_message, ping_request, plain_ping_message, PingMode, PingTiming},
-    build_html_message, html_probe, native_menu_builder, HtmlProbe, TEST_HTML,
+    html_probe, native_menu_builder, HtmlProbe, TEST_HTML,
     session::{read_existing, verify_identity},
 };
 use std::{collections::VecDeque, env, path::PathBuf, sync::Arc, time::{Duration, Instant}};
@@ -1078,22 +1078,19 @@ async fn handle(
             let _ = response_help::send(&trace, &chat, text, "TEXTO", Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Text("HTML desactivado en la configuración del socket.".into()), MessageGenerationOptions::default())).await;
             return Ok(AlertKind::Admission);
         }
-        let sent = match probe {
-            Some(HtmlProbe::Experimental) => {
-                let builder = AiRichBuilder::new().title("Matter-Bot").footer("Matterssmith")
-                    .add_html_section(TEST_HTML, Vec::new());
-                response_help::send(&trace, &chat, text, "HTML TEST", Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Raw(build_html_message(&builder)), MessageGenerationOptions::default())).await
-            }
-            Some(HtmlProbe::Native) => {
-                let builder = AiRichBuilder::new().title("Matter-Bot").footer("Matterssmith")
-                    .add_native_html_section(TEST_HTML, "", Vec::new());
-                response_help::send(&trace, &chat, text, "HTML NATIVO", Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Raw(build_html_message(&builder)), MessageGenerationOptions::default())).await
-            }
-            None => {
-                let builder = native_menu_builder(&body).ok_or_else(|| anyhow!("HTML menu rejected"))?;
-                response_help::send(&trace, &chat, text, "HTML MENU", Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Raw(build_html_message(&builder)), MessageGenerationOptions::default())).await
-            }
+        // Use LuferOS's upstream rich sender and wrapper, not hand-built Raw.
+        // Bind metadata to the authenticated bot identity instead of the SDK's default AI JID.
+        let (label, builder) = match probe {
+            Some(HtmlProbe::Experimental) => ("HTML TEST", AiRichBuilder::new().title("Matter-Bot").footer("Matterssmith")
+                .add_html_section(TEST_HTML, Vec::new())),
+            Some(HtmlProbe::Native) => ("HTML NATIVO", AiRichBuilder::new().title("Matter-Bot").footer("Matterssmith")
+                .add_native_html_section(TEST_HTML, "https://github.com/Matterssmith/Base-Matter", Vec::new())),
+            None => ("HTML MENU", native_menu_builder(&body).ok_or_else(|| anyhow!("HTML menu rejected"))?),
         };
+        let own_jid = creds.me.as_ref().map(|m| m.id.clone()).ok_or_else(|| anyhow!("Missing authenticated bot identity"))?;
+        let builder = builder.bot_jid(own_jid.clone()).wrap_bot_forwarded(true);
+        let options = MessageGenerationOptions { user_jid: Some(own_jid), quoted: Some(Box::new(message.clone())), ..Default::default() };
+        let sent = response_help::send(&trace, &chat, text, label, Duration::from_secs(20), messages.send_ai_rich(&chat, &builder, options)).await;
         let (label, kind) = match sent {
             Ok(Ok(sent)) => {
                 if sent.key.from_me == Some(true) && sent.key.remote_jid.as_deref() == Some(chat.as_str()) {
@@ -1211,10 +1208,11 @@ async fn run() -> Result<u8> {
         version: version.version,
         sync_full_history: false,
         mark_online_on_connect: false,
+        generate_qr: false,
         ..Default::default()
     };
     #[cfg(feature = "code-enrollment")]
-    let (socket, initial_events) = WaSocket::connect_with_events(socket_config, auth.creds.clone()).await?;
+    let (socket, initial_events) = WaSocket::connect_matter_with_events(socket_config, auth.creds.clone()).await?;
     #[cfg(not(feature = "code-enrollment"))]
     let socket = WaSocket::connect(socket_config, auth.creds.clone()).await?;
     let signal = Arc::new(LibSignalRepository::new(Arc::clone(&auth), None));

@@ -5,8 +5,8 @@ set -Eeuo pipefail
 umask 077
 root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 target="$root/target/baileys-code-only"
-sdk="$target/sdk"
-rev=d8e1d41d1b2bb2301385aaa28e196c0fb6855367
+rev=b91d902fddd1eb8856dadc2d64911d700bab4dab
+sdk="$target/sdk-$rev"
 if [[ -L "$root/target" || -L "$target" || -L "$sdk" || -L "$target/cargo-patch.toml" ]]; then
   printf '%s\n' 'Unsafe SDK overlay directory' >&2
   return 1 2>/dev/null || false

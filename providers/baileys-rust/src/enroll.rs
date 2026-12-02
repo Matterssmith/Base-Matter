@@ -191,7 +191,7 @@ async fn register(socket: &WaSocket, events: &mut Events, config: &Config, gate:
 }
 
 async fn verify_restart(config: &Config, socket_config: SocketConfig, original: AuthenticationCreds) -> Result<AuthenticationCreds> {
-    let (socket, mut events) = WaSocket::connect_with_events(socket_config, original.clone()).await?;
+    let (socket, mut events) = WaSocket::connect_matter_with_events(socket_config, original.clone()).await?;
     let result: Result<AuthenticationCreds> = async {
         loop {
             match events.recv().await? {
@@ -286,8 +286,8 @@ pub async fn run(config: &Config, dir: &Path) -> Result<()> {
     validate_destination(dir)?;
     let mut gate = CodeEnrollment::new(Instant::now(), true).ok_or_else(|| anyhow!("Missing opt-in"))?;
     let version = fetch_latest_wa_web_version(Some(10_000)).await;
-    let socket_config = SocketConfig { version: version.version, sync_full_history: false, mark_online_on_connect: false, ..Default::default() };
-    let (socket, mut events) = timeout(Duration::from_secs(20), WaSocket::connect_with_events(socket_config.clone(), init_auth_creds()?)).await??;
+    let socket_config = SocketConfig { version: version.version, sync_full_history: false, mark_online_on_connect: false, generate_qr: false, ..Default::default() };
+    let (socket, mut events) = timeout(Duration::from_secs(20), WaSocket::connect_matter_with_events(socket_config.clone(), init_auth_creds()?)).await??;
     let result = timeout(Duration::from_secs(120), register(&socket, &mut events, config, &mut gate)).await;
     socket.end(None, None).await;
     let registration = match result {

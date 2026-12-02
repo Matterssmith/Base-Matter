@@ -16,45 +16,13 @@ pub mod wallpaper;
 #[path = "../../../src/classic_template.rs"]
 pub mod classic_template;
 
-use baileys_rs::proto::{BotMetadata, Message};
-use baileys_rs::utils::{attach_experimental_context, AiRichBuilder};
+use baileys_rs::proto::Message;
+use baileys_rs::utils::AiRichBuilder;
 
-/// Apply the WAProto rich-message context to every locally generated HTML response.
-/// Metadata identifies our own response; it never asserts a Meta AI identity,
-/// forwarding history, account capability, or verification signature.
+/// Offline fixture: rely on the SDK's complete Rich wrapper and metadata.
+/// Do not assign an AI identity; the live sender binds its authenticated JID.
 pub fn build_html_message(builder: &AiRichBuilder) -> Message {
-    let mut message = builder.build_message();
-    // AiRichBuilder currently initializes an empty context, which prevents
-    // the upstream helper from adding its normal message secret and version.
-    message.message_context_info = None;
-    let mut message = attach_experimental_context(message);
-    let nonce: [u8; 16] = rand::random();
-    let response_id = format!("matterssmith-{}", hex::encode(nonce));
-    if let Some(context) = message.message_context_info.as_mut() {
-        // Explicit empty device metadata matches the wire schema without
-        // inventing sender or recipient device hashes, indexes or timestamps.
-        context.device_list_metadata = Some(Default::default());
-        context.bot_metadata = Some(
-            BotMetadata {
-                bot_response_id: Some(response_id.clone()),
-                message_disclaimer_text: Some(String::new()),
-                ..Default::default()
-            }
-            .into(),
-        );
-    }
-    if let Some(unified) = message
-        .rich_response_message
-        .as_mut()
-        .and_then(|rich| rich.unified_response.as_mut())
-    {
-        let mut payload = builder.build_payload_value();
-        payload["response_id"] = serde_json::Value::String(response_id);
-        // Serializing a JSON Value to an in-memory byte vector is infallible
-        // for this object of strings and arrays.
-        unified.data = Some(serde_json::to_vec(&payload).expect("HTML JSON serialization"));
-    }
-    message
+    builder.clone().bot_jid("").wrap_bot_forwarded(true).build_message()
 }
 
 /// Create a bounded, escaped, static Matter HTML fixture, never arbitrary HTML.
@@ -136,7 +104,7 @@ mod tests {
     fn rich_fixture_roundtrip() {
         let msg = rich_menu_fixture("=/>menu\n<script>").unwrap();
         let decoded = Message::decode(msg.encode_to_vec().as_slice()).unwrap();
-        let rich = decoded.rich_response_message.as_ref().unwrap();
+        let rich = decoded.bot_forwarded_message.as_ref().unwrap().message.as_ref().unwrap().rich_response_message.as_ref().unwrap();
         let raw = rich.unified_response.as_ref().unwrap().data.as_ref().unwrap();
         let payload: serde_json::Value = serde_json::from_slice(raw).unwrap();
         let primitive = &payload["sections"][0]["view_model"]["primitive"];
@@ -144,7 +112,7 @@ mod tests {
         let html = primitive["payload"].as_str().unwrap();
         assert!(html.contains("&lt;script&gt;"));
         assert!(!html.contains("<script>"));
-        assert!(decoded.bot_forwarded_message.is_none());
+        assert!(decoded.bot_forwarded_message.is_some());
         assert_eq!(
             decoded
                 .message_context_info
@@ -156,7 +124,7 @@ mod tests {
                 .len(),
             32
         );
-        assert!(extract_experimental_nodes(&decoded)
+        assert!(!extract_experimental_nodes(&decoded)
             .iter()
             .any(|node| node.tag == "bot"));
     }
@@ -185,8 +153,9 @@ mod tests {
         for builder in &builders {
             let message = build_html_message(builder);
             let decoded = Message::decode(message.encode_to_vec().as_slice()).unwrap();
-            assert!(decoded.rich_response_message.is_some());
-            assert!(decoded.bot_forwarded_message.is_none());
+            assert!(decoded.rich_response_message.is_none());
+            let inner = decoded.bot_forwarded_message.as_ref().unwrap().message.as_ref().unwrap();
+            assert!(inner.rich_response_message.is_some());
             let context = decoded.message_context_info.as_ref().unwrap();
             assert_eq!(context.device_list_metadata_version, Some(2));
             assert!(context.device_list_metadata.is_some());
@@ -196,9 +165,9 @@ mod tests {
             previous_secret = Some(secret.clone());
             let metadata = context.bot_metadata.as_ref().unwrap();
             let id = metadata.bot_response_id.as_ref().unwrap();
-            assert!(id.starts_with("matterssmith-"));
-            assert_eq!(metadata.message_disclaimer_text.as_deref(), Some(""));
-            let raw = decoded.rich_response_message.as_ref().unwrap()
+            assert!(!id.is_empty());
+            assert_eq!(context.bot_message_secret.as_ref().unwrap().len(), 32);
+            let raw = inner.rich_response_message.as_ref().unwrap()
                 .unified_response.as_ref().unwrap().data.as_ref().unwrap();
             let payload: serde_json::Value = serde_json::from_slice(raw).unwrap();
             assert_eq!(payload["response_id"].as_str(), Some(id.as_str()));
@@ -207,7 +176,7 @@ mod tests {
             assert!(metadata.persona_id.is_none());
             assert!(metadata.invoker_jid.is_none());
             assert!(metadata.verification_metadata.is_none());
-            assert!(extract_experimental_nodes(&decoded).iter().any(|node| node.tag == "bot"));
+            assert!(!extract_experimental_nodes(&decoded).iter().any(|node| node.tag == "bot"));
         }
     }
 
