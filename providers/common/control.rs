@@ -338,10 +338,7 @@ impl Config {
                     | "=/>créditos"
                     | "=/>test"
                     | "=/>eval"
-                    | "=/>r"
                     | "=/>exec"
-                    | "=/>terminal"
-                    | "=/>console"
                     | "=/>register"
                     | "=/>update"
                     | "=/>restart"
@@ -368,10 +365,7 @@ impl Config {
                     | "=/>matter"
                     | "=/>test"
                     | "=/>eval"
-                    | "=/>r"
                     | "=/>exec"
-                    | "=/>terminal"
-                    | "=/>console"
                     | "=/>register"
                     | "=/>anti"
                     | "=/>credits"
@@ -502,7 +496,7 @@ impl Config {
         let allowed = match parts.as_slice() {
             ["=/>update" | "=/>restart" | "=/>reload"] => true,
             // Signed request only. The controller checks the explicit Eval grant.
-            ["=/>eval" | "=/>r" | "=/>exec" | "=/>terminal" | "=/>console", ..] => true,
+            ["=/>eval" | "=/>exec", ..] => true,
             // Sign the real private sender, not an owner claim. Vault must
             // independently verify the primary owner before any Codex effect.
             ["=/>codex", ..] => !event.is_group,

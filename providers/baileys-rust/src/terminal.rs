@@ -3,8 +3,8 @@
 use anyhow::{anyhow, bail, Result};
 use std::{env, fs, path::PathBuf, process::{Command, Stdio}};
 
-pub fn is_alias(command: Option<&str>) -> bool {
-    matches!(command, Some("=/>r" | "=/>exec" | "=/>terminal" | "=/>console"))
+pub fn is_exec(command: Option<&str>) -> bool {
+    command == Some("=/>exec")
 }
 
 fn permitted(args: &[String]) -> bool {
@@ -24,10 +24,10 @@ fn fixed(program: &str, root: &std::path::Path) -> Command {
 
 pub fn run(args: &[String]) -> Result<String> {
     if args.is_empty() {
-        return Ok("Uso: =/>r cargo test\nAlias: console, exec, terminal\nÁmbito: diagnóstico Cargo de Base-Matter; sin shell libre".into());
+        return Ok("Uso: =/>exec cargo test\nÁmbito: diagnóstico Cargo de Base-Matter; sin shell libre".into());
     }
     if !permitted(args) {
-        bail!("Orden no permitida; uso: =/>r cargo test");
+        bail!("Orden no permitida; uso: =/>exec cargo test");
     }
     let root = PathBuf::from(env::var_os("MATTER_WA_BAILEYS_ROOT").ok_or_else(|| anyhow!("Supervisor requerido"))?);
     let revision = env::var("MATTER_WA_BAILEYS_REVISION")?;
@@ -63,8 +63,10 @@ mod tests {
     use super::*;
     #[test]
     fn only_fixed_cargo_test() {
-        for alias in ["=/>r", "=/>exec", "=/>terminal", "=/>console"] { assert!(is_alias(Some(alias))); }
-        assert!(!is_alias(Some("=/>eval")));
+        assert!(is_exec(Some("=/>exec")));
+        for removed in ["=/>r", "=/>terminal", "=/>console", "=/>eval"] {
+            assert!(!is_exec(Some(removed)));
+        }
         assert!(permitted(&["cargo".into(), "test".into()]));
         assert!(!permitted(&["cargo".into(), "test".into(), "--config".into()]));
         assert!(!permitted(&["sh".into(), "-c".into()]));

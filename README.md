@@ -3613,8 +3613,10 @@ Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 ### Terminal de diagnóstico Rust (alpha)
 
-`=/>r cargo test`, `=/>exec cargo test`, `=/>terminal cargo test` y `=/>console cargo test` son alias del mismo diagnóstico Cargo, independiente de Eval. Requiere owner/co-owner global verificado por Vault, chat activo y checkout limpio de la revisión en ejecución. Solo admite `cargo test` con argumentos fijos `--locked --offline`, límite de 60 s y registro privado en el servidor. No admite shell arbitrario ni envía salidas crudas a WhatsApp. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+`=/>exec cargo test` es el único comando de diagnóstico Cargo, independiente de `=/>eval`. Requiere owner/co-owner global verificado por Vault, chat activo y checkout limpio de la revisión en ejecución. Solo admite `cargo test` con argumentos fijos `--locked --offline`, límite de 60 s y registro privado en el servidor. No admite shell arbitrario ni envía salidas crudas a WhatsApp. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 La ruta `cargo run -- --build-only` para Baileys delega a la compilación verificada `--pilot-build` (controlador, proveedor y bibliotecas Eval de la misma revisión). Al iniciar se informa `MATTER_BAILEYS_ACTIVE_SHA` y `MATTER_EVAL_BUNDLE=VERIFIED` o `UNAVAILABLE_LEGACY_SNAPSHOT`; un rollback no se presenta como una compilación Eval válida. No se solicita vinculación nueva. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
-La prueba de denegación sin autoridad Vault cubre también los cuatro alias de terminal. Se preservan los permisos ejecutables de los scripts de selección y prueba. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+La prueba de denegación sin autoridad Vault cubre Eval y Exec. Se preservan los permisos ejecutables de los scripts de selección y prueba. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+Se retiran los alias de terminal `r`, `terminal` y `console` de la admisión, autorización, ejecución y ayuda. Los únicos comandos de desarrollo ejecutables son `=/>exec` y `=/>eval` dentro de esta funcionalidad; se conserva la autorización Vault y el aislamiento de Eval. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

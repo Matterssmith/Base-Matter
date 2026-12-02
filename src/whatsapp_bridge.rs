@@ -585,7 +585,7 @@ impl WhatsAppControlBridge {
         // without a global grant and configured JID lists confer no authority.
         if matches!(
             frame.text.split_whitespace().next(),
-            Some("=/>eval" | "=/>r" | "=/>exec" | "=/>terminal" | "=/>console")
+            Some("=/>eval" | "=/>exec")
         ) {
             let terminal = frame.text.split_whitespace().next() != Some("=/>eval");
             let principal = if is_owner {
@@ -608,7 +608,7 @@ impl WhatsAppControlBridge {
             }
             return Ok(WhatsAppBridgeOutcome::Dispatched(
                 DispatchResult::Extension {
-                    command: if terminal { "console" } else { "eval" }.into(),
+                    command: if terminal { "exec" } else { "eval" }.into(),
                     output: if terminal {
                         "MATTER_TERMINAL_AUTHORIZED_V1"
                     } else {

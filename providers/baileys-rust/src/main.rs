@@ -976,7 +976,7 @@ async fn handle(
         return outcome;
     }
     let result: Result<AlertKind> = async {
-        if normal && terminal::is_alias(frame.text.split_whitespace().next()) {
+        if normal && terminal::is_exec(frame.text.split_whitespace().next()) {
             if !matches!(&ack, ControlAck::AppliedWithMessage(value) if value == "MATTER_TERMINAL_AUTHORIZED_V1") {
                 return Ok(AlertKind::Denied);
             }
@@ -990,7 +990,7 @@ async fn handle(
                     Err(_) => ("Estado: Error\nResultado: worker no disponible".into(), AlertKind::Error),
                 }
             };
-            report_text(messages, &chat, "Terminal", &report, false).await?;
+            report_text(messages, &chat, "Exec", &report, false).await?;
             return Ok(kind);
         }
         if normal && frame.text.split_whitespace().next() == Some("=/>eval") {
