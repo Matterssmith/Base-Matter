@@ -12,7 +12,13 @@ snapshot_valid() {
   safe_dir "$d" && valid_sha "$(basename "$d")" || return 1
   for f in revision SHA256SUMS launcher.sh whatsapp-matter-control matter-baileys-rust; do safe_file "$d/$f" || return 1; done
   [[ "$(cat "$d/revision")" == "$(basename "$d")" && -x "$d/whatsapp-matter-control" && -x "$d/matter-baileys-rust" ]] || return 1
-  [[ "$(cd "$d" && sha256sum revision launcher.sh whatsapp-matter-control matter-baileys-rust)" == "$(cat "$d/SHA256SUMS")" ]]
+  [[ "$(cd "$d" && sha256sum revision launcher.sh whatsapp-matter-control matter-baileys-rust)" == "$(cat "$d/SHA256SUMS")" ]] || return 1
+  # Legacy snapshots remain valid for rollback. New snapshots also carry Eval.
+  if [[ -e "$d/eval" || -L "$d/eval" ]]; then
+    safe_dir "$d/eval" && safe_file "$d/eval/SHA256SUMS" &&
+      [[ "$(cat "$d/eval/BASE_SHA")" == "$(basename "$d")" ]] &&
+      (cd "$d/eval" && sha256sum --strict --check --status SHA256SUMS) || return 1
+  fi
 }
 snapshot() {
   local f sha="$1" target="$root/target/baileys-pilot" lock="$root/providers/baileys-rust/Cargo.lock" d="$recovery/$1" tmp actual
@@ -25,6 +31,7 @@ snapshot() {
   [[ "$actual" == "$(cat "$target/SHA256SUMS")" ]] || return 1
   tmp="$(mktemp -d "$recovery/.snapshot.XXXXXX")" || return 1
   if ! { cp --reflink=auto "$target/release/whatsapp-matter-control" "$target/release/matter-baileys-rust" "$tmp/" &&
+    python3 "$root/scripts/matter-eval-bundle.py" "$target" "$tmp/eval" "$sha" &&
     cp "$root/scripts/whatsapp-alpha-existing.sh" "$tmp/launcher.sh" &&
     printf '%s\n' "$sha" > "$tmp/revision" &&
     cmp -s "$target/release/whatsapp-matter-control" "$tmp/whatsapp-matter-control" &&

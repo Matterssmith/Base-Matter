@@ -75,7 +75,9 @@ fn artifact_path(root: &Path, path: &Path) -> Result<PathBuf> {
         bail!("Ruta de biblioteca Eval inválida");
     }
     let absolute = root.join(path);
-    let canonical = absolute.canonicalize().map_err(|_| anyhow!("Biblioteca Eval no disponible; recompila Matter"))?;
+    let canonical = absolute.canonicalize().map_err(|_| {
+        anyhow!("Artefacto Eval ausente: {}; ejecuta update y restart", path.display())
+    })?;
     if canonical != absolute {
         bail!("Ruta de biblioteca Eval no verificada");
     }
@@ -84,8 +86,17 @@ fn artifact_path(root: &Path, path: &Path) -> Result<PathBuf> {
 
 fn artifacts() -> Result<(PathBuf, Artifacts)> {
     let root = env::var_os("MATTER_WA_BAILEYS_ROOT").ok_or_else(|| anyhow!("Eval Rust requiere el supervisor Matter"))?;
-    let target = PathBuf::from(root).join("target/baileys-pilot").canonicalize()?;
     let revision = env::var("MATTER_WA_BAILEYS_REVISION")?;
+    let executable = env::current_exe()?;
+    let parent = executable.parent().ok_or_else(|| anyhow!("Ruta del ejecutable Eval inválida"))?;
+    // Recovery snapshots own their libraries; never read a candidate build's
+    // artifacts while an older verified executable is running.
+    let target = if parent.file_name().and_then(|name| name.to_str()) == Some(revision.as_str()) {
+        parent.join("eval")
+    } else {
+        PathBuf::from(root).join("target/baileys-pilot")
+    };
+    let target = target.canonicalize().map_err(|_| anyhow!("Bibliotecas Eval de la versión activa no disponibles; ejecuta update y restart"))?;
     if fs::read_to_string(target.join("BASE_SHA")).unwrap_or_default().trim() != revision {
         bail!("Bibliotecas Eval no corresponden a la versión activa; activa la compilación verificada");
     }
