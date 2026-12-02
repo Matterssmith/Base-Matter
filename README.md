@@ -1,3 +1,7 @@
+## 2026-12-01 — Update antes del reinicio: ACK real del servidor
+
+La aceptación de send_message del SDK fijado sólo confirma el relay local; el proveedor espera ahora el nodo ACK de mensaje del socket autenticado, correlacionado por chat e ID saliente, antes de crear la petición de activación y el sidecar anunciado. El loop sigue procesando eventos. Rechazo, timeout de 20 s o desconexión antes del ACK no reinician; el candidato queda preparado y puede reintentarse. El informe mantiene el diseño unido, y el acuse corto tras reconexión se conserva. ACK servidor no prueba render o lectura. El rango de cambios parte del SHA activo cuando está disponible, incluyendo correcciones tras una actualización rechazada. Tests de correlación añadidos; CI y prueba real pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-01 — Corrección de verificación ACK por familia
 
 CI de 9ffda28: Windows confirmó fallo en tests/menu_catalog.rs por esperar Legacy visible; los gates de formato de Base y whatsapp-rust también fallaron. Baileys-Rust offline aprobó. Se actualizan las expectativas del catálogo, IPC y proveedor anterior al contrato nuevo y se aplica el formato indicado por rustfmt. No se omiten pruebas ni se alteran permisos, sesiones o rollback. Nueva CI pendiente. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

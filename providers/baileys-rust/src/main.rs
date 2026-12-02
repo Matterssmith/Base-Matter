@@ -384,6 +384,27 @@ struct UpdateJob {
     task: tokio::task::JoinHandle<Result<UpdateReport>>,
 }
 
+// The SDK returning a generated message does not mean WhatsApp accepted it.
+// Keep the supervisor request uncreated until a correlated server ACK arrives.
+struct PendingActivation {
+    target: MaintenanceTarget,
+    update_body: String,
+    candidate: String,
+    notice_id: String,
+    code: u8,
+    deadline: tokio::time::Instant,
+}
+
+fn maintenance_ack(
+    chat: &str, id: &str, tag: &str, class: Option<&str>,
+    from: Option<&str>, received_id: Option<&str>, error: Option<&str>,
+) -> Option<bool> {
+    if tag != "ack" || class != Some("message") || from != Some(chat) || received_id != Some(id) {
+        return None;
+    }
+    Some(matches!(error, None | Some("" | "0")))
+}
+
 fn maintenance_dir(config: &Config) -> Result<PathBuf> {
     if env::var("MATTER_WA_BAILEYS_MAINTENANCE").as_deref() != Ok("1") {
         bail!("Baileys maintenance supervisor unavailable");
@@ -491,9 +512,20 @@ fn stage_update(root: PathBuf) -> Result<UpdateReport> {
     }
     let value = std::str::from_utf8(&output.stdout)?;
     let mut revisions = value.lines();
-    let before = revisions.next().filter(|s| valid_revision(s)).ok_or_else(|| anyhow!("Missing source revision"))?;
+    let source_before = revisions.next().filter(|s| valid_revision(s)).ok_or_else(|| anyhow!("Missing source revision"))?;
     let after = revisions.next().filter(|s| valid_revision(s)).ok_or_else(|| anyhow!("Missing prepared revision"))?;
     if revisions.next().is_some() { bail!("Unexpected staged output"); }
+    // The checkout may already contain rejected changes from a previous
+    // update. Report all changes since the actual running verified version.
+    let running = active_revision();
+    let before = if valid_revision(&running) {
+        if !fixed_command("git", &root).args(["merge-base", "--is-ancestor", running.as_str(), after]).status()?.success() {
+            bail!("Active revision is not an ancestor of candidate");
+        }
+        running.as_str()
+    } else {
+        source_before
+    };
     let range = format!("{before}..{after}");
     let commits = git_report(&root, &["rev-list", "--count", &range])?.trim().parse()?;
     let files = git_report(&root, &["diff", "--name-only", before, after])?.lines().count();
@@ -526,11 +558,15 @@ fn request_maintenance(config: &Config, target: &MaintenanceTarget) -> Result<()
     Ok(())
 }
 
-async fn maintenance_reply(messages: &MessagesSocket, chat: &str, body: String, command: &str) -> Result<()> {
+async fn maintenance_send(messages: &MessagesSocket, chat: &str, body: String, command: &str) -> Result<WaMessageKey> {
     let sent = timeout(Duration::from_secs(20), messages.send_message(chat, AnyMessageContent::Text(body), MessageGenerationOptions::default())).await?
         .map_err(|_| anyhow!("Maintenance report send rejected"))?;
     response_help::remember(chat, command, &sent);
-    Ok(())
+    Ok(sent.key)
+}
+
+async fn maintenance_reply(messages: &MessagesSocket, chat: &str, body: String, command: &str) -> Result<()> {
+    maintenance_send(messages, chat, body, command).await.map(|_| ())
 }
 
 async fn report_text(messages: &MessagesSocket, chat: &str, title: &str, body: &str, plain: bool) -> Result<()> {
@@ -551,7 +587,29 @@ fn clear_pending(config: &Config) {
     }
 }
 
-async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: MaintenanceTarget, result: Result<UpdateReport>) -> u8 {
+async fn activation_failed(messages: &MessagesSocket, config: &Config, mut target: MaintenanceTarget, reason: &'static str) {
+    let title = if target.operation == "reload" { "Reload" } else { "Restart" };
+    let body = format!("Estado: Fallido\nActivación: no iniciada\nMotivo: {reason}\nCódigo: preparado; reintenta =/>update");
+    let _ = report_text(messages, &target.chat, title, &body, false).await;
+    command_alert(messages, config, &target.chat, &target.key, AlertKind::Error, &mut target.processing, None).await;
+}
+
+async fn authorize_activation(messages: &MessagesSocket, config: &Config, pending: PendingActivation) -> u8 {
+    let PendingActivation { target, update_body, candidate, code, .. } = pending;
+    if request_maintenance(config, &target).is_err() {
+        activation_failed(messages, config, target, "Estado privado de mantenimiento no disponible.").await;
+        return 0;
+    }
+    if save_deferred_update(config, &target, update_body, candidate).is_err() {
+        clear_pending(config);
+        activation_failed(messages, config, target, "No se pudo conservar el informe de Update.").await;
+        return 0;
+    }
+    println!("MATTER_BAILEYS_UPDATE_REPORT=SERVER_ACK");
+    code
+}
+
+async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: MaintenanceTarget, result: Result<UpdateReport>) -> Option<PendingActivation> {
     let active = active_revision();
     let mut activate = 0;
     let mut deferred_body = None;
@@ -627,40 +685,30 @@ async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: M
         target.operation = if activate == 75 { "restart".into() } else { "reload".into() };
         target.plain = false;
         target.previous = active;
-        if request_maintenance(config, &target).is_err() {
-            let _ = report_text(messages, &target.chat, "Update", "Estado: Bloqueado\nMotivo: activación pendiente o estado privado no disponible.\nCódigo preparado; usa =/>restart.", target.plain).await;
-            command_alert(messages, config, &target.chat, &target.key, AlertKind::Admission, &mut target.processing, None).await;
-            return 0;
-        }
-        // Preserve the correlated candidate, then send the complete original
-        // Update + Restart/Reload frame BEFORE releasing the supervisor.
-        // No restart occurs unless the SDK returns the notice successfully.
-        let prepared = match deferred_body {
-            Some((update_body, candidate)) => save_deferred_update(config, &target, update_body, candidate).is_ok(),
-            None => false,
-        };
-        if prepared {
-            if let Ok(message) = body {
-                if maintenance_reply(messages, &target.chat, message, "=/>update").await.is_ok() {
-                    return activate;
+        // The main event loop remains live while we wait for the actual
+        // message ACK. Do not persist pending.json or disconnect on SDK return.
+        if let (Some((update_body, candidate)), Ok(message)) = (deferred_body, body) {
+            if let Ok(key) = maintenance_send(messages, &target.chat, message, "=/>update").await {
+                if key.from_me == Some(true) && key.remote_jid.as_deref() == Some(target.chat.as_str()) {
+                    if let Some(notice_id) = key.id.filter(|id| !id.is_empty() && id.len() <= 256 && !id.chars().any(char::is_control)) {
+                        println!("MATTER_BAILEYS_UPDATE_REPORT=WAITING_SERVER_ACK");
+                        return Some(PendingActivation {
+                            target, update_body, candidate, notice_id, code: activate,
+                            deadline: tokio::time::Instant::now() + Duration::from_secs(20),
+                        });
+                    }
                 }
             }
         }
-        clear_pending(config);
-        let title = if activate == 77 { "Reload" } else { "Restart" };
-        if let Ok(report) = maintenance_report::styled(title,
-            "Estado: Fallido\nActivación: no iniciada\nCódigo: preparado; usa =/>restart", false) {
-            let _ = maintenance_reply(messages, &target.chat, report, "=/>update").await;
-        }
-        command_alert(messages, config, &target.chat, &target.key, AlertKind::Error, &mut target.processing, None).await;
-        return 0;
+        activation_failed(messages, config, target, "No se pudo verificar el envío del informe Update.").await;
+        return None;
     }
     let sent = match body { Ok(body) => maintenance_reply(messages, &target.chat, body, "=/>update").await.is_ok(), Err(_) => false };
     if activate == 0 {
         command_alert(messages, config, &target.chat, &target.key, if sent { kind } else { AlertKind::Error }, &mut target.processing, None).await;
     }
     println!("MATTER_BAILEYS_UPDATE_REPORT={}", if sent { "SDK_RETURNED" } else { "UNCONFIRMED" });
-    activate
+    None
 }
 
 async fn report_restart(messages: &MessagesSocket, config: &Config) -> Result<()> {
@@ -764,6 +812,7 @@ async fn handle(
     normal: bool,
     diagnostics: &mut RichDiagnostics,
     update: &mut Option<UpdateJob>,
+    activation_pending: bool,
     restart: &mut u8,
 ) -> Result<()> {
     let received_at = Instant::now();
@@ -842,7 +891,7 @@ async fn handle(
     if normal && matches!(frame.text.trim(), "=/>update" | "=/>restart" | "=/>reload") {
         let outcome: Result<()> = async {
             maintenance_dir(config)?;
-            if update.is_some() {
+            if update.is_some() || activation_pending {
                 bail!("Maintenance busy");
             }
             let key = key.clone().ok_or_else(|| anyhow!("Missing original maintenance target"))?;
@@ -881,7 +930,7 @@ async fn handle(
     }
     let result: Result<AlertKind> = async {
         if normal && frame.text.split_whitespace().take(2).eq(["=/>set", "update"]) {
-            if update.is_some() { bail!("Maintenance busy"); }
+            if update.is_some() || activation_pending { bail!("Maintenance busy"); }
             let body = maintenance_report::set_update(&config.session_db, &frame.text)?;
             let report = maintenance_report::styled("Set Update", &body, plain)?;
             maintenance_reply(messages, &chat, report, text).await?;
@@ -1139,6 +1188,7 @@ async fn run() -> Result<u8> {
     let buttons = !matches!(env::var("MATTER_WA_BAILEYS_BUTTONS_PILOT").as_deref(), Ok("0" | "off" | "false"));
     let mut opened = false;
     let mut update_job: Option<UpdateJob> = None;
+    let mut pending_activation: Option<PendingActivation> = None;
     let mut restart_code = 0u8;
     let mut diagnostics = RichDiagnostics::default();
     let deadline = tokio::time::sleep(Duration::from_secs(60));
@@ -1165,8 +1215,18 @@ async fn run() -> Result<u8> {
                 } => {
                     if let Some(job) = update_job.take() {
                         let result = finished.unwrap_or_else(|_| Err(anyhow!("Update worker failed")));
-                        restart_code = finish_update(&messages, &config, job.target, result).await;
-                        if restart_code != 0 { break Ok(()); }
+                        pending_activation = finish_update(&messages, &config, job.target, result).await;
+                    }
+                }
+                _ = async {
+                    match pending_activation.as_ref() {
+                        Some(pending) => tokio::time::sleep_until(pending.deadline).await,
+                        None => std::future::pending().await,
+                    }
+                } => {
+                    if let Some(pending) = pending_activation.take() {
+                        println!("MATTER_BAILEYS_UPDATE_REPORT=ACK_TIMEOUT");
+                        activation_failed(&messages, &config, pending.target, "ACK del informe no confirmado por WhatsApp.").await;
                     }
                 }
                 result = &mut worker => {
@@ -1204,6 +1264,26 @@ async fn run() -> Result<u8> {
                         auth.write_creds(&creds).await?;
                     }
                     SocketEvent::Node(node) => {
+                        // The pinned SDK emits only BadAck for errors; successful
+                        // message ACKs are visible on the raw authenticated socket.
+                        let acknowledgement = pending_activation.as_ref().and_then(|p| maintenance_ack(
+                            &p.target.chat, &p.notice_id, &node.tag,
+                            node.attrs.get("class").map(String::as_str),
+                            node.attrs.get("from").map(String::as_str),
+                            node.attrs.get("id").map(String::as_str),
+                            node.attrs.get("error").map(String::as_str),
+                        ));
+                        if let Some(accepted) = acknowledgement {
+                            if let Some(pending) = pending_activation.take() {
+                                if accepted {
+                                    restart_code = authorize_activation(&messages, &config, pending).await;
+                                    if restart_code != 0 { break Ok(()); }
+                                } else {
+                                    println!("MATTER_BAILEYS_UPDATE_REPORT=ACK_REJECTED");
+                                    activation_failed(&messages, &config, pending.target, "WhatsApp rechazó el informe Update.").await;
+                                }
+                            }
+                        }
                         node_tx.try_send(node).map_err(|_| anyhow!("Baileys node queue unavailable"))?;
                     }
                 },
@@ -1218,7 +1298,7 @@ async fn run() -> Result<u8> {
                         ).await;
                     }
                     if let RecvEvent::MessageUpsert { message, is_offline } = event {
-                        if handle(&messages, &config, message, is_offline, html, buttons, test_group.as_deref(), normal, &mut diagnostics, &mut update_job, &mut restart_code).await.is_err() {
+                        if handle(&messages, &config, message, is_offline, html, buttons, test_group.as_deref(), normal, &mut diagnostics, &mut update_job, pending_activation.is_some(), &mut restart_code).await.is_err() {
                             eprintln!("MATTER_BAILEYS_COMMAND=REJECTED_OR_UNCERTAIN");
                         }
                         if restart_code != 0 { break Ok(()); }
@@ -1273,6 +1353,18 @@ mod tests {
     fn ipc_denial_and_transport_error_have_distinct_alerts() {
         assert_eq!(ipc_alert(&anyhow!("Controller denied the operation")), AlertKind::Denied);
         assert_eq!(ipc_alert(&anyhow!("Transport failed")), AlertKind::Error);
+    }
+
+    #[test]
+    fn maintenance_ack_requires_exact_message_destination_and_id() {
+        let ack = |tag, class, from, id, error| maintenance_ack("chat@g.us", "report", tag, class, from, id, error);
+        assert_eq!(ack("ack", Some("message"), Some("chat@g.us"), Some("report"), None), Some(true));
+        assert_eq!(ack("ack", Some("message"), Some("chat@g.us"), Some("report"), Some("0")), Some(true));
+        assert_eq!(ack("ack", Some("message"), Some("chat@g.us"), Some("report"), Some("479")), Some(false));
+        assert_eq!(ack("ack", Some("message"), Some("other@g.us"), Some("report"), None), None);
+        assert_eq!(ack("ack", Some("message"), Some("chat@g.us"), Some("other"), None), None);
+        assert_eq!(ack("ack", Some("receipt"), Some("chat@g.us"), Some("report"), None), None);
+        assert_eq!(ack("receipt", Some("message"), Some("chat@g.us"), Some("report"), None), None);
     }
 
     #[test]

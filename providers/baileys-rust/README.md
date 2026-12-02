@@ -1,3 +1,7 @@
+## 2026-12-01 — Update antes del reinicio: ACK real del servidor
+
+La aceptación de send_message del SDK fijado sólo confirma el relay local; el proveedor espera ahora el nodo ACK de mensaje del socket autenticado, correlacionado por chat e ID saliente, antes de crear la petición de activación y el sidecar anunciado. El loop sigue procesando eventos. Rechazo, timeout de 20 s o desconexión antes del ACK no reinician; el candidato queda preparado y puede reintentarse. El informe mantiene el diseño unido, y el acuse corto tras reconexión se conserva. ACK servidor no prueba render o lectura. El rango de cambios parte del SHA activo cuando está disponible, incluyendo correcciones tras una actualización rechazada. Tests de correlación añadidos; CI y prueba real pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-01 — ACK por familia y Legacy explícito
 
 Baileys separa `=/>test ack row audio|mp4|link`, `=/>test ack ui a|b|one|two` y `=/>test ack legacy audio|mp4|link`. Las consultas `=/>test ack row|ui|legacy` muestran sólo su familia. `=/>test legacy` y `=/>test row legacy` son explícitos; no aparecen en la ayuda general. IDs modernos y clásicos separados: las tarjetas row anteriores con IDs ambiguos deben regenerarse. `=/>test html native` es el único nombre de la variante nativa; `=/>test html` conserva el experimental. El proveedor anterior mantiene internamente sus ACK históricos. Sin cambios de autorización, IPC o sesiones. Compilación y prueba real pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
