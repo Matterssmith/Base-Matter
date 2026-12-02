@@ -428,6 +428,12 @@ fn incoming_readonly_commands_bind_real_sender_and_never_gain_owner_authority() 
         "=/>test html",
         "=/>test html native",
         "=/>test ack row audio",
+        "=/>test ack row",
+        "=/>test ack ui",
+        "=/>test ack legacy",
+        "=/>test ack legacy audio",
+        "=/>test row legacy",
+        "=/>test legacy",
     ] {
         incoming.text = text;
         let signed = config
