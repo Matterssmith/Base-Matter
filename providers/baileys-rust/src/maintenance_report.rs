@@ -31,6 +31,15 @@ pub fn styled(title: &str, body: &str, plain: bool) -> Result<String> {
     styled_sections(&[(title, body)], plain)
 }
 
+/// The start notice contains only facts known before staging begins.
+pub fn update_start(active: &str) -> Result<String> {
+    styled(
+        "Update",
+        &format!("Estado: Actualizando\nVersión activa: {active}\nProceso: búsqueda de cambios y verificación\nSesión: conservada."),
+        false,
+    )
+}
+
 /// Distinguish build verification from actual activation using the full SHA.
 pub fn activation_result(state: &str, candidate: Option<&str>, active: &str) -> (&'static str, bool) {
     match (state, candidate) {
@@ -251,6 +260,18 @@ pub fn set_update(session: &Path, command: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn update_start_is_styled_and_does_not_claim_completion() {
+        let start = update_start("123abcd").unwrap();
+        assert!(start.starts_with("╭─ 💠 𝗨𝗽𝗱𝗮𝘁𝗲\n"));
+        assert!(start.contains("Estado: Actualizando"));
+        assert!(start.contains("Versión activa: 123abcd"));
+        assert!(start.ends_with("╰───────────⟨ 🌀"));
+        for premature in ["𝗥𝗲𝘀𝘁𝗮𝗿𝘁", "Reiniciando", "Código actualizado", "Completado", "Pruebas: OK"] {
+            assert!(!start.contains(premature));
+        }
+    }
+
     #[test]
     fn pre_restart_report_and_short_confirmation_are_distinct() {
         let notice = update_message("Estado: Código actualizado\nCommits aplicados: 1",

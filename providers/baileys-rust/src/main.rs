@@ -886,8 +886,10 @@ async fn handle(
         return Ok(());
     }
     let is_alert_config = normal && frame.text.split_whitespace().take(2).eq(["=/>set", "alerts"]);
-    // Ping is measured before any reaction traffic; other commands show processing after admission.
-    if effective_ping_mode(text, level).is_none() && !is_alert_config {
+    // Update must send its styled start notice before reaction traffic or
+    // starting Git/build. Ping is measured before reaction traffic as well.
+    let is_update = normal && frame.text.trim() == "=/>update";
+    if effective_ping_mode(text, level).is_none() && !is_alert_config && !is_update {
         if let Some(key) = &key {
             command_alert(messages, config, &chat, key, AlertKind::Processing, &mut processing, Some(&trace)).await;
         }
@@ -900,11 +902,15 @@ async fn handle(
             }
             let key = key.clone().ok_or_else(|| anyhow!("Missing original maintenance target"))?;
             let operation = frame.text.trim().trim_start_matches("=/>");
-            let target = MaintenanceTarget { chat: chat.clone(), key, processing, plain, operation: operation.to_owned(), previous: active_revision(), started_ms: unix_ms() };
-            if frame.text.trim() == "=/>update" {
+            let mut target = MaintenanceTarget { chat: chat.clone(), key, processing, plain, operation: operation.to_owned(), previous: active_revision(), started_ms: unix_ms() };
+            if is_update {
                 let root = PathBuf::from(env::var_os("MATTER_WA_BAILEYS_ROOT").ok_or_else(|| anyhow!("Missing maintenance source"))?);
-                // The processing reaction covers Git/build. The complete
-                // Update + Restart notice is emitted before actual activation.
+                // No Git, compile, or processing reaction can precede this notice.
+                // If sending fails, never start an invisible maintenance job.
+                let notice = maintenance_report::update_start(short_revision(&target.previous))?;
+                maintenance_reply(messages, &chat, notice, "=/>update").await?;
+                println!("MATTER_BAILEYS_UPDATE_START=SDK_RETURNED");
+                command_alert(messages, config, &chat, &target.key, AlertKind::Processing, &mut target.processing, Some(&trace)).await;
                 let task = tokio::task::spawn_blocking(move || stage_update(root));
                 *update = Some(UpdateJob { target, task });
             } else {
