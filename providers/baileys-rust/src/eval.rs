@@ -155,6 +155,18 @@ fn valid(value: &str, max: usize) -> bool {
         && !value.chars().any(|c| c.is_control() && c != '\n')
 }
 
+// Debian's /usr/bin/cc often resolves through /etc/alternatives, which
+// is intentionally not mounted. Select the actual executable from the
+// already read-only system binary tree; never use caller-controlled PATH.
+fn system_linker() -> Result<PathBuf> {
+    let path = Path::new("/usr/bin/cc").canonicalize()
+        .map_err(|_| anyhow!("Enlazador del sistema no disponible: /usr/bin/cc"))?;
+    if !path.starts_with("/usr/bin") || !path.is_file() {
+        bail!("Enlazador del sistema fuera del árbol permitido");
+    }
+    Ok(path)
+}
+
 // Both compilation and execution happen inside the same mandatory OS boundary.
 // Only compiler/runtime libraries and verified build artifacts are read-only.
 fn evaluate(code: &str, group: bool, progress: tokio::sync::mpsc::Sender<String>) -> Result<Evaluated> {
@@ -164,6 +176,7 @@ fn evaluate(code: &str, group: bool, progress: tokio::sync::mpsc::Sender<String>
     let _ = progress.try_send("Verificando bibliotecas Rust de la revision activa".into());
     let (target, libs) = artifacts()?;
     let deps = artifact_path(&target, Path::new("release/deps"))?;
+    let linker = system_linker()?;
     let mut cmd = Command::new("/usr/bin/timeout");
     cmd.env_clear().args([
         "--kill-after=1s", "35s", "/usr/bin/prlimit",
@@ -179,7 +192,8 @@ fn evaluate(code: &str, group: bool, progress: tokio::sync::mpsc::Sender<String>
         "--ro-bind",
     ]).arg(&libs.sysroot).arg("/toolchain")
       .arg("--ro-bind").arg(deps).arg("/deps");
-    let mut compiler_args = Vec::new();
+    // The compiler and its linker still run inside the sandbox.
+    let mut compiler_args = vec!["-C".to_owned(), format!("linker={}", linker.display())];
     for name in ["baileys_rs", "matter_baileys_rust", "matter_base", "prost", "tokio", "serde_json"] {
         let path = artifact_path(&target, &libs.externs[name])?;
         let dest = format!("/extern/lib{name}.rlib");
@@ -334,6 +348,16 @@ mod tests {
         assert!(generated.contains("2 + 2"));
         assert!(generated.contains("block_on(async"));
         assert!(generated.contains("api::selector"));
+    }
+
+    #[test]
+    fn system_linker_resolves_to_existing_system_binary_when_available() {
+        if Path::new("/usr/bin/cc").is_file() {
+            let path = system_linker().unwrap();
+            assert!(path.starts_with("/usr/bin"));
+            assert!(path.is_file());
+            assert_eq!(path.canonicalize().unwrap(), path);
+        }
     }
 
     #[test]

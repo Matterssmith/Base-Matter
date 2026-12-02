@@ -695,7 +695,7 @@ async fn report_text(messages: &MessagesSocket, chat: &str, title: &str, body: &
     let text = maintenance_report::styled(title, body, plain)?;
     let command = match title {
         "Update" => "=/>update", "Restart" => "=/>restart", "Reload" => "=/>reload",
-        "Set Update" => "=/>set update", _ => "",
+        "Set Update" => "=/>set update", "Exec" => "=/>exec", "Eval" => "=/>eval", _ => "",
     };
     maintenance_reply(messages, chat, text, command).await
 }
@@ -1005,7 +1005,11 @@ async fn handle(
                 } else {
                     "Estado: Bloqueado\nMotivo: autorización de Owner global o controlador no disponible.\nNo se ejecutó código Rust."
                 };
-                let _ = report_text(messages, &chat, title, body, plain).await;
+                if report_text(messages, &chat, title, body, plain).await.is_err() {
+                    eprintln!("MATTER_DEVELOPER_DENIAL_REPORT=SDK_FAILED");
+                } else {
+                    eprintln!("MATTER_DEVELOPER_DENIAL_REPORT=SDK_RETURNED");
+                }
             }
             if let Some(key) = &key {
                 command_alert(messages, config, &chat, key, ipc_alert(&error), &mut processing, Some(&trace)).await;
@@ -1086,6 +1090,16 @@ async fn handle(
             ("Exec", "=/>exec", "MATTER_EXEC_PRIMARY_AUTHORIZED_V2")
         } else { ("Eval", "=/>eval", "MATTER_EVAL_AUTHORIZED_V1") };
         if !matches!(&ack, ControlAck::AppliedWithMessage(value) if value == token) {
+            let body = if exec {
+                "Estado: Bloqueado\nMotivo: falta autorización verificada del Owner principal.\nNo se ejecutó ninguna orden."
+            } else {
+                "Estado: Bloqueado\nMotivo: falta autorización verificada de Owner global.\nNo se ejecutó código."
+            };
+            if report_text(messages, &chat, title, body, plain).await.is_err() {
+                eprintln!("MATTER_DEVELOPER_DENIAL_REPORT=SDK_FAILED");
+            } else {
+                eprintln!("MATTER_DEVELOPER_DENIAL_REPORT=SDK_RETURNED");
+            }
             if let Some(key) = &key { command_alert(messages, config, &chat, key, AlertKind::Denied, &mut processing, Some(&trace)).await; }
             return Ok(());
         }

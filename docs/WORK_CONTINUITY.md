@@ -1692,3 +1692,8 @@ Se fija el runtime multihilo del proveedor a cuatro workers por defecto, con aju
 ## 2026-12-02 — Eval namespaces y diagnóstico de autorización
 
 En idkbot, 09a0bcc activó correctamente el snapshot, pero Eval falló en preflight y Exec fue denegado por IPC. Eval solicita explícitamente --unshare-user antes de --disable-userns, igual que Exec; mantiene todos los límites y el rechazo sin alternativa. Se clasifican errores de aislamiento sin exponer stderr y se informa una denegación de comandos de desarrollo sin conceder acceso ni divulgar identidades. Exec sigue exclusivo del Owner principal verificado por Vault; autorización efectiva pendiente de verificar. Ping 4 observado: 122.146 ms, Send 108.573 ms; SDK fijado consulta participantes del grupo antes de relay. No se omite consulta ni se falsea medición; falta perfil de subetapas y verificación real en host. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+
+## 2026-12-02 — Enlazador de Eval dentro del sandbox
+
+En idkbot, dda399d superó Bubblewrap pero rustc no encontró cc. Eval resuelve /usr/bin/cc al ejecutable real dentro de /usr/bin, lo pasa explícitamente a rustc y conserva compilación y ejecución aisladas sin montar /etc/alternatives ni instalar paquetes. Se registra el resultado SDK de los informes de denegación y se informa también si falta el token de autorización; no se cambia la autoridad de Vault. Pendientes CI, enlace y ejecución real y diagnóstico de la autorización primaria. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
