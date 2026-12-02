@@ -127,6 +127,11 @@ pub fn admit_text_with_help(
     let Some(text) = message_text(message) else {
         return Ok(None);
     };
+    // Baileys only exposes family-scoped ACKs and the canonical HTML name.
+    let words: Vec<_> = text.split_whitespace().collect();
+    if matches!(words.as_slice(), ["=/>test", "html", "nativo"] | ["=/>test", "ack", "a" | "b" | "one" | "two" | "audio" | "mp4" | "link"]) {
+        return Ok(None);
+    }
     // Ping levels are local presentation choices. Sign only the existing
     // canonical read-only command; keep the original text for local rendering.
     let help = response_family.filter(|_| matches!(text.trim(), "=/>help" | "=/>h" | "=/>ayuda"))
@@ -134,8 +139,6 @@ pub fn admit_text_with_help(
         .or_else(|| help_from_quote(message, text, &chat));
     let text = if ping_request(text).is_some() {
         "=/>ping"
-    } else if text.split_whitespace().eq(["=/>test", "row", "legacy"]) {
-        "=/>test row"
     } else {
         help.as_deref().unwrap_or(text)
     };
