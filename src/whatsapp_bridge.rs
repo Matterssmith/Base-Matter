@@ -244,19 +244,31 @@ impl WhatsAppControlBridge {
                 "status" => "MATTER_RUNTIME_STATUS_AUTHORIZED_V1",
                 _ => bail!("Invalid runtime power request"),
             };
-            let principal = if is_owner { self.config.owner_jid.as_str() } else { frame.actor_id.as_str() };
+            let principal = if is_owner {
+                self.config.owner_jid.as_str()
+            } else {
+                frame.actor_id.as_str()
+            };
             // Read-only suspended status is available to the verified socket
             // owner as well as every Vault global owner. Stop/Start stay global-only.
             if action != "status" || !is_owner {
-                self.global_vault.as_ref().ok_or_else(|| anyhow!("Vault global authority unavailable"))?
+                self.global_vault
+                    .as_ref()
+                    .ok_or_else(|| anyhow!("Vault global authority unavailable"))?
                     .require_global_owner(principal)?;
             }
-            if !self.replay.claim("whatsapp", &self.config.socket_id, &frame.message_id)? {
+            if !self
+                .replay
+                .claim("whatsapp", &self.config.socket_id, &frame.message_id)?
+            {
                 return Ok(WhatsAppBridgeOutcome::Duplicate);
             }
-            return Ok(WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension {
-                command: action.to_owned(), output: token.into(),
-            }));
+            return Ok(WhatsAppBridgeOutcome::Dispatched(
+                DispatchResult::Extension {
+                    command: action.to_owned(),
+                    output: token.into(),
+                },
+            ));
         }
 
         // Anti observations have a separate signed, read-only path.
@@ -819,7 +831,9 @@ impl WhatsAppControlBridge {
                 let mut action = None;
                 let mut tokens = words.iter().skip(3).copied().peekable();
                 let reaction = tokens.peek() == Some(&"reaction");
-                if reaction || tokens.peek() == Some(&"message") { tokens.next(); }
+                if reaction || tokens.peek() == Some(&"message") {
+                    tokens.next();
+                }
                 for token in tokens {
                     match token {
                         "--chat" | "--socket" | "--mod" if scope.is_none() => scope = Some(token),
@@ -831,22 +845,29 @@ impl WhatsAppControlBridge {
                 if reaction && scope == Some("--chat") {
                     bail!("La reacción de reconexión es del socket");
                 }
-                if !reaction && matches!(scope, Some("--mod" | "--socket")) && action == Some("inherit") {
+                if !reaction
+                    && matches!(scope, Some("--mod" | "--socket"))
+                    && action == Some("inherit")
+                {
                     bail!("El socket solo admite on/off");
                 }
                 true
-            } else { false };
-            if !reconnect && !matches!(
-                words.as_slice(),
-                ["=/>set", "alerts"]
-                    | ["=/>set", "alerts", "reaction" | "text" | "off"]
-                    | [
-                        "=/>set",
-                        "alerts",
-                        "processing" | "success" | "admission" | "denied" | "error",
-                        "reaction" | "text" | "off"
-                    ]
-            ) {
+            } else {
+                false
+            };
+            if !reconnect
+                && !matches!(
+                    words.as_slice(),
+                    ["=/>set", "alerts"]
+                        | ["=/>set", "alerts", "reaction" | "text" | "off"]
+                        | [
+                            "=/>set",
+                            "alerts",
+                            "processing" | "success" | "admission" | "denied" | "error",
+                            "reaction" | "text" | "off"
+                        ]
+                )
+            {
                 bail!("Invalid alert configuration");
             }
             if !is_owner {
