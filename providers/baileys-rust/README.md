@@ -298,3 +298,8 @@ Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 Eval solo está autorizado para los owners globales activos de Vault (principal y secundario; este último es el co-owner actualmente representable por la autoridad global). Funciona en chats privados y grupos activos, sin MATTER_EVAL_ENABLED, MATTER_EVAL_DEVELOPER_JIDS ni MATTER_EVAL_GROUP_JID. Los administradores de WhatsApp, propietarios locales sin autoridad global y JID configurados no conceden acceso. La comprobación es fresca, con rechazo si Vault falta o deniega, y protección contra replay. No se ejecuta en piloto read-only. Se mantiene el aislamiento del proceso. La consola muestra el verbo =/>eval y oculta el código. CI y ejecución aislada real pendientes.
 
 Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+
+## 2026-12-02 — Workers Tokio de Baileys
+
+Se fija el runtime multihilo del proveedor a cuatro workers por defecto, con ajuste local `MATTER_BAILEYS_TOKIO_WORKERS=2|3|4` y diagnóstico del número efectivo al arrancar. No se modifica Tokio del sistema, otros procesos, el pool de tareas bloqueantes ni la medición de ping. Los valores inválidos se rechazan. La selección explícita puede coincidir con el valor automático anterior; la mejora de latencia requiere medir p50/p95 con el mismo nivel y carga en idkbot. Prueba unitaria de límites y workers efectivos incorporada; CI y validación real pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

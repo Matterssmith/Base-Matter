@@ -1579,9 +1579,46 @@ async fn run() -> Result<u8> {
     result.map(|_| restart_code)
 }
 
-#[tokio::main]
-async fn main() -> std::process::ExitCode {
-    match run().await {
+// Tune only Matter's Baileys runtime, not the host or another bot.
+fn runtime_workers(value: Option<&str>) -> Result<usize> {
+    match value {
+        None => Ok(4),
+        Some("2") => Ok(2),
+        Some("3") => Ok(3),
+        Some("4") => Ok(4),
+        Some(_) => bail!("MATTER_BAILEYS_TOKIO_WORKERS must be 2, 3 or 4"),
+    }
+}
+
+fn main() -> std::process::ExitCode {
+    let configured = match env::var("MATTER_BAILEYS_TOKIO_WORKERS") {
+        Ok(value) => Some(value),
+        Err(env::VarError::NotPresent) => None,
+        Err(_) => {
+            eprintln!("MATTER_BAILEYS_TOKIO=INVALID_CONFIGURATION");
+            return std::process::ExitCode::FAILURE;
+        }
+    };
+    let workers = match runtime_workers(configured.as_deref()) {
+        Ok(workers) => workers,
+        Err(_) => {
+            eprintln!("MATTER_BAILEYS_TOKIO=INVALID_CONFIGURATION; expected 2, 3 or 4");
+            return std::process::ExitCode::FAILURE;
+        }
+    };
+    let runtime = match tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(workers)
+        .enable_all()
+        .build()
+    {
+        Ok(runtime) => runtime,
+        Err(_) => {
+            eprintln!("MATTER_BAILEYS_TOKIO=RUNTIME_FAILED");
+            return std::process::ExitCode::FAILURE;
+        }
+    };
+    eprintln!("MATTER_BAILEYS_TOKIO_WORKERS={}", runtime.metrics().num_workers());
+    match runtime.block_on(run()) {
         Ok(code) => std::process::ExitCode::from(code),
         Err(_) => {
             eprintln!("MATTER_BAILEYS=FAILED; no automatic pairing");
@@ -1593,6 +1630,24 @@ async fn main() -> std::process::ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tokio_workers_are_bounded_and_default_to_four() {
+        assert_eq!(runtime_workers(None).unwrap(), 4);
+        for count in 2..=4 {
+            let configured = count.to_string();
+            let workers = runtime_workers(Some(&configured)).unwrap();
+            let runtime = tokio::runtime::Builder::new_multi_thread()
+                .worker_threads(workers)
+                .enable_all()
+                .build()
+                .unwrap();
+            assert_eq!(runtime.metrics().num_workers(), count);
+        }
+        for invalid in ["", "0", "1", "5", "64", " 4", "auto"] {
+            assert!(runtime_workers(Some(invalid)).is_err());
+        }
+    }
 
     #[test]
     fn reaction_key_retains_original_participant_and_rejects_wrong_chat() {

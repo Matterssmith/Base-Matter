@@ -1682,3 +1682,8 @@ El informe final de Exec/Eval conserva las filas de su página, crea una continu
 ## 2026-12-02 — Snapshot Eval con rutas reales de Cargo
 
 El servidor idkbot compiló 836398c pero rechazó el snapshot porque Cargo usa release/build/<crate>/<hash>/out y no release/deps. Se registran los artefactos de enlace transitivos emitidos por Cargo y se normalizan en release/deps dentro del snapshot privado; se conservan externs, rutas nativas y SHA256SUMS. Los conflictos de nombre y artefactos ausentes fallan de forma cerrada. Prueba de regresión para ambos layouts en CI; ejecución en idkbot y enlace Rust real pendientes. No se modifica el snapshot activo ni se omite su integridad. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+
+## 2026-12-02 — Workers Tokio de Baileys
+
+Se fija el runtime multihilo del proveedor a cuatro workers por defecto, con ajuste local `MATTER_BAILEYS_TOKIO_WORKERS=2|3|4` y diagnóstico del número efectivo al arrancar. No se modifica Tokio del sistema, otros procesos, el pool de tareas bloqueantes ni la medición de ping. Los valores inválidos se rechazan. La selección explícita puede coincidir con el valor automático anterior; la mejora de latencia requiere medir p50/p95 con el mismo nivel y carga en idkbot. Prueba unitaria de límites y workers efectivos incorporada; CI y validación real pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
