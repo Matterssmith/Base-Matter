@@ -6,6 +6,7 @@ mod console;
 mod maintenance_report;
 mod response_help;
 mod eval;
+mod terminal;
 
 use anyhow::{anyhow, bail, Result};
 use command_alerts::{Kind as AlertKind, Mode as AlertMode};
@@ -975,6 +976,23 @@ async fn handle(
         return outcome;
     }
     let result: Result<AlertKind> = async {
+        if normal && terminal::is_alias(frame.text.split_whitespace().next()) {
+            if !matches!(&ack, ControlAck::AppliedWithMessage(value) if value == "MATTER_TERMINAL_AUTHORIZED_V1") {
+                return Ok(AlertKind::Denied);
+            }
+            let (report, kind) = if update.is_some() || activation_pending {
+                ("Estado: Bloqueado\nMotivo: mantenimiento pendiente".into(), AlertKind::Error)
+            } else {
+                let arguments = frame.text.split_whitespace().skip(1).map(str::to_owned).collect::<Vec<_>>();
+                match tokio::task::spawn_blocking(move || terminal::run(&arguments)).await {
+                    Ok(Ok(report)) => (report, AlertKind::Success),
+                    Ok(Err(error)) => (format!("Estado: Error\nResultado: {}", eval::bounded(&error.to_string())), AlertKind::Error),
+                    Err(_) => ("Estado: Error\nResultado: worker no disponible".into(), AlertKind::Error),
+                }
+            };
+            report_text(messages, &chat, "Terminal", &report, false).await?;
+            return Ok(kind);
+        }
         if normal && frame.text.split_whitespace().next() == Some("=/>eval") {
             if !matches!(&ack, ControlAck::AppliedWithMessage(value) if value == "MATTER_EVAL_AUTHORIZED_V1") {
                 return Ok(AlertKind::Denied);

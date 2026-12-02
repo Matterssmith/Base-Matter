@@ -3610,3 +3610,7 @@ Ejemplos:
 Solo una acción SDK por evaluación, en el chat autenticado actual. El código JS no es Rust dinámico ni tiene acceso al contexto interno de Aura Reed. Los envíos siguen las opciones del socket y se reportan como no verificados hasta comprobarse en WhatsApp. No se deben incluir secretos en el comando; es un mensaje de chat y puede figurar en registros. Requiere validación de CI y prueba real del aislamiento en el host antes de habilitar.
 
 Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+### Terminal de diagnóstico Rust (alpha)
+
+`=/>r cargo test`, `=/>exec cargo test`, `=/>terminal cargo test` y `=/>console cargo test` son alias del mismo diagnóstico Cargo, independiente de Eval. Requiere owner/co-owner global verificado por Vault, chat activo y checkout limpio de la revisión en ejecución. Solo admite `cargo test` con argumentos fijos `--locked --offline`, límite de 60 s y registro privado en el servidor. No admite shell arbitrario ni envía salidas crudas a WhatsApp. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

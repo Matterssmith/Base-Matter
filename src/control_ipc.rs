@@ -128,7 +128,10 @@ impl WhatsAppControlIpc {
                 output,
             })) if command == "eval"
                 && frame.text.split_whitespace().next() == Some("=/>eval")
-                && output == "MATTER_EVAL_AUTHORIZED_V1" =>
+                && output == "MATTER_EVAL_AUTHORIZED_V1"
+                || command == "console"
+                    && matches!(frame.text.split_whitespace().next(), Some("=/>r" | "=/>exec" | "=/>terminal" | "=/>console"))
+                    && output == "MATTER_TERMINAL_AUTHORIZED_V1" =>
             {
                 return (ControlIpcOutcome::Applied, Some(output));
             }

@@ -97,8 +97,11 @@ fn artifacts() -> Result<(PathBuf, Artifacts)> {
         PathBuf::from(root).join("target/baileys-pilot")
     };
     let target = target.canonicalize().map_err(|_| anyhow!("Bibliotecas Eval de la versión activa no disponibles; ejecuta update y restart"))?;
-    if fs::read_to_string(target.join("BASE_SHA")).unwrap_or_default().trim() != revision {
-        bail!("Bibliotecas Eval no corresponden a la versión activa; activa la compilación verificada");
+    let stamp = fs::read_to_string(target.join("BASE_SHA")).map_err(|_| {
+        anyhow!("Falta BASE_SHA de Eval para la revisión activa {revision}; inicia el supervisor actualizado con una compilación verificada")
+    })?;
+    if stamp.trim() != revision {
+        bail!("Bibliotecas Eval no corresponden a la versión activa {revision}; activa la compilación verificada");
     }
     let load = |name: &str| -> Result<Artifacts> {
         let data = fs::read(target.join(name)).map_err(|_| anyhow!("Bibliotecas Eval no preparadas; ejecuta update y restart"))?;

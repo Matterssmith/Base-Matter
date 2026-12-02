@@ -583,7 +583,8 @@ impl WhatsAppControlBridge {
         // Eval is restricted to active global owners (primary and secondary)
         // independently verified by Vault. Chat admins, local socket owners
         // without a global grant and configured JID lists confer no authority.
-        if frame.text.split_whitespace().next() == Some("=/>eval") {
+        if matches!(frame.text.split_whitespace().next(), Some("=/>eval" | "=/>r" | "=/>exec" | "=/>terminal" | "=/>console")) {
+            let terminal = frame.text.split_whitespace().next() != Some("=/>eval");
             let principal = if is_owner {
                 self.config.owner_jid.as_str()
             } else {
@@ -604,8 +605,8 @@ impl WhatsAppControlBridge {
             }
             return Ok(WhatsAppBridgeOutcome::Dispatched(
                 DispatchResult::Extension {
-                    command: "eval".into(),
-                    output: "MATTER_EVAL_AUTHORIZED_V1".into(),
+                    command: if terminal { "console" } else { "eval" }.into(),
+                    output: if terminal { "MATTER_TERMINAL_AUTHORIZED_V1" } else { "MATTER_EVAL_AUTHORIZED_V1" }.into(),
                 },
             ));
         }
