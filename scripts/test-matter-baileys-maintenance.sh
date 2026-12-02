@@ -41,6 +41,12 @@ printf '%s\n' "$sha" > "$target/BASE_SHA"
 (cd "$target" && sha256sum release/whatsapp-matter-control release/matter-baileys-rust "$lock" > SHA256SUMS)
 snapshot "$sha"
 snapshot_valid "$recovery/$sha"
+# Simulate an existing legacy snapshot without Eval, as made by an old supervisor.
+mv "$recovery/$sha/eval" "$tmp/old-eval"
+snapshot_valid "$recovery/$sha"
+snapshot "$sha"
+[[ -f "$recovery/$sha/eval/EVAL_SDK.json" ]]
+snapshot_valid "$recovery/$sha"
 # Rebuilding the workspace must never overwrite the running snapshot.
 printf 'changed\n' > "$target/release/matter-baileys-rust"
 snapshot_valid "$recovery/$sha"

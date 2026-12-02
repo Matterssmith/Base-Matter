@@ -24,11 +24,36 @@ snapshot() {
   local f sha="$1" target="$root/target/baileys-pilot" lock="$root/providers/baileys-rust/Cargo.lock" d="$recovery/$1" tmp actual
   valid_sha "$sha" && [[ "$(git -C "$root" rev-parse HEAD)" == "$sha" ]] || return 1
   git -C "$root" diff --quiet HEAD -- || return 1
-  if [[ -e "$d" || -L "$d" ]]; then snapshot_valid "$d"; return; fi
+  if [[ -e "$d" || -L "$d" ]]; then
+    snapshot_valid "$d" || return 1
+    if [[ -d "$d/eval" ]]; then return 0; fi
+    # Repair a snapshot made by a supervisor from before Eval bundles.
+    # Do not modify its executables or accept artifacts from another build.
+    [[ ! -e "$d/eval" && ! -L "$d/eval" ]] || return 1
+  fi
   for f in "$target/BASE_SHA" "$target/SHA256SUMS" "$target/release/whatsapp-matter-control" "$target/release/matter-baileys-rust" "$lock"; do safe_file "$f" || return 1; done
   [[ "$(cat "$target/BASE_SHA")" == "$sha" ]] || return 1
   actual="$(cd "$target" && sha256sum release/whatsapp-matter-control release/matter-baileys-rust "$lock")" || return 1
   [[ "$actual" == "$(cat "$target/SHA256SUMS")" ]] || return 1
+  if [[ -d "$d" ]]; then
+    cmp -s "$target/release/whatsapp-matter-control" "$d/whatsapp-matter-control" &&
+      cmp -s "$target/release/matter-baileys-rust" "$d/matter-baileys-rust" || return 1
+    tmp="$(mktemp -d "$recovery/.eval-repair.XXXXXX")" || return 1
+    if ! { python3 "$root/scripts/matter-eval-bundle.py" "$target" "$tmp/eval" "$sha" &&
+      (cd "$tmp/eval" && sha256sum --strict --check --status SHA256SUMS) &&
+      [[ "$(git -C "$root" rev-parse HEAD)" == "$sha" ]] &&
+      git -C "$root" diff --quiet HEAD -- &&
+      cmp -s "$target/release/whatsapp-matter-control" "$d/whatsapp-matter-control" &&
+      cmp -s "$target/release/matter-baileys-rust" "$d/matter-baileys-rust" &&
+      mv -T --no-clobber "$tmp/eval" "$d/eval" &&
+      [[ ! -e "$tmp/eval" ]]; }; then
+      rm -rf -- "$tmp"
+      return 1
+    fi
+    rmdir -- "$tmp" || return 1
+    snapshot_valid "$d"
+    return
+  fi
   tmp="$(mktemp -d "$recovery/.snapshot.XXXXXX")" || return 1
   if ! { cp --reflink=auto "$target/release/whatsapp-matter-control" "$target/release/matter-baileys-rust" "$tmp/" &&
     python3 "$root/scripts/matter-eval-bundle.py" "$target" "$tmp/eval" "$sha" &&
