@@ -95,7 +95,7 @@ pub fn html_probe(command: &str) -> Option<HtmlProbe> {
     let words: Vec<_> = command.split_whitespace().collect();
     match words.as_slice() {
         ["=/>test", "html"] => Some(HtmlProbe::Experimental),
-        ["=/>test", "html", "nativo" | "native"] => Some(HtmlProbe::Native),
+        ["=/>test", "html", "native"] => Some(HtmlProbe::Native),
         _ => None,
     }
 }
@@ -164,7 +164,8 @@ mod tests {
     #[test]
     fn probes_and_native_menu_are_distinct_and_escaped() {
         assert_eq!(html_probe("=/>test html"), Some(HtmlProbe::Experimental));
-        assert_eq!(html_probe("=/>test html nativo"), Some(HtmlProbe::Native));
+        assert_eq!(html_probe("=/>test html native"), Some(HtmlProbe::Native));
+        assert!(html_probe("=/>test html nativo").is_none());
         assert!(html_probe("=/>test html <script>").is_none());
         let payload = native_menu_builder("<script>\n=/>menu").unwrap().build_payload_value();
         let primitive = &payload["sections"][0]["view_model"]["primitive"];
