@@ -165,7 +165,8 @@ fn safe_text(text: &str, max: usize) -> bool {
 fn card(body: String, buttons: Vec<NativeButtonInput>) -> Message {
     // Single-select cards need the compatibility envelope. Keep plain quick
     // replies on their existing path; this is not evidence of client rendering.
-    let wrap_view_once = buttons.iter().any(|button| matches!(button, NativeButtonInput::SingleSelect { .. }));
+    let wrap_view_once = crate::rich_metadata::wrap_single_select()
+        && buttons.iter().any(|button| matches!(button, NativeButtonInput::SingleSelect { .. }));
     build_interactive_message(&InteractiveInput {
         body: Some(body),
         buttons,
