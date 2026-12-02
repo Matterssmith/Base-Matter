@@ -8,7 +8,7 @@ use baileys_rs::{
         MessageGenerationOptions, NativeButtonInput},
 };
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
     env, fs,
@@ -299,7 +299,6 @@ pub async fn run(messages: &MessagesSocket, chat: &str, original: &WaMessage, co
 #[cfg(test)]
 mod tests {
     use super::*;
-    use serde_json::json;
 
     #[test]
     fn native_source_uses_rust_and_preserves_expression() {
