@@ -2,6 +2,7 @@
 //! Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 mod command_alerts;
+mod runtime_pause;
 mod console;
 mod maintenance_report;
 mod response_help;
@@ -728,6 +729,7 @@ async fn report_text(messages: &MessagesSocket, chat: &str, title: &str, body: &
     let text = maintenance_report::styled(title, body, plain)?;
     let command = match title {
         "Update" => "=/>update", "Restart" => "=/>restart", "Reload" => "=/>reload",
+        "Stop" => "=/>stop", "Start" => "=/>start",
         "Set Update" => "=/>set update", "Exec" => "=/>exec", "Eval" => "=/>eval", _ => "",
     };
     maintenance_reply(messages, chat, text, command).await
@@ -1005,6 +1007,10 @@ async fn handle(
     let Some(raw_text) = message_text(&message) else {
         return Ok(());
     };
+    let direct_power = normal && matches!(raw_text.trim(), "=/>stop" | "=/>start");
+    if normal && runtime_pause::paused(&config.session_db) && !direct_power {
+        return Ok(());
+    }
     let ui_probe_active = diagnostics.ui_probe_active(&chat, &sender, received_at);
     let text_fallback = ui_probe_active.then(|| ui_probe_text(raw_text)).flatten();
     let replay = if normal && raw_text.trim() == "=/>execute" {
@@ -1028,6 +1034,32 @@ async fn handle(
         contextual_help.as_ref().map(|context| context.family), ui_probe_active, replay.as_deref())? else {
         return Ok(());
     };
+    if direct_power {
+        let action = if raw_text.trim() == "=/>stop" { "stop" } else { "start" };
+        frame.text = format!("\u{001f}matter-runtime-power:{action}");
+        frame.signature = matter_baileys_rust::control::sign_frame(&frame, &config.bridge_key)?;
+        let ack = deliver(config.bridge_addr, &frame, None, None, None).await;
+        let token = if action == "stop" { "MATTER_RUNTIME_STOP_AUTHORIZED_V1" } else { "MATTER_RUNTIME_START_AUTHORIZED_V1" };
+        if !matches!(ack, Ok(ControlAck::AppliedWithMessage(value)) if value == token) {
+            // Suspended runtime stays silent for unauthorized requests.
+            return Ok(());
+        }
+        let title = if action == "stop" { "Stop" } else { "Start" };
+        if update.is_some() || developer.is_some() || activation_pending {
+            let _ = report_text(messages, &chat, title, "Estado: Bloqueado\nOperación de mantenimiento o desarrollo en curso.", false).await;
+            return Ok(());
+        }
+        let suspend = action == "stop";
+        runtime_pause::set(&config.session_db, suspend)?;
+        println!("MATTER_BAILEYS_RUNTIME={}", if suspend { "PAUSED" } else { "ACTIVE" });
+        let body = if suspend {
+            "Estado: Suspendido\nConexión: conservada\nComandos: bloqueados\nReactivar: =/>start"
+        } else {
+            "Estado: Activo\nConexión: conservada\nComandos: permisos habituales"
+        };
+        let _ = report_text(messages, &chat, title, body, false).await;
+        return Ok(());
+    }
     // Bind quoted code to the authenticated sender's signed command before IPC.
     // Invalid quote errors are reported only after the normal Eval authorization.
     let eval_reply = if normal && replay.is_none() {
@@ -1593,10 +1625,13 @@ async fn run() -> Result<u8> {
                 }
                 result = &mut worker => {
                     eprintln!("MATTER_BAILEYS_EXIT_REASON=NODE_WORKER; JOIN_FAILED={}", result.is_err());
-                    result??;
-                    bail!("Baileys node worker stopped");
+                    restart_code = 79;
+                    break Ok(());
                 }
-                event = socket_rx.recv() => match event.map_err(|e| event_receive_error("SOCKET", e))? {
+                event = socket_rx.recv() => match match event {
+                    Ok(value) => value,
+                    Err(error) => { let _ = event_receive_error("SOCKET", error); restart_code = 79; break Ok(()); }
+                } {
                     SocketEvent::ConnectionUpdate(update) => {
                         if update.qr.is_some() {
                             eprintln!("MATTER_BAILEYS_EXIT_REASON=UNEXPECTED_PAIRING");
@@ -1610,7 +1645,7 @@ async fn run() -> Result<u8> {
                                 opened = true;
                                 if normal {
                                     println!("MATTER_BAILEYS=CONNECTED_NORMAL");
-                                    if first_open {
+                                    if first_open && !runtime_pause::paused(&config.session_db) {
                                         let targets = command_alerts::reconnect_targets(&config.session_db);
                                         let reactions = if command_alerts::reconnect_reaction_allowed(&config.session_db) {
                                             recent.targets(unix_ms())
@@ -1621,11 +1656,11 @@ async fn run() -> Result<u8> {
                                             tokio::spawn(async move {
                                                 let emoji = classic_template::alert_emoji("reconnect");
                                                 for (chat, key) in reactions {
-                                                    if !command_alerts::reconnect_reaction_allowed(&session) { break; }
+                                                    if runtime_pause::paused(&session) || !command_alerts::reconnect_reaction_allowed(&session) { break; }
                                                     let _ = send_alert_reaction(&messages, &chat, &key, emoji, None).await;
                                                 }
                                                 for chat in targets {
-                                                    if !command_alerts::reconnect_allowed(&session, &chat) { continue; }
+                                                    if runtime_pause::paused(&session) || !command_alerts::reconnect_allowed(&session, &chat) { continue; }
                                                     let result = send_text(&messages, &chat,
                                                         AnyMessageContent::Text(emoji.to_owned()),
                                                         MessageGenerationOptions::default()).await;
@@ -1656,7 +1691,8 @@ async fn run() -> Result<u8> {
                                     restart_code = 78;
                                     break Ok(());
                                 }
-                                bail!("Baileys connection closed");
+                                restart_code = if matches!(code, Some(408 | 428 | 503 | 515)) { 79 } else { 1 };
+                                break Ok(());
                             },
                             _ => {}
                         }
@@ -1714,18 +1750,23 @@ async fn run() -> Result<u8> {
                             Ok(Ok(())) => {}
                             Ok(Err(_)) => {
                                 eprintln!("MATTER_BAILEYS_EXIT_REASON=NODE_QUEUE_CLOSED");
-                                bail!("Baileys node queue closed");
+                                restart_code = 79;
+                                break Ok(());
                             }
                             Err(_) => {
                                 eprintln!("MATTER_BAILEYS_EXIT_REASON=NODE_QUEUE_SATURATED");
-                                bail!("Baileys node queue saturated");
+                                restart_code = 79;
+                                break Ok(());
                             }
                         }
                     }
                 },
                 event = recv_rx.recv(), if opened => {
-                    let event = event.map_err(|e| event_receive_error("MESSAGES", e))?;
-                    if let Some((chat, report)) = diagnostics.observe(&event) {
+                    let event = match event {
+                        Ok(value) => value,
+                        Err(error) => { let _ = event_receive_error("MESSAGES", error); restart_code = 79; break Ok(()); }
+                    };
+                    if let Some((chat, report)) = diagnostics.observe(&event).filter(|_| !normal || !runtime_pause::paused(&config.session_db)) {
                         // Only a correlated outgoing HTML failure can trigger this diagnostic.
                         // No HTML retry, no classic-menu fallback, no raw server payload.
                         let _ = timeout(
@@ -1736,7 +1777,7 @@ async fn run() -> Result<u8> {
                     if let RecvEvent::MessageUpsert { message, is_offline } = event {
                         // Original incoming text only; never store command bodies, offline history,
                         // our own edits, reactions, status broadcasts or unverified keys.
-                        let target = if normal && !is_offline && message.key.from_me == Some(false)
+                        let target = if normal && !runtime_pause::paused(&config.session_db) && !is_offline && message.key.from_me == Some(false)
                             && message_text(&message).is_some_and(|text| !text.trim().is_empty() && text != "\u{2800}") {
                             let raw = message.key.remote_jid.as_deref().unwrap_or_default();
                             let chat = if valid_test_group(raw) { Some(raw.to_owned()) }
@@ -1746,7 +1787,7 @@ async fn run() -> Result<u8> {
                         if handle(&messages, &config, message, is_offline, html, buttons, test_group.as_deref(), normal, &mut diagnostics, &mut update_job, &mut developer_job, pending_activation.is_some(), &mut restart_code).await.is_err() {
                             eprintln!("MATTER_BAILEYS_COMMAND=REJECTED_OR_UNCERTAIN");
                         }
-                        if let Some((chat, key)) = target {
+                        if let Some((chat, key)) = target.filter(|_| !runtime_pause::paused(&config.session_db)) {
                             recent.observe(&chat, &key, unix_ms());
                             if recent.save(&config.session_db).is_err() {
                                 eprintln!("MATTER_BAILEYS_RECONNECT_TARGET=NOT_PERSISTED");

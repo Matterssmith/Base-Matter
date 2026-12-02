@@ -139,7 +139,7 @@ fn validate_execute_command(code: &str) -> Result<()> {
     }
     let words: Vec<_> = code.split_whitespace().collect();
     if !words.first().is_some_and(|word| word.starts_with("=/>") && word.len() > 3)
-        || matches!(words.as_slice(), ["=/>execute", ..] | ["=/>help" | "=/>h" | "=/>ayuda", "--quoted", ..])
+        || matches!(words.as_slice(), ["=/>execute" | "=/>stop" | "=/>start", ..] | ["=/>help" | "=/>h" | "=/>ayuda", "--quoted", ..])
         || group_bot_command(code) {
         anyhow::bail!("Este comando requiere ejecución directa");
     }

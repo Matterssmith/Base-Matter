@@ -110,6 +110,8 @@ pub fn render_report_blocks(blocks: &[ReportBlock<'_>]) -> Option<String> {
         let name = match block.title {
             "Update" => "update",
             "Restart" => "restart",
+            "Stop" => "stop",
+            "Start" => "start",
             "Set Update" => "update-settings",
             "Set Alerts" => "alert-settings",
             "Alerta" => "alert",

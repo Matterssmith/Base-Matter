@@ -5,6 +5,8 @@ pub mod codex;
 pub mod main_command;
 pub mod reload;
 pub mod restart;
+pub mod start;
+pub mod stop;
 pub mod update;
 pub mod vault;
 
@@ -17,6 +19,8 @@ pub const CATEGORY: Category = Category {
         main_command::COMMAND,
         update::COMMAND,
         restart::COMMAND,
+        stop::COMMAND,
+        start::COMMAND,
         reload::COMMAND,
         vault::COMMAND,
         codex::COMMAND,

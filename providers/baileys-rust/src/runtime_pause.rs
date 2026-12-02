@@ -1,0 +1,63 @@
+//! Persistent local runtime suspension; no logout, process termination or pairing.
+//! Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+use anyhow::{anyhow, bail, Result};
+use std::{fs::{self, OpenOptions}, io::ErrorKind, path::{Path, PathBuf}};
+
+fn marker(session: &Path) -> Result<PathBuf> {
+    Ok(session.parent().ok_or_else(|| anyhow!("Missing private state"))?.join("runtime-paused"))
+}
+
+/// Fail closed on unreadable or suspicious state.
+pub fn paused(session: &Path) -> bool {
+    let Ok(path) = marker(session) else { return true; };
+    match fs::symlink_metadata(path) {
+        Err(error) if error.kind() == ErrorKind::NotFound => false,
+        _ => true,
+    }
+}
+
+pub fn set(session: &Path, suspend: bool) -> Result<()> {
+    let path = marker(session)?;
+    match fs::symlink_metadata(&path) {
+        Ok(meta) => {
+            if !meta.is_file() || meta.len() != 0 { bail!("Invalid pause marker"); }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::{MetadataExt, PermissionsExt};
+                if meta.nlink() != 1 || meta.permissions().mode() & 0o077 != 0 { bail!("Unsafe pause marker"); }
+            }
+            if !suspend { fs::remove_file(path)?; }
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            if suspend {
+                let mut options = OpenOptions::new();
+                options.write(true).create_new(true);
+                #[cfg(unix)]
+                { use std::os::unix::fs::OpenOptionsExt; options.mode(0o600); }
+                options.open(path)?.sync_all()?;
+            }
+        }
+        Err(e) => return Err(e.into()),
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn pause_persists_and_start_is_idempotent() {
+        let dir = std::env::temp_dir().join(format!("matter-pause-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let session = dir.join("session.db");
+        assert!(!paused(&session));
+        set(&session, true).unwrap();
+        assert!(paused(&session));
+        set(&session, true).unwrap();
+        assert!(paused(&session));
+        set(&session, false).unwrap();
+        assert!(!paused(&session));
+        set(&session, false).unwrap();
+        fs::remove_dir_all(dir).unwrap();
+    }
+}

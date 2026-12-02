@@ -164,6 +164,10 @@ retry_count() {
   if [[ "$authenticated" == 1 ]] && (( elapsed >= 300 )); then failures=0; fi
   printf '%s\n' "$((failures + 1))"
 }
+retry_delay() {
+  local count="$1"
+  if (( count >= 12 )); then printf '60\n'; else printf '%s\n' "$((count * 5))"; fi
+}
 main() {
   root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
   state="$HOME/.local/share/base-matter/branches/alpha/whatsapp-test"
@@ -173,7 +177,7 @@ main() {
   safe_dir "$recovery" || return 1
   if [[ $# == 1 && ( "${1-}" == --stage || "${1-}" == --stage-report ) ]]; then stage "$1"; return; fi
   [[ "${1-}" == --run && $# == 1 ]] || return 2
-  local active good="" status fd next failures=0 started elapsed authenticated request="$recovery/pending.json" result="$recovery/result" connected="$recovery/connected"
+  local active good="" status fd next failures=0 started elapsed authenticated delay request="$recovery/pending.json" result="$recovery/result" connected="$recovery/connected"
   [[ ! -L "$recovery/supervisor.lock" && ! -L "$request" && ! -L "$result" && ! -L "$connected" ]] || return 1
   exec {fd}>"$recovery/supervisor.lock"
   flock -n "$fd" && no_runtime || return 1
@@ -217,12 +221,17 @@ main() {
           if safe_file "$request"; then atomic_text "$result" recovered; fi
         else
           failures="$(retry_count "$failures" "$elapsed" "$authenticated")"
-          if (( failures > 2 )); then
-            printf 'MATTER_BAILEYS_RECOVERY=RETRY_EXHAUSTED; STATUS=%s\n' "$status" >&2
-            return "$status"
+          if [[ "$status" != 79 ]] || [[ "$good" != "$active" ]]; then
+            if (( failures > 2 )); then
+              printf 'MATTER_BAILEYS_RECOVERY=RETRY_EXHAUSTED; STATUS=%s\n' "$status" >&2
+              return "$status"
+            fi
           fi
-          printf 'MATTER_BAILEYS_RECOVERY=RETRY_%s; STATUS=%s; DELAY=%ss\n' "$failures" "$status" "$((failures * 5))" >&2
-          sleep "$((failures * 5))"
+          # Known transport failure on a previously authenticated, verified
+          # revision: keep retrying with capped backoff, no new pairing.
+          delay="$(retry_delay "$failures")"
+          printf 'MATTER_BAILEYS_RECOVERY=RETRY_%s; STATUS=%s; DELAY=%ss\n' "$failures" "$status" "$delay" >&2
+          sleep "$delay"
         fi ;;
     esac
   done

@@ -329,6 +329,7 @@ impl Config {
                     | "=/>estado"
                     | "=/>bot"
                     | "=/>start"
+                    | "=/>stop"
                     | "=/>add"
                     | "=/>add++"
                     | "=/>anti"
@@ -351,6 +352,8 @@ impl Config {
                     | "=/>ping"
                     | "=/>estado"
                     | "=/>bot"
+                    | "=/>start"
+                    | "=/>stop"
                     | "=/>menu"
                     | "=/>menú"
                     | "=/>help"
@@ -494,7 +497,7 @@ impl Config {
                     .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
         };
         let allowed = match parts.as_slice() {
-            ["=/>update" | "=/>restart" | "=/>reload"] => true,
+            ["=/>update" | "=/>restart" | "=/>reload" | "=/>stop" | "=/>start"] => true,
             // Signed request only. The controller checks the explicit Eval grant.
             ["=/>eval" | "=/>exec", ..] => true,
             // Sign the real private sender, not an owner claim. Vault must

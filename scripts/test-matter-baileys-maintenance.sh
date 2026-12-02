@@ -121,4 +121,7 @@ mv "$target/release/build/SDK/fixture-hash/out/libtransitive_SDK-abc.rlib" "$tmp
 [[ "$(retry_count 2 300 1)" == 1 ]]
 [[ "$(retry_count 2 299 1)" == 3 ]]
 [[ "$(retry_count 2 999 0)" == 3 ]]
+[[ "$(retry_delay 1)" == 5 ]]
+[[ "$(retry_delay 12)" == 60 ]]
+[[ "$(retry_delay 99)" == 60 ]]
 printf '%s\n' MATTER_BAILEYS_MAINTENANCE_TESTS=OK
