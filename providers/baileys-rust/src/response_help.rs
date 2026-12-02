@@ -28,12 +28,15 @@ impl HelpContext {
 fn describe(text: &str) -> Option<HelpContext> {
     let words: Vec<_> = text.split_whitespace().collect();
     let (family, detail) = match words.as_slice() {
-        ["=/>test", "row"] => ("=/>test", "Envía una tarjeta NativeFlow con Audio, MP4 y Enlace. Pulsa cada botón; el bot debe confirmar la respuesta interactiva. Pruebas manuales: =/>test ack audio, =/>test ack mp4 y =/>test ack link (una por mensaje). El ACK manual no demuestra una pulsación."),
-        ["=/>test", "row", "legacy"] => ("=/>test", "Envía ButtonsMessage clásico. El cliente puede ocultarlo; las pruebas manuales son =/>test ack audio, =/>test ack mp4 y =/>test ack link."),
-        ["=/>test", "ui"] => ("=/>test", "Envía dos botones y un selector NativeFlow. Prueba las opciones A, B, 1 y 2. Manualmente: =/>test ack a, =/>test ack b, =/>test ack one, =/>test ack two."),
+        ["=/>test", "row"] => ("=/>test", "Envía una tarjeta NativeFlow con Audio, MP4 y Enlace. Pulsa cada botón; el bot debe confirmar la respuesta interactiva. Pruebas manuales: =/>test ack row audio, =/>test ack row mp4 y =/>test ack row link (una por mensaje). El ACK manual no demuestra una pulsación."),
+        ["=/>test", "legacy"] => ("=/>test", "Muestra exclusivamente las pruebas clásicas y sus ACK Legacy."),
+        ["=/>test", "row", "legacy"] => ("=/>test", "Envía ButtonsMessage clásico. El cliente puede ocultarlo; las pruebas manuales son =/>test ack legacy audio, =/>test ack legacy mp4 y =/>test ack legacy link."),
+        ["=/>test", "ui"] => ("=/>test", "Envía dos botones y un selector NativeFlow. Prueba las opciones A, B, 1 y 2. Manualmente: =/>test ack ui a, =/>test ack ui b, =/>test ack ui one, =/>test ack ui two."),
         ["=/>test", "html"] => ("=/>test", "Prueba Rich HTML experimental. El retorno del SDK no prueba ACK del servidor ni visualización. Un rechazo se comunica como ACK de error."),
-        ["=/>test", "html", "nativo" | "native"] => ("=/>test", "Prueba la variante HTML nativa. Requiere soporte de WhatsApp; aceptación del SDK no garantiza que el contenido se muestre."),
-        ["=/>test", "ack", "a" | "b" | "one" | "two" | "audio" | "mp4" | "link"] => ("=/>test", "Comprueba la autorización del controlador para la selección indicada. El texto manual no demuestra pulsación; sólo un callback de protocolo reconocido permite confirmar el evento interactivo."),
+        ["=/>test", "html", "native"] => ("=/>test", "Prueba la variante HTML nativa. Requiere soporte de WhatsApp; aceptación del SDK no garantiza que el contenido se muestre."),
+        ["=/>test", "ack", "row" | "ui" | "legacy"]
+        | ["=/>test", "ack", "row" | "legacy", "audio" | "mp4" | "link"]
+        | ["=/>test", "ack", "ui", "a" | "b" | "one" | "two"] => ("=/>test", "Comprueba la autorización del controlador para la selección indicada. El texto manual no demuestra pulsación; sólo un callback de protocolo reconocido permite confirmar el evento interactivo."),
         ["=/>ping", "1"] => ("=/>ping", "Nivel 1: muestra el total medido."),
         ["=/>ping", "2"] => ("=/>ping", "Nivel 2: muestra el total y métricas generales de IPC y procesamiento."),
         ["=/>ping", "3"] => ("=/>ping", "Nivel 3: muestra un desglose avanzado de la latencia."),
@@ -150,7 +153,7 @@ mod tests {
     fn exact_variants_and_private_arguments() {
         let row = describe("=/>test row").unwrap();
         assert_eq!(row.family, "=/>test");
-        assert!(row.render("").contains("=/>test ack audio"));
+        assert!(row.render("").contains("=/>test ack row audio"));
         assert!(!row.render("").contains("HTML experimental"));
         let ping = describe("=/>ping 4").unwrap();
         assert!(ping.render("").contains("Nivel 4"));
