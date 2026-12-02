@@ -539,14 +539,24 @@ impl ControlDispatcher {
             }
             ["=/>test"]
             | ["=/>test", "ui" | "row" | "html"]
-            | ["=/>test", "html", "nativo" | "native"]
+            | ["=/>test", "html", "native"]
+            | ["=/>test", "legacy"] | ["=/>test", "row", "legacy"]
+            | ["=/>test", "ack", "row" | "ui" | "legacy"]
+            | ["=/>test", "ack", "row" | "legacy", "audio" | "mp4" | "link"]
+            | ["=/>test", "ack", "ui", "a" | "b" | "one" | "two"]
             | ["=/>test", "ack", "a" | "b" | "one" | "two" | "audio" | "mp4" | "link"] => {
                 if !decision.decision.enabled { return Ok(DispatchResult::Inactive); }
                 let output = match parts.as_slice() {
                     ["=/>test", "html"] => "Prueba Rich HTML experimental autorizada.".to_owned(),
-                    ["=/>test", "html", "nativo" | "native"] => "Prueba HTML nativa autorizada.".to_owned(),
+                    ["=/>test", "html", "native"] => "Prueba HTML nativa autorizada.".to_owned(),
                     ["=/>test", "ui"] => "🧪 Prueba NativeFlow: botones y selector. Si aparecen, púlsalos. No se modifica ningún dato.".to_owned(),
                     ["=/>test", "row"] => "🧪 Prueba ButtonsRow: Audio, MP4 y Enlace. No se ejecutan descargas.".to_owned(),
+                    ["=/>test", "legacy"] => crate::menu::TEST_LEGACY_GUIDE_ES.to_owned(),
+                    ["=/>test", "row", "legacy"] => "Prueba ButtonsMessage clásica autorizada.".to_owned(),
+                    ["=/>test", "ack", "row"] => crate::menu::TEST_ACK_ROW_ES.to_owned(),
+                    ["=/>test", "ack", "ui"] => crate::menu::TEST_ACK_UI_ES.to_owned(),
+                    ["=/>test", "ack", "legacy"] => crate::menu::TEST_ACK_LEGACY_ES.to_owned(),
+                    ["=/>test", "ack", family, selection] => format!("🧪 ACK {family} {selection}: comando autorizado. El texto manual no demuestra una pulsación."),
                     ["=/>test", "ack", selected] => format!(
                         "🧪 ACK {selected}: comando de texto autorizado. Solo una respuesta                          interactiva detectada por el proveedor prueba la pulsación."
                     ),
@@ -879,7 +889,11 @@ impl ControlDispatcher {
                 }
                 ["test"]
                 | ["test", "ui" | "html" | "row"]
-                | ["test", "html", "nativo" | "native"]
+                | ["test", "html", "native"]
+                | ["test", "legacy"] | ["test", "row", "legacy"]
+                | ["test", "ack", "row" | "ui" | "legacy"]
+                | ["test", "ack", "row" | "legacy", "audio" | "mp4" | "link"]
+                | ["test", "ack", "ui", "a" | "b" | "one" | "two"]
                 | ["test", "ack", "a" | "b" | "one" | "two" | "audio" | "mp4" | "link"] => {
                     let admission =
                         self.activation
@@ -907,7 +921,7 @@ impl ControlDispatcher {
                             "El cliente puede ocultar botones clásicos antiguos.",
                         ]
                         .join("\n"),
-                        ["test", "html", "nativo" | "native"] => "Prueba HTML nativa autorizada.".to_owned(),
+                        ["test", "html", "native"] => "Prueba HTML nativa autorizada.".to_owned(),
                         ["test", "html"] => [
                             "🧪 Prueba HTML experimental",
                             "Disponible en grupos habilitados y en el chat privado del propietario.",
@@ -916,6 +930,12 @@ impl ControlDispatcher {
                             "No ejecuta scripts ni sonidos; esos recursos no están verificados.",
                         ]
                         .join("\n"),
+                        ["test", "legacy"] => crate::menu::TEST_LEGACY_GUIDE_ES.to_owned(),
+                        ["test", "row", "legacy"] => "Prueba ButtonsMessage clásica autorizada.".to_owned(),
+                        ["test", "ack", "row"] => crate::menu::TEST_ACK_ROW_ES.to_owned(),
+                        ["test", "ack", "ui"] => crate::menu::TEST_ACK_UI_ES.to_owned(),
+                        ["test", "ack", "legacy"] => crate::menu::TEST_ACK_LEGACY_ES.to_owned(),
+                        ["test", "ack", family, selection] => format!("🧪 ACK {family} {selection}: comando autorizado. El texto manual no demuestra una pulsación."),
                         ["test", "ack", selection] => format!(
                             "🧪 ACK {selection}: comando firmado y autorizado.\n\
                              Escribirlo manualmente NO demuestra una pulsación.\n\
