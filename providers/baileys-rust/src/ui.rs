@@ -147,7 +147,7 @@ pub fn native_ui_probe() -> Message {
     ])
 }
 
-/// Modern equivalent of the three-button row. Uses the same known callback
+/// Modern equivalent of the three-button row. Uses family-specific callback
 /// IDs, with NativeFlow metadata supplied by the SDK.
 pub fn native_row_probe() -> Message {
     card("🧪 Tarjeta de prueba (NativeFlow)\nElige Audio, MP4 o Enlace. No hay descargas.".into(),
