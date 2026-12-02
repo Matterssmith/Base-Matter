@@ -28,9 +28,7 @@ bash -n "$selector"
 [[ "$(bash "$selector" --provider rust --check-only)" == *'MOCK=matter-verified-run.sh:--check-only' ]]
 [[ "$(bash "$selector" --provider rust --build-only)" == *'MOCK=matter-verified-run.sh:--build-only' ]]
 full_log="$tmp/target/baileys-logs/baileys-build.log"
-output="$(bash "$selector" --build-only)"
-[[ "$(cat "$full_log")" == *'MOCK_CARGO=build --manifest-path '*'/providers/baileys-rust/Cargo.toml --release'* ]]
-[[ "$output" != *MOCK_CARGO=* ]]
+[[ "$(bash "$selector" --build-only)" == "MOCK_PILOT=--pilot-build" ]]
 output="$(bash "$selector" --check-only)"
 [[ "$(cat "$full_log")" == *'MOCK_CARGO=check --manifest-path '*'/providers/baileys-rust/Cargo.toml --all-targets'* ]]
 [[ "$output" != *MOCK_CARGO=* ]]
@@ -43,10 +41,7 @@ output="$(bash "$selector" --provider baileys --check-only)"
 [[ "$output" != *MOCK_CARGO=* ]]
 [[ "$(cat "$full_log")" == *'MOCK_CARGO=test --manifest-path '*'/providers/baileys-rust/Cargo.toml --all-targets'* ]]
 [[ "$output" != *MOCK_CARGO=* ]]
-output="$(bash "$selector" --provider baileys --build-only)"
-[[ "$(cat "$full_log")" == *'MOCK_CARGO=build --manifest-path '*'/providers/baileys-rust/Cargo.toml --release'* ]]
-[[ "$output" != *MOCK_CARGO=* ]]
-[[ "$output" == *'MATTER_BAILEYS_BUILD=PILOT_ONLY'* ]]
+[[ "$(bash "$selector" --provider baileys --build-only)" == "MOCK_PILOT=--pilot-build" ]]
 [[ "$(bash "$selector" --provider baileys)" == "MOCK_SUPERVISOR=--run" ]]
 [[ "$(MATTER_WA_PROVIDER=baileys bash "$selector")" == "MOCK_SUPERVISOR=--run" ]]
 for action in --pilot-build --pilot-check --pilot-resume-only; do
@@ -90,7 +85,7 @@ PYMOCK
 exit 17
 MOCK
 result=0
-output="$(bash "$selector" --provider baileys --build-only 2>&1)" || result=$?
+output="$(bash "$selector" --provider baileys --check-only 2>&1)" || result=$?
 [[ "$result" == 17 ]]
 sdk_log="$tmp/target/baileys-logs/baileys-sdk.log"
 full_log="$tmp/target/baileys-logs/baileys-build.log"

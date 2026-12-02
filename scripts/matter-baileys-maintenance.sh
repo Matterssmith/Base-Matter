@@ -129,6 +129,12 @@ stage() {
 run_snapshot() {
   local sha="$1" d="$recovery/$1"
   snapshot_valid "$d" && no_runtime || return 1
+  printf 'MATTER_BAILEYS_ACTIVE_SHA=%s\n' "$sha"
+  if [[ -d "$d/eval" ]]; then
+    printf 'MATTER_EVAL_BUNDLE=VERIFIED\n'
+  else
+    printf 'MATTER_EVAL_BUNDLE=UNAVAILABLE_LEGACY_SNAPSHOT\n' >&2
+  fi
   MATTER_WA_BAILEYS_LAUNCH=1 MATTER_WA_BAILEYS_NORMAL=1 MATTER_WA_SUPERVISED=0 \
   MATTER_WA_BAILEYS_MAINTENANCE=1 MATTER_WA_BAILEYS_ROOT="$root" MATTER_WA_BAILEYS_REVISION="$sha" \
   MATTER_WA_RECOVERY_ROOT="$root" bash "$d/launcher.sh" --resume-only "$d/whatsapp-matter-control" "$d/matter-baileys-rust" --vault-env /etc/base-matter/vault-alpha.env

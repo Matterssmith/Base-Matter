@@ -29,7 +29,7 @@ main() {
       printf '%s\n' 'MATTER_PROVIDER_RUST=AVAILABLE' 'MATTER_PROVIDER_BAILEYS=RUST_NORMAL_DEFAULT' 'MATTER_PROVIDER_LIVE_STATUS=NOT_CHECKED'
       return 0 ;;
     --help)
-      printf '%s\n' 'cargo run -- [--provider rust|baileys] [--check-only|--build-only|--pilot-build|--pilot-check|--pilot-resume-only|--pilot-pair-code|--provider-status|--provider-list|--help]' 'Default: baileys. Explicit --provider rust or MATTER_WA_PROVIDER=rust selects the legacy provider. Baileys --check-only checks/tests LuferOS Baileys-Rust; --build-only builds its pilot; normal startup resumes the verified Baileys session. Explicit --pilot-build/--pilot-check/--pilot-pair-code/--pilot-resume-only use isolated code-only enrollment and read-only command tests.'
+      printf '%s\n' 'cargo run -- [--provider rust|baileys] [--check-only|--build-only|--pilot-build|--pilot-check|--pilot-resume-only|--pilot-pair-code|--provider-status|--provider-list|--help]' 'Default: baileys. Explicit --provider rust or MATTER_WA_PROVIDER=rust selects the legacy provider. Baileys --check-only checks/tests LuferOS Baileys-Rust; --build-only performs the verified revision-bound build without connecting; normal startup resumes the verified Baileys session. Explicit --pilot-build/--pilot-check/--pilot-pair-code/--pilot-resume-only use isolated code-only enrollment and read-only command tests.'
       return 0 ;;
     *) printf '%s\n' 'Accion desconocida; use --help' >&2; return 2 ;;
   esac
@@ -47,7 +47,9 @@ main() {
         set -- "$action"
       fi ;;
     baileys)
-      if [[ "$action" == --pilot-* ]]; then
+      if [[ "$action" == --pilot-* || "$action" == --build-only ]]; then
+        # The public build route must produce the same revision-bound Eval artifacts as the supervisor.
+        if [[ "$action" == --build-only ]]; then action=--pilot-build; fi
         launcher="$root/scripts/matter-baileys-pilot.sh"
         if [[ ! -f "$launcher" || -L "$launcher" ]]; then
           printf '%s\n' 'Lanzador piloto no disponible' >&2
@@ -56,7 +58,7 @@ main() {
         bash "$launcher" "$action"
         return
       fi
-      if [[ "$action" == --check-only || "$action" == --build-only ]]; then
+      if [[ "$action" == --check-only ]]; then
         if ! command -v cargo >/dev/null 2>&1 || ! command -v protoc >/dev/null 2>&1 || ! command -v python3 >/dev/null 2>&1; then
           printf '%s\n' 'Cargo, protoc y python3 requeridos para Baileys-Rust' >&2
           return 3
@@ -67,14 +69,9 @@ main() {
           return 3
         fi
         printf '%s\n' 'MATTER_PROVIDER_SELECTED=baileys' 'MATTER_PROVIDER_IMPLEMENTATION=LUFEROS_BAILEYS_RUST'
-        if [[ "$action" == --check-only ]]; then
-          printf '%s\n' 'MATTER_BAILEYS_CHECK=OFFLINE_ONLY'
-          python3 "$root/scripts/matter-cargo-log.py" check --manifest-path "$manifest" --all-targets
-          python3 "$root/scripts/matter-cargo-log.py" test --manifest-path "$manifest" --all-targets
-        else
-          python3 "$root/scripts/matter-cargo-log.py" build --manifest-path "$manifest" --release
-          printf '%s\n' 'MATTER_BAILEYS_BUILD=PILOT_ONLY'
-        fi
+        printf '%s\n' 'MATTER_BAILEYS_CHECK=OFFLINE_ONLY'
+        python3 "$root/scripts/matter-cargo-log.py" check --manifest-path "$manifest" --all-targets
+        python3 "$root/scripts/matter-cargo-log.py" test --manifest-path "$manifest" --all-targets
         return
       fi
       bash "$root/scripts/matter-baileys-maintenance.sh" --run
