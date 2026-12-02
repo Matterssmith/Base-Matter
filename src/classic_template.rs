@@ -112,7 +112,7 @@ pub fn render_report_blocks(blocks: &[ReportBlock<'_>]) -> Option<String> {
             "Restart" => "restart",
             "Stop" => "stop",
             "Start" => "start",
-            "Status" => "status",
+            "Status" => "status-report",
             "Set Update" => "update-settings",
             "Set Alerts" => "alert-settings",
             "Alerta" => "alert",
@@ -269,6 +269,11 @@ mod tests {
             maintenance_report("Exec", "Estado: Bloqueado").unwrap(),
             "╭─ 💠 𝗘𝘅𝗲𝗰\n│·♪·╚[ Estado: ⚠️ Bloqueado\n╰───────────⟨ 🌀"
         );
+        assert_eq!(
+            maintenance_report("Status", "Estado: Suspendido (STOP)").unwrap(),
+            "╭─ 💠 𝗦𝘁𝗮𝘁𝘂𝘀\n│·♪·╚[ Estado: Suspendido (STOP)\n╰───────────⟨ 🌀"
+        );
+        assert!(expanded_layout("status").contains("{{BODY}}"));
         assert!(maintenance_report("Update", "").is_none());
         assert!(maintenance_report("unknown", "Estado: OK").is_none());
     }
