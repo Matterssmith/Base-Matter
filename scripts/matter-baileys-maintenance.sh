@@ -44,10 +44,20 @@ stage_result() {
     *) return 2 ;;
   esac
 }
+# Export only typed diagnostic metadata; a missing Vault spool or uploader
+# must never change the real build result, block rollback or expose raw logs.
+publish_diagnostic() {
+  local phase="$1" candidate="$2" code="$3"
+  if [[ -n "${root:-}" && -n "${recovery:-}" && -f "$root/scripts/matter-vault-diagnostics.py" ]]; then
+    python3 "$root/scripts/matter-vault-diagnostics.py" --recovery "$recovery" --phase "$phase" --candidate "$candidate" --code "$code" >/dev/null 2>&1 || printf '%s\n' 'MATTER_DIAGNOSTIC_STATUS=NOT_EXPORTED' >&2
+  fi
+  return 0
+}
 # Fixed machine-readable failure metadata; no raw compiler output on IPC.
 stage_failure() {
   local phase="$1" candidate="${2:-}" code="${3:-1}"
   if ! valid_sha "$candidate"; then candidate=""; fi
+  publish_diagnostic "$phase" "$candidate" "$code"
   printf 'MATTER_UPDATE_FAILURE=%s:%s\n' "$phase" "$candidate" >&2
   return "$code"
 }
@@ -80,6 +90,7 @@ stage() {
   fi
   atomic_text "$recovery/staged" "$after" || { stage_failure STAGE "$after"; return; }
   printf '%s\n' VERIFIED > "$recovery/update.phase"
+  publish_diagnostic VERIFIED "$after" 0
   stage_result "$protocol" "$before" "$after"
 }
 
