@@ -997,6 +997,16 @@ async fn handle(
                 let title = match frame.text.trim() { "=/>update" => "Update", "=/>reload" => "Reload", _ => "Restart" };
                 let _ = report_text(messages, &chat, title, "Estado: Bloqueado\nMotivo: autorización o controlador no disponible.\nNo se inició el mantenimiento.", false).await;
             }
+            if normal && matches!(frame.text.split_whitespace().next(), Some("=/>exec" | "=/>eval")) {
+                let exec = frame.text.split_whitespace().next() == Some("=/>exec");
+                let title = if exec { "Exec" } else { "Eval" };
+                let body = if exec {
+                    "Estado: Bloqueado\nMotivo: autorización del Owner principal o controlador no disponible.\nNo se ejecutó ninguna orden."
+                } else {
+                    "Estado: Bloqueado\nMotivo: autorización de Owner global o controlador no disponible.\nNo se ejecutó código Rust."
+                };
+                let _ = report_text(messages, &chat, title, body, plain).await;
+            }
             if let Some(key) = &key {
                 command_alert(messages, config, &chat, key, ipc_alert(&error), &mut processing, Some(&trace)).await;
             }

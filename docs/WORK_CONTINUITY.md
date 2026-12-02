@@ -1687,3 +1687,8 @@ El servidor idkbot compiló 836398c pero rechazó el snapshot porque Cargo usa r
 ## 2026-12-02 — Workers Tokio de Baileys
 
 Se fija el runtime multihilo del proveedor a cuatro workers por defecto, con ajuste local `MATTER_BAILEYS_TOKIO_WORKERS=2|3|4` y diagnóstico del número efectivo al arrancar. No se modifica Tokio del sistema, otros procesos, el pool de tareas bloqueantes ni la medición de ping. Los valores inválidos se rechazan. La selección explícita puede coincidir con el valor automático anterior; la mejora de latencia requiere medir p50/p95 con el mismo nivel y carga en idkbot. Prueba unitaria de límites y workers efectivos incorporada; CI y validación real pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+
+## 2026-12-02 — Eval namespaces y diagnóstico de autorización
+
+En idkbot, 09a0bcc activó correctamente el snapshot, pero Eval falló en preflight y Exec fue denegado por IPC. Eval solicita explícitamente --unshare-user antes de --disable-userns, igual que Exec; mantiene todos los límites y el rechazo sin alternativa. Se clasifican errores de aislamiento sin exponer stderr y se informa una denegación de comandos de desarrollo sin conceder acceso ni divulgar identidades. Exec sigue exclusivo del Owner principal verificado por Vault; autorización efectiva pendiente de verificar. Ping 4 observado: 122.146 ms, Send 108.573 ms; SDK fijado consulta participantes del grupo antes de relay. No se omite consulta ni se falsea medición; falta perfil de subetapas y verificación real en host. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

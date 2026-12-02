@@ -169,7 +169,7 @@ fn evaluate(code: &str, group: bool, progress: tokio::sync::mpsc::Sender<String>
         "--kill-after=1s", "35s", "/usr/bin/prlimit",
         "--cpu=25", "--nproc=256", "--nofile=128", "--fsize=134217728",
         "--as=3221225472", "--", "/usr/bin/bwrap", "--unshare-all",
-        "--disable-userns", "--die-with-parent", "--new-session", "--clearenv",
+        "--unshare-user", "--disable-userns", "--die-with-parent", "--new-session", "--clearenv",
         "--cap-drop", "ALL", "--ro-bind", "/usr/bin", "/usr/bin",
         "--ro-bind", "/usr/lib", "/usr/lib", "--ro-bind-try", "/usr/lib64", "/usr/lib64",
         "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
@@ -227,9 +227,18 @@ fn evaluate(code: &str, group: bool, progress: tokio::sync::mpsc::Sender<String>
                 "namespaces o permisos del kernel"
             } else if detail.contains("No such file") || detail.contains("not found") {
                 "dependencia del aislamiento ausente"
+            } else if detail.contains("Unknown option") || detail.contains("unrecognized option") {
+                "opción de aislamiento incompatible con la versión instalada"
+            } else if detail.contains("user namespace") || detail.contains("userns") {
+                "namespace de usuario no disponible"
+            } else if detail.contains("prlimit:") {
+                "límites de recursos no disponibles"
             } else {
                 "preflight de bubblewrap/prlimit"
             };
+            // Only bounded typed diagnostics leave this function; no raw
+            // sandbox stderr or untrusted paths are sent to the chat.
+            eprintln!("MATTER_EVAL_SANDBOX_FAILED={cause}; code={:?}", status.code());
             bail!("Aislamiento Rust no disponible: {cause}; no se ejecutó fuera del sandbox");
         }
     }
