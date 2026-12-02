@@ -1740,3 +1740,8 @@ Exec no tenía una plantilla registrada: se añade el bloque oficial al renderer
 ## 2026-12-02 — Corregir aserción Exec y mostrar causa tipada de update
 
 CI 46917375221 y 46917375216 confirmaron una aserción errónea: el tema agrega ⚠️ al estado Bloqueado. Se corrige la expectativa sin cambiar el diseño. Cargo emite únicamente códigos Rust y conteos de pruebas fallidas (con el identificador público fijo de la prueba de plantilla cuando corresponda); mantenimiento filtra esos metadatos y el proveedor muestra Detalle. Se distingue también el fallo del bundle Eval. Los registros completos permanecen privados, sin enviar stdout arbitrario, rutas o secretos. Pruebas de filtrado incorporadas; el reporte enriquecido necesita que el nuevo binario se active. CI y prueba real pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+
+## 2026-12-02 — Execute por cita con autoridad del remitente
+
+Se añade =/>execute exclusivamente en Baileys normal. Cita texto original del mismo chat; conserva argumentos, vuelve a pasar por la admisión normal del comando efectivo y el controlador/Vault, con identidad, chat, timestamp e ID nuevos del remitente actual. Nunca toma rango del autor citado. Rechaza citas cruzadas, recursión, metadatos internos y comandos dependientes de otra cita/mención, incluido bot on/off/inherit. No vuelve a interpretar la cita de Execute como código de Eval ni como ayuda contextual. No cambia permisos de user, owner global o principal. Se añade ficha de ayuda y pruebas de parsing. No se afirma compilación ni prueba WhatsApp. README revisados: 2/2. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

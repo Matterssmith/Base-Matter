@@ -342,3 +342,8 @@ Tras un Open autenticado del proveedor normal, se intenta una única notificaci�
 #### Reacción de reconexión
 
 Por defecto, hereda el modo de éxito de las alertas: si es reaction, se intenta ☑️ sobre el último texto entrante original observado en cada chat reciente (hasta 32 chats, 24 horas), sin mensaje nuevo. Se conservan exclusivamente claves privadas, no contenido. `=/>set alerts reconnect reaction on|off|inherit` modifica el modo del socket. `=/>set alerts reconnect message on|off` es independiente y conserva los alias anteriores. El mensaje opcional usa el mismo emoji de reconexión. Un evento Open autenticado por ejecución activa los intentos; no se garantiza ACK/visualización. No se recorre el historial ni se notifica a chats sin clave válida. El primer inicio sin claves no genera reacciones.
+
+
+## 2026-12-02 — Execute por cita con autoridad del remitente
+
+Se añade =/>execute exclusivamente en Baileys normal. Cita texto original del mismo chat; conserva argumentos, vuelve a pasar por la admisión normal del comando efectivo y el controlador/Vault, con identidad, chat, timestamp e ID nuevos del remitente actual. Nunca toma rango del autor citado. Rechaza citas cruzadas, recursión, metadatos internos y comandos dependientes de otra cita/mención, incluido bot on/off/inherit. No vuelve a interpretar la cita de Execute como código de Eval ni como ayuda contextual. No cambia permisos de user, owner global o principal. Se añade ficha de ayuda y pruebas de parsing. No se afirma compilación ni prueba WhatsApp. README revisados: 2/2. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

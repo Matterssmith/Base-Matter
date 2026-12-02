@@ -109,6 +109,43 @@ pub fn help_from_quote(message: &WaMessage, text: &str, chat: &str) -> Option<St
     Some(format!("=/>help --quoted {}", URL_SAFE_NO_PAD.encode(content)))
 }
 
+/// Repeat only a same-chat original command. No authority is read from the quote.
+pub fn execute_quote(message: &WaMessage, chat: &str) -> Result<String> {
+    let proto = message.message.as_ref().ok_or_else(|| anyhow::anyhow!("Mensaje Execute inválido"))?;
+    if proto.protocol_message.is_some() || proto.edited_message.is_some() { anyhow::bail!("Execute requiere un mensaje original"); }
+    let ctx = proto.extended_text_message.as_ref().and_then(|ext| ext.context_info.as_ref())
+        .ok_or_else(|| anyhow::anyhow!("Responde al mensaje de un comando con =/>execute"))?;
+    if ctx.remote_jid.as_deref().is_some_and(|remote| remote != chat)
+        || !ctx.stanza_id.as_deref().is_some_and(|id| !id.is_empty() && id.len() <= 256 && !id.chars().any(char::is_control)) {
+        anyhow::bail!("Cita Execute no válida en este chat");
+    }
+    let quoted = ctx.quoted_message.as_ref().ok_or_else(|| anyhow::anyhow!("Cita Execute sin mensaje"))?;
+    if quoted.protocol_message.is_some() || quoted.edited_message.is_some() || crate::ui::response_content(quoted).is_some() {
+        anyhow::bail!("Execute requiere el mensaje original del comando");
+    }
+    let content = quoted.conversation.as_deref().or_else(|| quoted.extended_text_message.as_ref().and_then(|ext| ext.text.as_deref()))
+        .ok_or_else(|| anyhow::anyhow!("Execute requiere texto de un comando"))?.trim();
+    if quoted.extended_text_message.as_ref().and_then(|ext| ext.context_info.as_ref()).is_some_and(|info|
+        info.quoted_message.is_some() || info.stanza_id.is_some() || !info.mentioned_jid.is_empty()) {
+        anyhow::bail!("El comando depende de otra cita o mención; ejecútalo directamente");
+    }
+    validate_execute_command(content)?;
+    Ok(content.to_owned())
+}
+
+fn validate_execute_command(code: &str) -> Result<()> {
+    if code.len() > 4000 || code.chars().any(|c| c.is_control() && !matches!(c, '\n' | '\r' | '\t')) {
+        anyhow::bail!("Comando citado inválido o demasiado largo");
+    }
+    let words: Vec<_> = code.split_whitespace().collect();
+    if !words.first().is_some_and(|word| word.starts_with("=/>") && word.len() > 3)
+        || matches!(words.as_slice(), ["=/>execute", ..] | ["=/>help" | "=/>h" | "=/>ayuda", "--quoted", ..])
+        || group_bot_command(code) {
+        anyhow::bail!("Este comando requiere ejecución directa");
+    }
+    Ok(())
+}
+
 /// Recognize only exact group activation commands. The quoted text itself
 /// never grants authority and can be an edited status or any other message.
 pub fn group_bot_command(text: &str) -> bool {
@@ -205,6 +242,22 @@ pub fn admit_text_with_help_and_ui_probe(
     response_family: Option<&str>,
     ui_probe_active: bool,
 ) -> Result<Option<SignedFrame>> {
+    admit_effective_text(config, message, is_offline, session_pn, session_lid, response_family, ui_probe_active, None)
+}
+
+/// Use the fresh authenticated callback for every identity, scope, timestamp
+/// and replay ID. Only the text is replaced, before the normal signer.
+#[allow(clippy::too_many_arguments)]
+pub fn admit_effective_text(
+    config: &Config,
+    message: &WaMessage,
+    is_offline: bool,
+    session_pn: &str,
+    session_lid: Option<&str>,
+    response_family: Option<&str>,
+    ui_probe_active: bool,
+    replay: Option<&str>,
+) -> Result<Option<SignedFrame>> {
     if is_offline {
         return Ok(None);
     }
@@ -245,7 +298,11 @@ pub fn admit_text_with_help_and_ui_probe(
     let Some(text) = message_text(message) else {
         return Ok(None);
     };
-    let text = if ui_probe_active { ui_probe_text(text).unwrap_or(text) } else { text };
+    let text = if let Some(replay) = replay {
+        if text.trim() != "=/>execute" { return Ok(None); }
+        validate_execute_command(replay)?;
+        replay
+    } else if ui_probe_active { ui_probe_text(text).unwrap_or(text) } else { text };
     // Baileys only exposes family-scoped ACKs and the canonical HTML name.
     let words: Vec<_> = text.split_whitespace().collect();
     if matches!(words.as_slice(), ["=/>test", "html", "nativo"] | ["=/>test", "ack", "a" | "b" | "one" | "two" | "audio" | "mp4" | "link"]) {
@@ -255,7 +312,7 @@ pub fn admit_text_with_help_and_ui_probe(
     // canonical read-only command; keep the original text for local rendering.
     let help = response_family.filter(|_| matches!(text.trim(), "=/>help" | "=/>h" | "=/>ayuda"))
         .map(|family| format!("=/>help --quoted {}", URL_SAFE_NO_PAD.encode(family)))
-        .or_else(|| help_from_quote(message, text, &chat));
+        .or_else(|| if replay.is_none() { help_from_quote(message, text, &chat) } else { None });
     let text = if ping_request(text).is_some() {
         "=/>ping"
     } else {
@@ -370,6 +427,31 @@ mod tests {
         assert!(eval_reply_command(&message(&"x".repeat(4001), chat, "id"), "=/>eval", chat).is_err());
         let fenced = "\u{0060}\u{0060}\u{0060}js\nreturn 4;\n\u{0060}\u{0060}\u{0060}";
         assert_eq!(eval_reply_command(&message(fenced, chat, "id"), "=/>eval js", chat).unwrap().as_deref(), Some("=/>eval js return 4;"));
+    }
+
+    #[test]
+    fn execute_quote_keeps_arguments_and_rejects_nested_or_cross_chat() {
+        use baileys_rs::proto::{Message, ContextInfo, message::ExtendedTextMessage};
+        let chat = "120363123456789@g.us";
+        let message = |quoted: &str, remote: &str, id: &str| WaMessage {
+            message: Some(Message {
+                extended_text_message: Some(ExtendedTextMessage {
+                    text: Some("=/>execute".into()),
+                    context_info: Some(ContextInfo {
+                        remote_jid: Some(remote.into()), stanza_id: Some(id.into()),
+                        quoted_message: Some(Message { conversation: Some(quoted.into()), ..Default::default() }.into()),
+                        ..Default::default()
+                    }.into()), ..Default::default()
+                }.into()), ..Default::default()
+            }.into()), ..Default::default()
+        };
+        assert_eq!(execute_quote(&message("=/>ping 4", chat, "id"), chat).unwrap(), "=/>ping 4");
+        assert_eq!(execute_quote(&message("=/>eval rust let x = 2;\nx + 2", chat, "id"), chat).unwrap(), "=/>eval rust let x = 2;\nx + 2");
+        for invalid in ["=/>execute", "=/>help --quoted abc", "ordinary text", "=/>bot off"] {
+            assert!(execute_quote(&message(invalid, chat, "id"), chat).is_err());
+        }
+        assert!(execute_quote(&message("=/>ping", "other@g.us", "id"), chat).is_err());
+        assert!(execute_quote(&message("=/>ping", chat, ""), chat).is_err());
     }
 
     #[test]

@@ -2,6 +2,7 @@
 use crate::menu::Category;
 pub mod console;
 pub mod eval;
+pub mod execute;
 #[path = "sandbox.rs"]
 pub mod main_command;
 pub mod test;
@@ -16,5 +17,6 @@ pub const CATEGORY: Category = Category {
         test::COMMAND,
         console::COMMAND,
         eval::COMMAND,
+        execute::COMMAND,
     ],
 };

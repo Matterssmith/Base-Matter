@@ -23,7 +23,7 @@ use baileys_rs::{
     },
 };
 use matter_baileys_rust::{
-    admission::{admit_text_with_help_and_ui_probe, message_text, ui_probe_text},
+    admission::{admit_effective_text, message_text, ui_probe_text},
     classic_template,
     control::{Config, ControlAck, SessionLease},
     ipc::deliver,
@@ -1007,21 +1007,30 @@ async fn handle(
     };
     let ui_probe_active = diagnostics.ui_probe_active(&chat, &sender, received_at);
     let text_fallback = ui_probe_active.then(|| ui_probe_text(raw_text)).flatten();
-    let text = text_fallback.unwrap_or(raw_text);
+    let replay = if normal && raw_text.trim() == "=/>execute" {
+        match matter_baileys_rust::admission::execute_quote(&message, &chat) {
+            Ok(command) => Some(command),
+            Err(error) => {
+                let _ = send_text(messages, &chat, AnyMessageContent::Text(error.to_string()), MessageGenerationOptions::default()).await;
+                return Ok(());
+            }
+        }
+    } else { None };
+    let text = replay.as_deref().unwrap_or_else(|| text_fallback.unwrap_or(raw_text));
     if text_fallback.is_some() {
         println!("MATTER_BAILEYS_SELECTION=UI_TEXT_FALLBACK_UNVERIFIED");
     }
     if (!normal && !pilot_readonly(text)) || (chat.ends_with("@g.us") && text.split_whitespace().next() == Some("=/>vault")) {
         return Ok(());
     }
-    let contextual_help = response_help::lookup(&message, text, &chat);
-    let Some(mut frame) = admit_text_with_help_and_ui_probe(config, &message, false, &pn, lid.as_deref(),
-        contextual_help.as_ref().map(|context| context.family), ui_probe_active)? else {
+    let contextual_help = if replay.is_none() { response_help::lookup(&message, text, &chat) } else { None };
+    let Some(mut frame) = admit_effective_text(config, &message, false, &pn, lid.as_deref(),
+        contextual_help.as_ref().map(|context| context.family), ui_probe_active, replay.as_deref())? else {
         return Ok(());
     };
     // Bind quoted code to the authenticated sender's signed command before IPC.
     // Invalid quote errors are reported only after the normal Eval authorization.
-    let eval_reply = if normal {
+    let eval_reply = if normal && replay.is_none() {
         matter_baileys_rust::admission::eval_reply_command(&message, text, &chat)
     } else { Ok(None) };
     if let Ok(Some(resolved)) = &eval_reply {
