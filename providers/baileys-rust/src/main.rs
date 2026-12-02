@@ -1221,7 +1221,13 @@ async fn handle(
             return Ok(AlertKind::Success);
         }
         if is_alert_config {
-            let body = command_alerts::configure(&config.session_db, &frame.text)?;
+            let words: Vec<_> = frame.text.split_whitespace().collect();
+            let body = if words.get(2) == Some(&"reconnect") {
+                command_alerts::configure_reconnect(&config.session_db, &chat, &frame.text)?
+            } else {
+                let body = command_alerts::configure(&config.session_db, &frame.text)?;
+                format!("{body}\n{}", command_alerts::reconnect_summary(&config.session_db, &chat)?)
+            };
             response_help::send(&trace, &chat, text, "TEXTO", Duration::from_secs(20), send_text(messages, &chat, AnyMessageContent::Text(body), MessageGenerationOptions::default())).await?.map_err(|_| anyhow!("Alert configuration reply rejected"))?;
             return Ok(AlertKind::Success);
         }
@@ -1586,9 +1592,30 @@ async fn run() -> Result<u8> {
                         match update.connection {
                             Some(ConnectionState::Open) => {
                                 verify_identity(&messages.socket.creds().await, &config)?;
+                                let first_open = !opened;
                                 opened = true;
                                 if normal {
                                     println!("MATTER_BAILEYS=CONNECTED_NORMAL");
+                                    if first_open {
+                                        let targets = command_alerts::reconnect_targets(&config.session_db);
+                                        if !targets.is_empty() {
+                                            let messages = Arc::clone(&messages);
+                                            let session = config.session_db.clone();
+                                            tokio::spawn(async move {
+                                                for chat in targets {
+                                                    if !command_alerts::reconnect_allowed(&session, &chat) { continue; }
+                                                    let result = send_text(&messages, &chat,
+                                                        AnyMessageContent::Text(AlertKind::Success.emoji().to_owned()),
+                                                        MessageGenerationOptions::default()).await;
+                                                    if result.is_ok() {
+                                                        println!("MATTER_BAILEYS_RECONNECT_NOTICE=SDK_RETURNED; RENDER_UNVERIFIED");
+                                                    } else {
+                                                        eprintln!("MATTER_BAILEYS_RECONNECT_NOTICE=FAILED_OR_UNCONFIRMED");
+                                                    }
+                                                }
+                                            });
+                                        }
+                                    }
                                     if env::var("MATTER_WA_BAILEYS_MAINTENANCE").as_deref() == Ok("1") {
                                         if report_restart(&messages, &config).await.is_err() {
                                             eprintln!("MATTER_BAILEYS_MAINTENANCE=REPORT_UNCONFIRMED");

@@ -789,7 +789,23 @@ impl WhatsAppControlBridge {
             .eq(["=/>set", "alerts"])
         {
             let words: Vec<_> = frame.text.split_whitespace().collect();
-            if !matches!(
+            let reconnect = if words.get(2) == Some(&"reconnect") {
+                let mut scope = None;
+                let mut action = None;
+                for token in words.iter().skip(3).copied() {
+                    match token {
+                        "--chat" | "--socket" | "--mod" if scope.is_none() => scope = Some(token),
+                        "--global" => bail!("Alertas globales de reconexión requieren integración Vault; no se modificó la configuración"),
+                        "on" | "off" | "inherit" if action.is_none() => action = Some(token),
+                        _ => bail!("Uso: =/>set alerts reconnect [on|off|inherit] [--chat|--socket]"),
+                    }
+                }
+                if matches!(scope, Some("--mod" | "--socket")) && action == Some("inherit") {
+                    bail!("El socket solo admite on/off");
+                }
+                true
+            } else { false };
+            if !reconnect && !matches!(
                 words.as_slice(),
                 ["=/>set", "alerts"]
                     | ["=/>set", "alerts", "reaction" | "text" | "off"]

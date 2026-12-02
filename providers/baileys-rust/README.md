@@ -331,3 +331,10 @@ Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 ## 2026-12-02 — Workers Tokio de Baileys
 
 Se fija el runtime multihilo del proveedor a cuatro workers por defecto, con ajuste local `MATTER_BAILEYS_TOKIO_WORKERS=2|3|4` y diagnóstico del número efectivo al arrancar. No se modifica Tokio del sistema, otros procesos, el pool de tareas bloqueantes ni la medición de ping. Los valores inválidos se rechazan. La selección explícita puede coincidir con el valor automático anterior; la mejora de latencia requiere medir p50/p95 con el mismo nivel y carga en idkbot. Prueba unitaria de límites y workers efectivos incorporada; CI y validación real pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+
+### Alertas de reconexión (opt-in)
+
+En un grupo o chat privado autorizado, `=/>set alerts reconnect on` inscribe solamente ese chat; `off` lo retira. `=/>set alerts reconnect` consulta el estado. El valor de socket (`=/>set alerts reconnect --socket on|off`) solo afecta destinos explícitamente inscritos mediante `=/>set alerts reconnect inherit`; no descubre ni notifica otros chats. El ámbito global de todo Matter no se admite sin integración Vault. No se altera el modo de las demás alertas.
+
+Tras un Open autenticado del proveedor normal, se intenta una única notificación por destino inscrito (emoji de éxito configurado por la plantilla, mediante el transporte de texto existente). No se envía en pairing ni pilot readonly, ni por eventos Open repetidos de la misma ejecución. El retorno del SDK no confirma visualización. La configuración es local al socket y no se ha validado en WhatsApp real.

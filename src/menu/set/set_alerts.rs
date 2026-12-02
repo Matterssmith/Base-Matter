@@ -9,6 +9,8 @@ pub const COMMAND: CommandSpec = CommandSpec {
         "set alerts",
         "set alerts reaction|text|off",
         "set alerts processing|success|admission|denied|error reaction|text|off",
+        "set alerts reconnect [on|off|inherit] [--chat]",
+        "set alerts reconnect [on|off] --socket",
     ],
     implemented: true,
 };

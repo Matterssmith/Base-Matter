@@ -2,6 +2,7 @@
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::BTreeMap,
     fs::{self, OpenOptions},
     io::Write,
     path::{Path, PathBuf},
@@ -80,6 +81,10 @@ struct Policy {
     admission: Mode,
     denied: Mode,
     error: Mode,
+    #[serde(default)]
+    reconnect_socket: bool,
+    #[serde(default)]
+    reconnect_chats: BTreeMap<String, Option<bool>>,
     // Read the previous preference without exposing or honoring it.
     #[serde(default, rename = "inactive", skip_serializing)]
     _legacy_inactive: Option<Mode>,
@@ -93,6 +98,8 @@ impl Default for Policy {
             admission: Mode::Reaction,
             denied: Mode::Reaction,
             error: Mode::Reaction,
+            reconnect_socket: false,
+            reconnect_chats: BTreeMap::new(),
             _legacy_inactive: None,
         }
     }
@@ -116,10 +123,14 @@ fn read(session: &Path) -> Result<Policy> {
         }
         Err(error) => return Err(error.into()),
     };
-    if !meta.is_file() || meta.len() > 1024 {
+    if !meta.is_file() || meta.len() > 16384 {
         bail!("Invalid alert state");
     }
-    Ok(serde_json::from_slice(&fs::read(path)?)?)
+    let policy: Policy = serde_json::from_slice(&fs::read(path)?)?;
+    if policy.reconnect_chats.len() > 32 || policy.reconnect_chats.keys().any(|chat| !valid_chat(chat)) {
+        bail!("Invalid reconnect alert destinations");
+    }
+    Ok(policy)
 }
 
 pub fn mode(session: &Path, kind: Kind) -> Mode {
@@ -164,7 +175,19 @@ pub fn configure(session: &Path, command: &str) -> Result<String> {
         }
         _ => bail!("Invalid alert command"),
     }
-    if parts.len() > 2 {
+    if parts.len() > 2 { save(session, &policy)?; }
+    Ok(format!(
+        "Ámbito: Socket\nProcesando: {}\nÉxito: {}\nAdmisión: {}\nPermisos: {}\nErrores: {}\nModos: reaction | text | off",
+        policy.processing.unwrap_or(policy.error).label(),
+        policy.success.unwrap_or(policy.error).label(),
+        policy.admission.label(),
+        policy.denied.label(),
+        policy.error.label()
+    ))
+}
+
+
+fn save(session: &Path, policy: &Policy) -> Result<()> {
         let path = path(session)?;
         let temp = path.with_extension("tmp");
         let mut options = OpenOptions::new();
@@ -175,7 +198,7 @@ pub fn configure(session: &Path, command: &str) -> Result<String> {
             options.mode(0o600);
         }
         let mut file = options.open(&temp)?;
-        let data = serde_json::to_vec(&policy)?;
+        let data = serde_json::to_vec(policy)?;
         let result = file
             .write_all(&data)
             .and_then(|()| file.sync_all())
@@ -184,15 +207,84 @@ pub fn configure(session: &Path, command: &str) -> Result<String> {
             let _ = fs::remove_file(temp);
             return Err(error.into());
         }
+    Ok(())
+}
+
+fn valid_chat(chat: &str) -> bool {
+    let Some((id, domain)) = chat.split_once('@') else { return false; };
+    match domain {
+        "g.us" => !id.is_empty() && id.len() <= 64
+            && id.bytes().all(|b| b.is_ascii_digit() || b == b'-')
+            && id.bytes().any(|b| b.is_ascii_digit()),
+        "s.whatsapp.net" | "lid" => (8..=20).contains(&id.len())
+            && id.bytes().all(|b| b.is_ascii_digit()),
+        _ => false,
     }
-    Ok(format!(
-        "Ámbito: Socket\nProcesando: {}\nÉxito: {}\nAdmisión: {}\nPermisos: {}\nErrores: {}\nModos: reaction | text | off",
-        policy.processing.unwrap_or(policy.error).label(),
-        policy.success.unwrap_or(policy.error).label(),
-        policy.admission.label(),
-        policy.denied.label(),
-        policy.error.label()
-    ))
+}
+
+fn reconnect_enabled(policy: &Policy, chat: &str) -> bool {
+    // Unknown chats never receive a proactive notification, including when
+    // the socket default is on. Inherit explicitly enrolls this destination.
+    policy.reconnect_chats.get(chat).is_some_and(|value| value.unwrap_or(policy.reconnect_socket))
+}
+
+pub fn reconnect_targets(session: &Path) -> Vec<String> {
+    let Ok(policy) = read(session) else { return Vec::new(); };
+    policy.reconnect_chats.keys().filter(|chat| reconnect_enabled(&policy, chat)).cloned().collect()
+}
+
+pub fn reconnect_allowed(session: &Path, chat: &str) -> bool {
+    read(session).is_ok_and(|policy| reconnect_enabled(&policy, chat))
+}
+
+fn state(value: bool) -> &'static str { if value { "on" } else { "off" } }
+
+pub fn reconnect_summary(session: &Path, chat: &str) -> Result<String> {
+    let policy = read(session)?;
+    let configured = match policy.reconnect_chats.get(chat) {
+        Some(Some(true)) => "on",
+        Some(Some(false)) => "off",
+        Some(None) => "inherit",
+        None => "off (sin activar)",
+    };
+    Ok(format!("Reconexión · chat: {configured} (efectivo: {})\nReconexión · socket (chats inscritos): {}",
+        state(reconnect_enabled(&policy, chat)), state(policy.reconnect_socket)))
+}
+
+/// Only called after authenticated controller admission. The destination is the
+/// current transport chat, never an arbitrary command argument.
+pub fn configure_reconnect(session: &Path, chat: &str, command: &str) -> Result<String> {
+    if !valid_chat(chat) { bail!("Chat no admitido para alertas de reconexión"); }
+    let _guard = LOCK.lock().map_err(|_| anyhow::anyhow!("Alert configuration unavailable"))?;
+    let mut policy = read(session)?;
+    let mut scope = None;
+    let mut action = None;
+    for token in command.split_whitespace().skip(3) {
+        match token {
+            "--chat" | "--socket" | "--mod" if scope.is_none() => scope = Some(token),
+            "on" | "off" | "inherit" if action.is_none() => action = Some(token),
+            _ => bail!("Uso: =/>set alerts reconnect [on|off|inherit] [--chat|--socket]"),
+        }
+    }
+    if let Some(action) = action {
+        if matches!(scope, Some("--socket" | "--mod")) {
+            policy.reconnect_socket = match action {
+                "on" => true, "off" => false,
+                _ => bail!("El socket solo admite on/off"),
+            };
+        } else if action == "off" {
+            // Removing enrollment also prevents any future socket-wide default
+            // from enabling the destination implicitly.
+            policy.reconnect_chats.remove(chat);
+        } else {
+            if !policy.reconnect_chats.contains_key(chat) && policy.reconnect_chats.len() >= 32 {
+                bail!("Límite de 32 destinos inscritos; desactiva un chat primero");
+            }
+            policy.reconnect_chats.insert(chat.to_owned(), if action == "on" { Some(true) } else { None });
+        }
+        save(session, &policy)?;
+    }
+    reconnect_summary(session, chat)
 }
 
 
@@ -221,6 +313,34 @@ mod tests {
         configure(&session, "=/>set alerts success reaction").unwrap();
         assert_eq!(mode(&session, Kind::Success), Mode::Reaction);
         assert_eq!(mode(&session, Kind::Error), Mode::Off);
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn reconnect_is_opt_in_and_socket_inheritance_is_explicit() {
+        let dir = std::env::temp_dir().join(format!("matter-reconnect-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let session = dir.join("session.db");
+        let a = "120123456789@g.us";
+        let b = "120987654321@g.us";
+        let c = "5215555555555@s.whatsapp.net";
+        assert!(reconnect_targets(&session).is_empty());
+        configure_reconnect(&session, a, "=/>set alerts reconnect on").unwrap();
+        assert_eq!(reconnect_targets(&session), vec![a.to_owned()]);
+        assert!(!reconnect_allowed(&session, b));
+        configure_reconnect(&session, a, "=/>set alerts reconnect --socket on").unwrap();
+        assert!(!reconnect_allowed(&session, b));
+        configure_reconnect(&session, b, "=/>set alerts reconnect inherit").unwrap();
+        assert!(reconnect_allowed(&session, b));
+        configure_reconnect(&session, b, "=/>set alerts reconnect --socket off").unwrap();
+        assert!(!reconnect_allowed(&session, b));
+        assert!(reconnect_allowed(&session, a));
+        configure_reconnect(&session, c, "=/>set alerts reconnect on").unwrap();
+        assert!(reconnect_allowed(&session, c));
+        configure_reconnect(&session, a, "=/>set alerts reconnect off").unwrap();
+        assert!(!reconnect_allowed(&session, a));
+        assert!(configure_reconnect(&session, c, "=/>set alerts reconnect --global on").is_err());
+        assert!(configure_reconnect(&session, "status@broadcast", "=/>set alerts reconnect on").is_err());
         fs::remove_dir_all(dir).unwrap();
     }
 
