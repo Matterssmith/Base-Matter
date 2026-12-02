@@ -117,6 +117,13 @@ fn help_queries_support_command_metadata_and_category_pages() {
     let test = menu::render_help("test", options).unwrap();
     assert!(test.contains("test ui"));
     assert!(test.contains("test html"));
+    for usage in ["row legacy", "html nativo", "ack a", "ack b", "ack one", "ack two", "ack audio", "ack mp4", "ack link"] {
+        assert!(test.contains(&format!("=/>test {usage}")), "missing {usage}");
+    }
+    assert!(test.contains("Un ACK manual NO demuestra"));
+    use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+    let quote = URL_SAFE_NO_PAD.encode("=/>test row");
+    assert_eq!(menu::render_help(&format!("--quoted {quote}"), options).unwrap(), test);
     assert!(menu::render_help("not-registered", options).is_err());
     let anti_menu = menu::render("menu anti", options).unwrap();
     assert!(anti_menu.contains("=/>anti link"));

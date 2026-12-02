@@ -711,9 +711,13 @@ fn resolve_quoted_help(message: &str) -> Result<&'static str> {
     bail!("El mensaje citado no contiene un comando Matter reconocido")
 }
 
+pub const TEST_MANUAL_GUIDE_ES: &str = "🧪 Pruebas visuales\n=/>test ui — dos botones y selector NativeFlow.\n=/>test row — tres botones NativeFlow: Audio, MP4 y Enlace.\n=/>test row legacy — tarjeta clásica (Baileys; el cliente puede ocultarla).\n=/>test html — Rich HTML experimental.\n=/>test html nativo — HTML nativo (alias: native).\n\nPruebas manuales (envía un comando por mensaje):\n=/>test ack a\n=/>test ack b\n=/>test ack one\n=/>test ack two\n=/>test ack audio\n=/>test ack mp4\n=/>test ack link\n\nSi el bot devuelve ACK, el controlador recibió y autorizó el comando. Un ACK manual NO demuestra que WhatsApp haya transmitido una pulsación. Para probar botones, pulsa la tarjeta y busca un acuse interactivo. Si sólo aparece Audio, MP4 o Enlace sin respuesta, la pulsación no está verificada. Un ACK del servidor tampoco demuestra visualización. No se descargan archivos ni se ejecuta código.";
+
 fn full_help_note(name: &str, language: Language) -> &'static str {
     let spanish = language == Language::Es;
     match (name, spanish) {
+        ("test", true) => TEST_MANUAL_GUIDE_ES,
+        ("test", false) => "Send each test ack command separately to verify command authorization. A manual ACK does not prove a button press. Tap the card to test the interactive callback. The legacy row is a Baileys compatibility test; server ACK does not prove rendering. No downloads or code execution.",
         ("set anti link", true) => "Sin argumentos consulta estado y dominios del chat. --mod consulta/configura el socket. --global solo consulta valores de fábrica, sin política Vault compartida. Solo propietario verificado escribe; añadir dominios no activa el filtro.",
         ("set anti link", false) => "No arguments show current chat domains and filter status. --mod selects the authenticated socket. --global reads unconfigured factory defaults only. Owner controls writes.",
         ("anti", true) => "Sin argumentos consulta el chat actual. --mod consulta el socket, --global consulta valores de fábrica (sin Vault compartido). Consulta pública en chats habilitados; solo «set anti» modifica. «anti audit» muestra contadores pasivos; sin moderación automática.",

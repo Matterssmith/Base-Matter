@@ -33,7 +33,7 @@ pub fn message_text(message: &WaMessage) -> Option<&str> {
     if proto.protocol_message.is_some() {
         return None;
     }
-    if proto.interactive_response_message.is_some() || proto.buttons_response_message.is_some() || proto.list_response_message.is_some() {
+    if proto.interactive_response_message.is_some() || proto.buttons_response_message.is_some() || proto.list_response_message.is_some() || proto.template_button_reply_message.is_some() {
         return crate::ui::selected_command(proto);
     }
     proto.conversation.as_deref().or_else(|| {

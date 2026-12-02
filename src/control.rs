@@ -550,7 +550,7 @@ impl ControlDispatcher {
                     ["=/>test", "ack", selected] => format!(
                         "🧪 ACK {selected}: comando de texto autorizado. Solo una respuesta                          interactiva detectada por el proveedor prueba la pulsación."
                     ),
-                    _ => "🧪 Pruebas del chat: =/>test ui (NativeFlow), =/>test row (ButtonsRow), =/>test html (Rich HTML experimental), =/>test html nativo (HTML nativo).".to_owned(),
+                    _ => crate::menu::TEST_MANUAL_GUIDE_ES.to_owned(),
                 };
                 Ok(DispatchResult::Extension {
                     command: "test".to_owned(),
@@ -921,15 +921,7 @@ impl ControlDispatcher {
                              Escribirlo manualmente NO demuestra una pulsación.\n\
                              El proveedor confirmará el evento interactivo si lo recibe."
                         ),
-                        _ => [
-                            "🧪 Pruebas visuales",
-                            "=/>test ui — botones NativeFlow y selector",
-                            "=/>test row — botones clásicos Audio/MP4/Enlace",
-                            "=/>test html — envío Rich HTML experimental",
-                            "=/>test html nativo — envío HTML nativo",
-                            "Los test de ejecución de código siguen pendientes.",
-                        ]
-                        .join("\n"),
+                        _ => crate::menu::TEST_MANUAL_GUIDE_ES.to_owned(),
                     };
                     return Ok(DispatchResult::Extension {
                         command: "test".to_owned(),

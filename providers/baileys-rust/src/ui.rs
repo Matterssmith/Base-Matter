@@ -77,6 +77,7 @@ pub fn button_command(id: &str) -> Option<&'static str> {
 
 #[derive(Deserialize)]
 struct Selection {
+    #[serde(alias = "selectedRowId", alias = "selected_row_id", alias = "selectedId", alias = "selectedButtonId")]
     id: String,
 }
 
@@ -88,7 +89,7 @@ pub fn selected_command(message: &Message) -> Option<&'static str> {
     if let Some(response) = &message.interactive_response_message {
         let interactive_response_message::InteractiveResponseMessage::NativeFlowResponseMessage(flow) =
             response.interactive_response_message.as_ref()?;
-        if !matches!(flow.name.as_deref(), Some("quick_reply" | "single_select")) {
+        if !matches!(flow.name.as_deref(), None | Some("quick_reply" | "single_select")) {
             return None;
         }
         let raw = flow.params_json.as_deref()?;
@@ -103,6 +104,9 @@ pub fn selected_command(message: &Message) -> Option<&'static str> {
     }
     if let Some(response) = &message.list_response_message {
         return button_command(response.single_select_reply.as_ref()?.selected_row_id.as_deref()?);
+    }
+    if let Some(response) = &message.template_button_reply_message {
+        return button_command(response.selected_id.as_deref()?);
     }
     None
 }
@@ -329,5 +333,8 @@ mod tests {
         assert!(selected_command(&message(r#"{"id":"=/>restart"}"#, "quick_reply")).is_none());
         assert!(selected_command(&message(r#"{"id":"matter.read.ping","id":"matter.read.status"}"#, "quick_reply")).is_none());
         assert!(selected_command(&message(r#"{"id":"matter.read.ping"}"#, "cta_url")).is_none());
+        assert_eq!(selected_command(&message(r#"{"selectedButtonId":"matter.test.row.audio"}"#, "quick_reply")), Some("=/>test ack audio"));
+        assert_eq!(selected_command(&message(r#"{"selectedRowId":"matter.test.one"}"#, "single_select")), Some("=/>test ack one"));
+        assert!(selected_command(&message(r#"{"id":"matter.test.row.audio","selectedButtonId":"matter.test.row.mp4"}"#, "quick_reply")).is_none());
     }
 }

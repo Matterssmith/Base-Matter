@@ -839,6 +839,22 @@ async fn handle(
         _ => return Ok(AlertKind::Admission),
     };
 
+    // A manual text ACK is not evidence of a button press. Confirm source
+    // only from a recognized protocol response, after signed IPC admission.
+    if let ["=/>test", "ack", selection] = frame.text.split_whitespace().collect::<Vec<_>>().as_slice() {
+        if matches!(*selection, "a" | "b" | "one" | "two" | "audio" | "mp4" | "link") {
+            let interactive = message.message.as_ref()
+                .and_then(|proto| matter_baileys_rust::ui::selected_command(proto))
+                .is_some_and(|command| command == frame.text.as_str());
+            let origin = if interactive { "Pulsación interactiva recibida y autorizada." }
+                else { "Prueba manual autorizada; no demuestra una pulsación." };
+            let report = format!("🧪 ACK {selection}\n{origin}");
+            trace.send("TEXTO", Duration::from_secs(20), messages.send_message(&chat,
+                AnyMessageContent::Text(report), MessageGenerationOptions::default())).await?.map_err(|_| anyhow!("Test ACK send rejected"))?;
+            return Ok(AlertKind::Success);
+        }
+    }
+
     // Only a successful controller ACK with a response reaches this branch.
     let native_test = text.split_whitespace().eq(["=/>test", "ui"]);
     let row_test = text.split_whitespace().eq(["=/>test", "row"]);
@@ -874,12 +890,15 @@ async fn handle(
                 diagnostics.remember(&chat, id, kind);
             }
         }
-        if row_test || legacy_row {
-            // A probe must remain diagnosable if the client hides the card.
-            let _ = trace.send("TEXTO", Duration::from_secs(20), messages.send_message(&chat,
-                AnyMessageContent::Text(format!("{label}: SDK aceptó el envío; ACK y visualización sin verificar.")),
-                MessageGenerationOptions::default())).await;
-        }
+        // Include manual tests even when WhatsApp hides the interactive card.
+        let manual = if native_test {
+            "=/>test ack a\n=/>test ack b\n=/>test ack one\n=/>test ack two"
+        } else {
+            "=/>test ack audio\n=/>test ack mp4\n=/>test ack link"
+        };
+        let _ = trace.send("TEXTO", Duration::from_secs(20), messages.send_message(&chat,
+            AnyMessageContent::Text(format!("{label}: SDK aceptó el envío; ACK y visualización sin verificar.\n\nPruebas manuales (un comando por mensaje):\n{manual}\n\nEl ACK manual no demuestra una pulsación.")),
+            MessageGenerationOptions::default())).await;
         buttons_sent = true;
         return Ok(AlertKind::Success);
     }
