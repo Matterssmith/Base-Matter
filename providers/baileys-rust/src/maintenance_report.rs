@@ -32,12 +32,14 @@ pub fn styled(title: &str, body: &str, plain: bool) -> Result<String> {
 }
 
 /// The start notice contains only facts known before staging begins.
-pub fn update_start(active: &str) -> Result<String> {
-    styled(
-        "Update",
-        &format!("Estado: Actualizando\nVersión activa: {active}\nProceso: búsqueda de cambios y verificación\nSesión: conservada."),
-        false,
-    )
+pub fn update_start(active: &str, policy: &str) -> Result<String> {
+    let body = format!("Estado: Actualizando\nVersión: {active} → pendiente\nCommits aplicados: Pendiente\nArchivos modificados: Pendiente\nVersión en ejecución: {active}\nCompilación: pendiente\nSesión: conservada\nCambios (máx. 5):\n• Buscando cambios\nDuración: en curso\nBot: Activo");
+    let action = match policy {
+        "restart" => UpdateAction::Restart(format!("Estado: Pendiente de verificación\nVersión anterior: {active}\nVersión preparada: pendiente\nSesión: conservada.\nActivación: no iniciada")),
+        "reload" => UpdateAction::Reload(format!("Estado: Pendiente de verificación\nÁmbito: socket actual\nVersión activa: {active}\nSesión: conservada.")),
+        _ => UpdateAction::None,
+    };
+    update_message(&body, Some("Integridad: pendiente\nPruebas: pendientes"), &action, false)
 }
 
 /// Distinguish build verification from actual activation using the full SHA.
@@ -124,6 +126,7 @@ fn update_blocks<'a>(
     let mut tail = Vec::new();
     let mut reading_changes = false;
     let mut applied = false;
+    let mut pending = false;
     for line in body.lines() {
         if line == "Cambios (máx. 5):" {
             reading_changes = true;
@@ -133,6 +136,7 @@ fn update_blocks<'a>(
             reading_changes = false;
             if let Some(count) = line.strip_prefix("Commits aplicados: ") {
                 applied = count.trim().parse::<u64>().is_ok_and(|count| count > 0);
+                pending = count == "Pendiente";
             }
             if line.starts_with("Bot:") || line.starts_with("Duración:") {
                 tail.push(line);
@@ -142,7 +146,7 @@ fn update_blocks<'a>(
         }
     }
     let mut rows = summary.into_iter().map(ReportRow::line).collect::<Vec<_>>();
-    if applied {
+    if applied || pending {
         if !changes.is_empty() {
             rows.push(ReportRow {
                 text: if plain {
@@ -262,14 +266,16 @@ mod tests {
     use super::*;
     #[test]
     fn update_start_is_styled_and_does_not_claim_completion() {
-        let start = update_start("123abcd").unwrap();
+        let start = update_start("123abcd", "restart").unwrap();
         assert!(start.starts_with("╭─ 💠 𝗨𝗽𝗱𝗮𝘁𝗲\n"));
-        assert!(start.contains("Estado: Actualizando"));
-        assert!(start.contains("Versión activa: 123abcd"));
+        for field in ["Estado: Actualizando", "Versión en ejecución: 123abcd", "Commits aplicados:", "Archivos modificados:", "Compilación:", "𝗖𝗮𝗺𝗯𝗶𝗼𝘀", "𝗩𝗲𝗿𝗶𝗳𝗶𝗰𝗮𝗰𝗶ó𝗻", "Duración:", "Bot: Activo", "𝗥𝗲𝘀𝘁𝗮𝗿𝘁", "Activación: no iniciada"] {
+            assert!(start.contains(field), "missing {field}");
+        }
         assert!(start.ends_with("╰───────────⟨ 🌀"));
-        for premature in ["𝗥𝗲𝘀𝘁𝗮𝗿𝘁", "Reiniciando", "Código actualizado", "Completado", "Pruebas: OK"] {
+        for premature in ["Reiniciando", "Código actualizado", "Completado", "Pruebas: OK"] {
             assert!(!start.contains(premature));
         }
+        assert!(!update_start("123abcd", "manual").unwrap().contains("𝗥𝗲𝘀𝘁𝗮𝗿𝘁"));
     }
 
     #[test]

@@ -393,6 +393,7 @@ fn read_deferred_update(dir: &std::path::Path, target: &MaintenanceTarget) -> Op
 
 struct UpdateJob {
     target: MaintenanceTarget,
+    notice: WaMessageKey,
     task: tokio::task::JoinHandle<Result<UpdateReport>>,
 }
 
@@ -577,6 +578,20 @@ async fn maintenance_send(messages: &MessagesSocket, chat: &str, body: String, c
     Ok(sent.key)
 }
 
+fn verified_maintenance_key(key: &WaMessageKey, chat: &str) -> bool {
+    key.from_me == Some(true) && key.remote_jid.as_deref() == Some(chat)
+        && key.id.as_deref().is_some_and(|id| !id.is_empty() && id.len() <= 256 && !id.chars().any(char::is_control))
+}
+
+async fn maintenance_edit(messages: &MessagesSocket, chat: &str, notice: WaMessageKey, body: String) -> Result<WaMessageKey> {
+    if !verified_maintenance_key(&notice, chat) { bail!("Invalid maintenance edit target"); }
+    let options = MessageGenerationOptions { edit: Some(notice), ..Default::default() };
+    let sent = timeout(Duration::from_secs(20), messages.send_message(chat, AnyMessageContent::Text(body), options)).await?
+        .map_err(|_| anyhow!("Maintenance report edit rejected"))?;
+    response_help::remember(chat, "=/>update", &sent);
+    Ok(sent.key)
+}
+
 async fn maintenance_reply(messages: &MessagesSocket, chat: &str, body: String, command: &str) -> Result<()> {
     maintenance_send(messages, chat, body, command).await.map(|_| ())
 }
@@ -621,7 +636,7 @@ async fn authorize_activation(messages: &MessagesSocket, config: &Config, pendin
     code
 }
 
-async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: MaintenanceTarget, result: Result<UpdateReport>) -> Option<PendingActivation> {
+async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: MaintenanceTarget, notice: WaMessageKey, result: Result<UpdateReport>) -> Option<PendingActivation> {
     let active = active_revision();
     let mut activate = 0;
     let mut deferred_body = None;
@@ -700,7 +715,7 @@ async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: M
         // The main event loop remains live while we wait for the actual
         // message ACK. Do not persist pending.json or disconnect on SDK return.
         if let (Some((update_body, candidate)), Ok(message)) = (deferred_body, body) {
-            if let Ok(key) = maintenance_send(messages, &target.chat, message, "=/>update").await {
+            if let Ok(key) = maintenance_edit(messages, &target.chat, notice, message).await {
                 if key.from_me == Some(true) && key.remote_jid.as_deref() == Some(target.chat.as_str()) {
                     if let Some(notice_id) = key.id.filter(|id| !id.is_empty() && id.len() <= 256 && !id.chars().any(char::is_control)) {
                         println!("MATTER_BAILEYS_UPDATE_REPORT=WAITING_SERVER_ACK");
@@ -715,7 +730,7 @@ async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: M
         activation_failed(messages, config, target, "No se pudo verificar el envío del informe Update.").await;
         return None;
     }
-    let sent = match body { Ok(body) => maintenance_reply(messages, &target.chat, body, "=/>update").await.is_ok(), Err(_) => false };
+    let sent = match body { Ok(body) => maintenance_edit(messages, &target.chat, notice, body).await.is_ok(), Err(_) => false };
     if activate == 0 {
         command_alert(messages, config, &target.chat, &target.key, if sent { kind } else { AlertKind::Error }, &mut target.processing, None).await;
     }
@@ -925,12 +940,14 @@ async fn handle(
                 let root = PathBuf::from(env::var_os("MATTER_WA_BAILEYS_ROOT").ok_or_else(|| anyhow!("Missing maintenance source"))?);
                 // No Git, compile, or processing reaction can precede this notice.
                 // If sending fails, never start an invisible maintenance job.
-                let notice = maintenance_report::update_start(short_revision(&target.previous))?;
-                maintenance_reply(messages, &chat, notice, "=/>update").await?;
+                let policy = maintenance_report::update_policy(&config.session_db).unwrap_or_default();
+                let body = maintenance_report::update_start(short_revision(&target.previous), &policy)?;
+                let notice = maintenance_send(messages, &chat, body, "=/>update").await?;
+                if !verified_maintenance_key(&notice, &chat) { bail!("Unverified Update notice"); }
                 println!("MATTER_BAILEYS_UPDATE_START=SDK_RETURNED");
                 command_alert(messages, config, &chat, &target.key, AlertKind::Processing, &mut target.processing, Some(&trace)).await;
                 let task = tokio::task::spawn_blocking(move || stage_update(root));
-                *update = Some(UpdateJob { target, task });
+                *update = Some(UpdateJob { target, notice, task });
             } else {
                 request_maintenance(config, &target)?;
                 let (title, body, code) = if operation == "reload" {
@@ -1241,7 +1258,7 @@ async fn run() -> Result<u8> {
                 } => {
                     if let Some(job) = update_job.take() {
                         let result = finished.unwrap_or_else(|_| Err(anyhow!("Update worker failed")));
-                        pending_activation = finish_update(&messages, &config, job.target, result).await;
+                        pending_activation = finish_update(&messages, &config, job.target, job.notice, result).await;
                     }
                 }
                 _ = async {
