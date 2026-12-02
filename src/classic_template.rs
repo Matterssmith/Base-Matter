@@ -264,7 +264,7 @@ mod tests {
         assert!(joined.ends_with("╰───────────⟨ 🌀"));
         assert_eq!(
             maintenance_report("Exec", "Estado: Bloqueado").unwrap(),
-            "╭─ 💠 𝗘𝘅𝗲𝗰\n│·♪·╚[ Estado: Bloqueado\n╰───────────⟨ 🌀"
+            "╭─ 💠 𝗘𝘅𝗲𝗰\n│·♪·╚[ Estado: ⚠️ Bloqueado\n╰───────────⟨ 🌀"
         );
         assert!(maintenance_report("Update", "").is_none());
         assert!(maintenance_report("unknown", "Estado: OK").is_none());

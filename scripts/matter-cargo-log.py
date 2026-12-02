@@ -73,6 +73,9 @@ def run(args):
         raise
     lock = threading.Lock()
     counts = {"warning": 0, "error": 0}
+    error_codes = set()
+    failed_tests = 0
+    template_failed = False
     failures = []
     eval_manifest = os.environ.get("MATTER_EVAL_ARTIFACTS")
     eval_externs = {}
@@ -89,6 +92,10 @@ def run(args):
         level = message.get("level", "")
         if level in counts:
             counts[level] += 1
+        if level == "error" and isinstance(message.get("code"), dict):
+            code = message["code"].get("code")
+            if isinstance(code, str) and re.fullmatch(r"E[0-9]{4}", code):
+                error_codes.add(code)
         rendered = message.get("rendered") or f"{level}: {message.get('message', '')}"
         data = rendered.rstrip().encode("utf-8", "replace") + b"\n\n"
         record(data)
@@ -155,6 +162,14 @@ def run(args):
         worker.start()
         try:
             for line in proc.stdout:
+                # Only fixed-format libtest summaries and an allowlisted
+                # public code symbol cross the private-log boundary.
+                clean = ANSI.sub(b"", line).strip()
+                summary = re.fullmatch(rb"test result: FAILED\. [0-9]+ passed; ([0-9]{1,6}) failed; .*", clean)
+                if summary:
+                    failed_tests = min(999999, failed_tests + int(summary.group(1)))
+                if clean == b"test classic_template::tests::maintenance_reports_use_the_compact_matter_design ... FAILED":
+                    template_failed = True
                 try:
                     event = json.loads(line)
                 except (ValueError, UnicodeError):
@@ -204,6 +219,13 @@ def run(args):
             raise OSError(f"diagnostic capture failed: {failures[0]}")
         record(f"\nexit={status} warnings={counts['warning']} errors={counts['error']}\n".encode())
         if status != 0:
+            if counts["error"]:
+                detail = "RUSTC:" + (sorted(error_codes)[0] if error_codes else "NONE")
+            elif failed_tests:
+                detail = f"TEST:{failed_tests}:" + ("CLASSIC_TEMPLATE" if template_failed else "OTHER")
+            else:
+                detail = "CARGO"
+            print(f"MATTER_CARGO_FAILURE_DETAIL={detail}", file=sys.stderr, flush=True)
             print(f"error: Cargo terminó con código {status}; "
                   f"consulta {path}", file=sys.stderr, flush=True)
         if status == 0 and eval_target is not None:

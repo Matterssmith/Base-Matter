@@ -590,6 +590,7 @@ struct StageFailure {
     phase: &'static str,
     code: Option<i32>,
     candidate: Option<String>,
+    detail: Option<String>,
 }
 
 impl std::fmt::Display for StageFailure {
@@ -599,8 +600,33 @@ impl std::fmt::Display for StageFailure {
 }
 impl std::error::Error for StageFailure {}
 
+fn update_error_detail(value: &str, phase: &str) -> Option<String> {
+    match (phase, value) {
+        ("Integridad / snapshot", "EVAL_BUNDLE") => return Some("No se pudo preparar el conjunto de bibliotecas de Eval".into()),
+        ("Pruebas / compilación", "CARGO") => return Some("Cargo falló sin diagnóstico Rust estructurado".into()),
+        ("Pruebas / compilación", "RUSTC:NONE") => return Some("Error de compilación Rust sin código específico".into()),
+        ("Pruebas / compilación", _) => {}
+        _ => return None,
+    }
+    if let Some(code) = value.strip_prefix("RUSTC:") {
+        if code.len() == 5 && code.starts_with('E') && code.as_bytes()[1..].iter().all(u8::is_ascii_digit) {
+            return Some(format!("Error del compilador Rust {code}"));
+        }
+    }
+    if let Some((count, test)) = value.strip_prefix("TEST:").and_then(|rest| rest.split_once(':')) {
+        if count.is_empty() || count.len() > 6 || !count.bytes().all(|byte| byte.is_ascii_digit()) { return None; }
+        let count = count.parse::<u32>().ok().filter(|count| *count > 0)?;
+        return match test {
+            "CLASSIC_TEMPLATE" => Some(format!("{count} prueba(s) fallida(s); classic_template::tests::maintenance_reports_use_the_compact_matter_design")),
+            "OTHER" => Some(format!("{count} prueba(s) fallida(s); consulta el registro privado")),
+            _ => None,
+        };
+    }
+    None
+}
+
 fn parse_stage_failure(stderr: &[u8], code: Option<i32>) -> StageFailure {
-    let mut failure = StageFailure { phase: "Preflight / verificación", code, candidate: None };
+    let mut failure = StageFailure { phase: "Preflight / verificación", code, candidate: None, detail: None };
     let text = String::from_utf8_lossy(stderr);
     for line in text.lines() {
         let Some(value) = line.strip_prefix("MATTER_UPDATE_FAILURE=") else { continue; };
@@ -614,6 +640,10 @@ fn parse_stage_failure(stderr: &[u8], code: Option<i32>) -> StageFailure {
             _ => continue,
         };
         failure.candidate = valid_revision(candidate).then(|| candidate.to_owned());
+    }
+    if failure.candidate.is_some() {
+        failure.detail = text.lines().filter_map(|line| line.strip_prefix("MATTER_UPDATE_DETAIL="))
+            .filter_map(|value| update_error_detail(value, failure.phase)).last();
     }
     failure
 }
@@ -792,6 +822,11 @@ async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: M
                 }
                 if let Some(candidate) = &failure.candidate {
                     lines.push(format!("Versión rechazada: {}", short_revision(candidate)));
+                }
+                if let Some(detail) = &failure.detail {
+                    lines.push(format!("Detalle: {detail}"));
+                } else {
+                    lines.push("Detalle: sin diagnóstico estructurado; consulta update.log".into());
                 }
             }
             lines.push("Registro privado: update.log".into());
@@ -1767,6 +1802,12 @@ mod tests {
         assert_eq!(failure.phase, "Pruebas / compilación");
         assert_eq!(failure.code, Some(17));
         assert_eq!(failure.candidate.as_deref(), Some(candidate.as_str()));
+        let input = format!("MATTER_UPDATE_FAILURE=BUILD:{candidate}\nMATTER_UPDATE_DETAIL=TEST:1:CLASSIC_TEMPLATE\nMATTER_UPDATE_DETAIL=RUSTC:/secret\n");
+        let detailed = parse_stage_failure(input.as_bytes(), Some(101));
+        assert!(detailed.detail.as_deref().unwrap().contains("maintenance_reports_use_the_compact_matter_design"));
+        assert_eq!(update_error_detail("RUSTC:E0308", "Pruebas / compilación").as_deref(), Some("Error del compilador Rust E0308"));
+        assert!(update_error_detail("TEST:1:/private/path", "Pruebas / compilación").is_none());
+        assert!(update_error_detail("RUSTC:E0308", "Integridad / snapshot").is_none());
         let failure = parse_stage_failure(b"MATTER_UPDATE_FAILURE=BUILD:/private/file", Some(1));
         assert!(failure.candidate.is_none());
     }

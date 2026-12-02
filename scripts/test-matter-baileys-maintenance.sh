@@ -76,6 +76,12 @@ failure="$(stage_failure BUILD "$new" 17 2>&1)" || code=$?
 code=0
 failure="$(stage_failure PREFLIGHT '/private/path' 2>&1)" || code=$?
 [[ "$code" == 1 && "$failure" == "MATTER_UPDATE_FAILURE=PREFLIGHT:" ]]
+# Only bounded typed diagnostics are forwarded, not private paths or output.
+printf '%s\n' 'private /home/example/token' 'MATTER_CARGO_FAILURE_DETAIL=TEST:1:CLASSIC_TEMPLATE' 'MATTER_CARGO_FAILURE_DETAIL=RUSTC:/private/path' > "$recovery/update.log"
+[[ "$(stage_detail BUILD "$recovery/update.log" 2>&1)" == 'MATTER_UPDATE_DETAIL=TEST:1:CLASSIC_TEMPLATE' ]]
+printf '%s\n' 'MATTER_EVAL_BUNDLE_FAILED=/private/path' > "$recovery/update.log"
+[[ "$(stage_detail SNAPSHOT "$recovery/update.log" 2>&1)" == 'MATTER_UPDATE_DETAIL=EVAL_BUNDLE' ]]
+[[ -z "$(stage_detail BUILD "$recovery/update.log" 2>&1)" ]]
 # Reproduce the Cargo per-unit layout observed on idkbot (no release/deps).
 python3 - "$target" <<'PYLAYOUT'
 import json, sys
