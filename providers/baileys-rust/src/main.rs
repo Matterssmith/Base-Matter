@@ -36,9 +36,11 @@ fn pilot_readonly(command: &str) -> bool {
     let parts: Vec<_> = command.split_whitespace().collect();
     match parts.as_slice() {
         ["=/>anti"] | ["=/>anti", "--chat"] => true,
-        ["=/>test"] | ["=/>test", "ui" | "row" | "html"] | ["=/>test", "html", "nativo" | "native"] => true,
+        ["=/>test"] | ["=/>test", "ui" | "row" | "html"] | ["=/>test", "html", "native"] | ["=/>test", "legacy"] => true,
         ["=/>test", "row", "legacy"] => true,
-        ["=/>test", "ack", "a" | "b" | "one" | "two" | "audio" | "mp4" | "link"] => true,
+        ["=/>test", "ack", "row" | "ui" | "legacy"]
+        | ["=/>test", "ack", "row" | "legacy", "audio" | "mp4" | "link"]
+        | ["=/>test", "ack", "ui", "a" | "b" | "one" | "two"] => true,
         ["=/>bot"] => true,
         ["=/>vault"] | ["=/>vault", "status"] => true,
         ["=/>status" | "=/>estado" | "=/>menu" | "=/>menú" | "=/>help" | "=/>h" | "=/>ayuda" | "=/>credits" | "=/>creditos" | "=/>créditos"] => true,
@@ -913,14 +915,14 @@ async fn handle(
 
     // A manual text ACK is not evidence of a button press. Confirm source
     // only from a recognized protocol response, after signed IPC admission.
-    if let ["=/>test", "ack", selection] = frame.text.split_whitespace().collect::<Vec<_>>().as_slice() {
-        if matches!(*selection, "a" | "b" | "one" | "two" | "audio" | "mp4" | "link") {
+    if let ["=/>test", "ack", family, selection] = frame.text.split_whitespace().collect::<Vec<_>>().as_slice() {
+        if matter_baileys_rust::ui::valid_test_ack(family, selection) {
             let interactive = message.message.as_ref()
                 .and_then(|proto| matter_baileys_rust::ui::selected_command(proto))
                 .is_some_and(|command| command == frame.text.as_str());
             let origin = if interactive { "Pulsación interactiva recibida y autorizada." }
                 else { "Prueba manual autorizada; no demuestra una pulsación." };
-            let report = format!("🧪 ACK {selection}\n{origin}");
+            let report = format!("🧪 ACK {} {selection}\n{origin}", family.to_uppercase());
             response_help::send(&trace, &chat, text, "TEXTO", Duration::from_secs(20), messages.send_message(&chat,
                 AnyMessageContent::Text(report), MessageGenerationOptions::default())).await?.map_err(|_| anyhow!("Test ACK send rejected"))?;
             return Ok(AlertKind::Success);
@@ -964,9 +966,11 @@ async fn handle(
         }
         // Include manual tests even when WhatsApp hides the interactive card.
         let manual = if native_test {
-            "=/>test ack a\n=/>test ack b\n=/>test ack one\n=/>test ack two"
+            "=/>test ack ui a\n=/>test ack ui b\n=/>test ack ui one\n=/>test ack ui two"
+        } else if legacy_row {
+            "=/>test ack legacy audio\n=/>test ack legacy mp4\n=/>test ack legacy link"
         } else {
-            "=/>test ack audio\n=/>test ack mp4\n=/>test ack link"
+            "=/>test ack row audio\n=/>test ack row mp4\n=/>test ack row link"
         };
         let _ = response_help::send(&trace, &chat, text, "TEXTO", Duration::from_secs(20), messages.send_message(&chat,
             AnyMessageContent::Text(format!("{label}: SDK aceptó el envío; ACK y visualización sin verificar.\n\nPruebas manuales (un comando por mensaje):\n{manual}\n\nEl ACK manual no demuestra una pulsación.")),
