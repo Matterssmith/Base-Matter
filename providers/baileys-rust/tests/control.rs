@@ -311,7 +311,7 @@ fn vault_health_is_signed_only_in_verified_owner_self_chat() {
 fn verified_private_owner_chat_does_not_sign_group_only_commands() {
     let (vars, root) = fixture();
     let c = Config::from_reader(|name| vars.get(name).cloned()).unwrap();
-    for command in ["=/>on", "=/>off", "=/>start", "=/>add++", "=/>group on"] {
+    for command in ["=/>on", "=/>off", "=/>add++", "=/>group on"] {
         assert!(c
             .signed_verified_control(&event(command), Some(OWNER), Some(VERIFIED_LID))
             .unwrap()
@@ -321,6 +321,16 @@ fn verified_private_owner_chat_does_not_sign_group_only_commands() {
         .signed_verified_control(&event("=/>status"), Some(OWNER), Some(VERIFIED_LID))
         .unwrap()
         .is_some());
+    // Runtime Start/Stop now reach the controller in private chats;
+    // signing an authenticated request is not authorization to change state.
+    for command in ["=/>start", "=/>stop"] {
+        let frame = c
+            .signed_verified_control(&event(command), Some(OWNER), Some(VERIFIED_LID))
+            .unwrap()
+            .expect("runtime control must reach the controller");
+        assert_eq!(frame.text, command);
+        assert_eq!(frame.owner_jid, OWNER);
+    }
     for allowed in [
         "=/>menu",
         "=/>menú",
