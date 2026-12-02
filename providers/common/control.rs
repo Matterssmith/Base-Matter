@@ -509,7 +509,7 @@ impl Config {
                         .bytes()
                         .all(|byte| byte.is_ascii_alphanumeric() || b"-_".contains(&byte))
             }
-            ["=/>test"] | ["=/>test", "ui" | "row" | "html"] | ["=/>test", "html", "nativo" | "native"] => true,
+            ["=/>test"] | ["=/>test", "ui" | "row" | "html"] | ["=/>test", "html", "native"] | ["=/>test", "legacy"] | ["=/>test", "row", "legacy"] => true,
             ["=/>register"] | ["=/>register", "start"] => true,
             // The provider proves the private sender; the controller MUST
             // consult encrypted Vault global authority before answering.
@@ -524,6 +524,9 @@ impl Config {
                         .bytes()
                         .all(|byte| byte.is_ascii_digit())
             }
+            ["=/>test", "ack", "row" | "ui" | "legacy"]
+            | ["=/>test", "ack", "row" | "legacy", "audio" | "mp4" | "link"]
+            | ["=/>test", "ack", "ui", "a" | "b" | "one" | "two"] => true,
             ["=/>test", "ack", "a" | "b" | "one" | "two" | "audio" | "mp4" | "link"] => true,
             ["=/>help" | "=/>h" | "=/>ayuda", category] => {
                 public_category(category) || *category == "all" || safe_help_name(category)
