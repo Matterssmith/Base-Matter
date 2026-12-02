@@ -34,8 +34,10 @@ fn describe(text: &str) -> Option<HelpContext> {
         ["=/>test", "ui"] => ("=/>test", "Envía dos botones y un selector NativeFlow. Prueba las opciones A, B, 1 y 2. Manualmente: =/>test ack ui a, =/>test ack ui b, =/>test ack ui one, =/>test ack ui two."),
         ["=/>test", "html"] => ("=/>test", "Prueba Rich HTML experimental. El retorno del SDK no prueba ACK del servidor ni visualización. Un rechazo se comunica como ACK de error."),
         ["=/>test", "html", "native"] => ("=/>test", "Prueba la variante HTML nativa. Requiere soporte de WhatsApp; aceptación del SDK no garantiza que el contenido se muestre."),
-        ["=/>test", "ack", "row" | "ui" | "legacy"]
-        | ["=/>test", "ack", "row" | "legacy", "audio" | "mp4" | "link"]
+        ["=/>test", "ack", "row"] => ("=/>test", "Sólo ACK Row: =/>test ack row audio, =/>test ack row mp4, =/>test ack row link."),
+        ["=/>test", "ack", "ui"] => ("=/>test", "Sólo ACK UI: =/>test ack ui a, =/>test ack ui b, =/>test ack ui one, =/>test ack ui two."),
+        ["=/>test", "ack", "legacy"] => ("=/>test", "Sólo ACK Legacy: =/>test ack legacy audio, =/>test ack legacy mp4, =/>test ack legacy link."),
+        ["=/>test", "ack", "row" | "legacy", "audio" | "mp4" | "link"]
         | ["=/>test", "ack", "ui", "a" | "b" | "one" | "two"] => ("=/>test", "Comprueba la autorización del controlador para la selección indicada. El texto manual no demuestra pulsación; sólo un callback de protocolo reconocido permite confirmar el evento interactivo."),
         ["=/>ping", "1"] => ("=/>ping", "Nivel 1: muestra el total medido."),
         ["=/>ping", "2"] => ("=/>ping", "Nivel 2: muestra el total y métricas generales de IPC y procesamiento."),
@@ -155,6 +157,12 @@ mod tests {
         assert_eq!(row.family, "=/>test");
         assert!(row.render("").contains("=/>test ack row audio"));
         assert!(!row.render("").contains("HTML experimental"));
+        assert!(!row.render("").contains("ack legacy"));
+        assert!(!row.render("").contains("ack ui"));
+        let legacy = describe("=/>test row legacy").unwrap().render("");
+        assert!(legacy.contains("=/>test ack legacy audio"));
+        assert!(!legacy.contains("=/>test ack row audio"));
+        assert!(!describe("=/>test ack row").unwrap().render("").contains("legacy"));
         let ping = describe("=/>ping 4").unwrap();
         assert!(ping.render("").contains("Nivel 4"));
         assert!(ping.render("").contains("=/>ping 4"));
