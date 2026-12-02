@@ -12,6 +12,7 @@ pub mod pairing_gate;
 pub mod pairing_wire;
 pub mod session;
 pub mod ui;
+pub mod rich_metadata;
 pub mod wallpaper;
 #[path = "../../../src/classic_template.rs"]
 pub mod classic_template;
@@ -45,12 +46,10 @@ pub fn rich_menu_fixture(menu: &str) -> Option<Message> {
         }
     }
     let html = format!("<div><h2>Matterssmith</h2><pre>{escaped}</pre></div>");
-    if html.len() > 12_000 {
+    if html.len() > rich_metadata::menu_html_limit() {
         return None;
     }
-    let builder = AiRichBuilder::new()
-        .title("Matterssmith")
-        .add_native_html_section(html, "", Vec::new());
+    let builder = rich_metadata::html_builder("Matterssmith", "", &html, Some(""));
     Some(build_html_message(&builder))
 }
 
@@ -88,10 +87,11 @@ pub fn native_menu_builder(menu: &str) -> Option<AiRichBuilder> {
             }
         }
         html.push_str("</p>");
-        if html.len() > 11990 { return None; }
+        if html.len() + "</div>".len() > rich_metadata::menu_html_limit() { return None; }
     }
     html.push_str("</div>");
-    Some(AiRichBuilder::new().title("Matter-Bot").footer("Matterssmith").add_native_html_section(html, "", Vec::new()))
+    let builder = rich_metadata::html_builder("Matter-Bot", "Matterssmith", &html, Some(""));
+    rich_metadata::within_budget(&builder).then_some(builder)
 }
 
 #[cfg(test)]
