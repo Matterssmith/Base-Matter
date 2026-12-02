@@ -589,24 +589,34 @@ impl WhatsAppControlBridge {
                 frame.actor_id.as_str()
             };
             let enabled = std::env::var("MATTER_EVAL_ENABLED").as_deref() == Ok("1");
-            let owner = self.global_vault.as_ref()
+            let owner = self
+                .global_vault
+                .as_ref()
                 .is_some_and(|vault| vault.require_global_owner(principal).is_ok());
             let delegated = std::env::var("MATTER_EVAL_DEVELOPER_JIDS")
-                .ok().is_some_and(|value| value.split(',').any(|jid| {
-                    jid.trim() == principal && valid_user_jid(jid.trim())
-                }));
-            let group_allowed = group_id.is_none() || std::env::var("MATTER_EVAL_GROUP_JID")
-                .ok().as_deref() == group_id;
+                .ok()
+                .is_some_and(|value| {
+                    value
+                        .split(',')
+                        .any(|jid| jid.trim() == principal && valid_user_jid(jid.trim()))
+                });
+            let group_allowed = group_id.is_none()
+                || std::env::var("MATTER_EVAL_GROUP_JID").ok().as_deref() == group_id;
             if !enabled || !(owner || delegated) || !group_allowed || frame.text.len() > 4096 {
                 bail!("Eval development capability denied");
             }
-            if !self.replay.claim("whatsapp", &self.config.socket_id, &frame.message_id)? {
+            if !self
+                .replay
+                .claim("whatsapp", &self.config.socket_id, &frame.message_id)?
+            {
                 return Ok(WhatsAppBridgeOutcome::Duplicate);
             }
-            return Ok(WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension {
-                command: "eval".into(),
-                output: "MATTER_EVAL_AUTHORIZED_V1".into(),
-            }));
+            return Ok(WhatsAppBridgeOutcome::Dispatched(
+                DispatchResult::Extension {
+                    command: "eval".into(),
+                    output: "MATTER_EVAL_AUTHORIZED_V1".into(),
+                },
+            ));
         }
         // Root settings in a group default to the authenticated chat.
         // The provider turns a verified quote of its own message into --mod.
