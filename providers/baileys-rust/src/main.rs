@@ -979,6 +979,13 @@ async fn handle(
             if !matches!(&ack, ControlAck::AppliedWithMessage(value) if value == "MATTER_EVAL_AUTHORIZED_V1") {
                 return Ok(AlertKind::Denied);
             }
+            if update.is_some() || activation_pending {
+                let report = maintenance_report::styled("Eval", "Estado: Bloqueado\nMotivo: actualización o activación pendiente", false)?;
+                response_help::send(&trace, &chat, "=/>eval", "EVAL", Duration::from_secs(20),
+                    messages.send_message(&chat, AnyMessageContent::Text(report), MessageGenerationOptions::default()))
+                    .await?.map_err(|_| anyhow!("Eval report rejected"))?;
+                return Ok(AlertKind::Error);
+            }
             let code = text.strip_prefix("=/>eval").unwrap_or_default().trim();
             let outcome = eval::run(messages, &chat, &message, code, html, buttons).await;
             let (report, kind) = match outcome {

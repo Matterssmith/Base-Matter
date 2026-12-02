@@ -1,3 +1,7 @@
+## 2026-12-01 — Eval Rust nativo
+
+Por instrucción del propietario se sustituye Node.js/JavaScript por Rust. Eval compila expresiones y bloques Rust, admite await y enlaza las bibliotecas de Base, proveedor, SDK, prost, tokio y serde_json producidas por Cargo en la misma revisión (Base se construye también como lib sin LTO para enlace independiente). Los manifiestos se generan en el build verificado; se rechaza un SHA activo distinto y una actualización pendiente. Compilación y ejecución con bubblewrap, namespaces y límites, sin red ni acceso a Vault/auth/checkout; no hay fallback sin aislamiento. Las acciones api::html/native/selector invocan el SDK real en el chat autenticado, sin exponer el socket. Errores de compilación y ejecución acotados. Requiere rustc, linker C, bubblewrap, util-linux y coreutils en el host. No implica confirmación de render. CI y prueba real pendientes; rollback a otra revisión puede requerir recompilar sus bibliotecas. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-01 — Eval: ACK interno sin decoración
 
 La autorización específica de Eval emitida por el bridge tras verificar Vault y reclamar el replay se preserva byte por byte en IPC, antes del renderer. El proveedor exige el marcador exacto; la decoración Matter lo convertía en texto y bloqueaba la ejecución. No se modifica la autoridad global, el aislamiento, la sesión ni la política de chat. Se añade regresión IPC de denegación sin Vault. CI y ejecución en WhatsApp pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
@@ -3580,7 +3584,7 @@ Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 ### Eval de desarrollo (Baileys-Rust)
 
-`=/>eval` ejecuta expresiones o bloques JavaScript (inspirado en la interfaz de Aura Reed, `cmd/system/eval.ts`), fuera del proceso del bot. No entrega el socket, el sistema de archivos, credenciales ni el entorno al código. Requiere Linux con Node en /usr/bin/node, bubblewrap con --disable-userns, espacios de nombres de usuario habilitados, util-linux (prlimit) y coreutils (timeout). Si el aislamiento no arranca, no hay ejecución alternativa.
+`=/>eval` ejecutaba expresiones o bloques JavaScript (histórico, sustituido por Rust) (inspirado en la interfaz de Aura Reed, `cmd/system/eval.ts`), fuera del proceso del bot. No entrega el socket, el sistema de archivos, credenciales ni el entorno al código. Requiere Linux con Node en /usr/bin/node, bubblewrap con --disable-userns, espacios de nombres de usuario habilitados, util-linux (prlimit) y coreutils (timeout). Si el aislamiento no arranca, no hay ejecución alternativa.
 
 Eval solo está autorizado para los owners globales activos de Vault (principal y secundario; este último es el co-owner actualmente representable por la autoridad global). Funciona en chats privados y grupos activos, sin MATTER_EVAL_ENABLED, MATTER_EVAL_DEVELOPER_JIDS ni MATTER_EVAL_GROUP_JID. Los administradores de WhatsApp, propietarios locales sin autoridad global y JID configurados no conceden acceso. La comprobación es fresca, con rechazo si Vault falta o deniega, y protección contra replay. No se ejecuta en piloto read-only. Se mantiene el aislamiento del proceso.
 

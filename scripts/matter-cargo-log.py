@@ -74,6 +74,10 @@ def run(args):
     lock = threading.Lock()
     counts = {"warning": 0, "error": 0}
     failures = []
+    eval_manifest = os.environ.get("MATTER_EVAL_ARTIFACTS")
+    eval_externs = {}
+    eval_native = set()
+    eval_target = Path(eval_manifest).parent.resolve() if eval_manifest else None
 
     def record(data):
         with lock:
@@ -157,6 +161,22 @@ def run(args):
                 if isinstance(event, dict) and event.get("reason") == "compiler-message" and isinstance(event.get("message"), dict):
                     diagnostic(event)
                 else:
+                    if eval_target is not None and isinstance(event, dict):
+                        if event.get("reason") == "compiler-artifact":
+                            name = event.get("target", {}).get("name", "").replace("-", "_")
+                            if name in {"baileys_rs", "matter_baileys_rust", "matter_base", "prost", "tokio", "serde_json"}:
+                                for filename in event.get("filenames", []):
+                                    artifact = Path(filename).resolve()
+                                    if artifact.suffix == ".rlib" and artifact.is_relative_to(eval_target / "release"):
+                                        eval_externs[name] = str(artifact.relative_to(eval_target))
+                        elif event.get("reason") == "build-script-executed":
+                            for item in event.get("linked_paths", []):
+                                kind, sep, value = item.partition("=")
+                                candidate = Path(value if sep else kind)
+                                if candidate.is_absolute():
+                                    candidate = candidate.resolve()
+                                    if candidate.is_relative_to(eval_target / "release/build"):
+                                        eval_native.add(str(candidate.relative_to(eval_target)))
                     # Retain test output and all other Cargo events privately.
                     record(line)
             status = proc.wait()
@@ -175,6 +195,18 @@ def run(args):
         if status != 0:
             print(f"error: Cargo terminó con código {status}; "
                   f"consulta {path}", file=sys.stderr, flush=True)
+        if status == 0 and eval_target is not None:
+            sysroot = subprocess.check_output(["rustc", "--print", "sysroot"], text=True).strip()
+            manifest = Path(eval_manifest)
+            required = {"matter_base"} if manifest.name == "EVAL_CORE.json" else {"baileys_rs", "matter_baileys_rust", "prost", "tokio", "serde_json"}
+            if not required.issubset(eval_externs):
+                raise OSError("Eval artifacts missing: " + ", ".join(sorted(required - eval_externs.keys())))
+            if manifest.is_symlink() or manifest.exists():
+                raise OSError("Eval manifest must be freshly generated")
+            fd = os.open(manifest, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "w") as out:
+                json.dump({"sysroot": sysroot, "externs": eval_externs, "native": sorted(eval_native)}, out)
+                out.write("\n")
         return status if status >= 0 else 128 - status
 
 

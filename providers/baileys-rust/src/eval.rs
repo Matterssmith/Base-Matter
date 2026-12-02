@@ -1,4 +1,4 @@
-//! Opt-in isolated developer eval. Never passes a live socket to untrusted JS.
+//! Native Rust developer eval. Never passes a live socket to evaluated code.
 //! Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 use anyhow::{anyhow, bail, Result};
 use baileys_rs::{
@@ -8,49 +8,107 @@ use baileys_rs::{
         MessageGenerationOptions, NativeButtonInput},
 };
 use serde::Deserialize;
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::{
+    collections::BTreeMap,
+    env, fs,
     io::{Read, Write},
+    path::{Component, Path, PathBuf},
     process::{Command, Stdio},
     time::Duration,
 };
 
-const JS: &str = r#"
-const vm = require('node:vm');
-const fs = require('node:fs');
-const input = JSON.parse(fs.readFileSync(0, 'utf8'));
-const context = vm.createContext(Object.create(null), {
-  codeGeneration: { strings: false, wasm: false }
-});
-vm.runInContext(
-  'const ctx=Object.freeze({isGroup:' + (input.isGroup ? 'true' : 'false') + '});' +
-  'const api=Object.freeze({' +
-    'help:()=>["api.html(title,footer,html)","api.native(title,footer,html,url,disclaimer)","api.selector(body,title,first,second,wrap=true)"],' +
-    'html:(title,footer,html)=>({__matter_action:{kind:"html",title,footer,html}}),' +
-    'native:(title,footer,html,url,disclaimer="")=>({__matter_action:{kind:"native",title,footer,html,url,disclaimer}}),' +
-    'selector:(body,title,first,second,wrap=true)=>({__matter_action:{kind:"selector",body,title,first,second,wrap}})' +
-  '});', context, {timeout: 500});
-(async()=>{
-  try {
-    let program;
-    try { program = new vm.Script('(async()=>("use strict",(' + input.code + '\n)))()'); }
-    catch (_) { program = new vm.Script('(async()=>{"use strict";\n' + input.code + '\n})()'); }
-    const value = await program.runInContext(context,{timeout: 1000});
-    const encoded = JSON.stringify({ok:true,value:value===undefined?null:value},
-      (_k,v)=>typeof v==='bigint'?v.toString():v);
-    if (Buffer.byteLength(encoded)>3800) throw Error('Resultado demasiado grande');
-    process.stdout.write(encoded);
-  } catch(e) {
-    process.stdout.write(JSON.stringify({ok:false,error:String(e&&e.message||e).slice(0,500)}));
-  }
-})();
+const RUST_API: &str = r#"
+mod api {
+    use serde_json::{json, Value};
+    pub struct Action(Value);
+    impl std::fmt::Debug for Action {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            write!(f, "MATTER_ACTION_V1:{}", self.0)
+        }
+    }
+    pub fn help() -> [&'static str; 4] {
+        ["api::html(title, footer, html)",
+         "api::native(title, footer, html, url, disclaimer)",
+         "api::selector(body, title, first, second, wrap)",
+         "Imports: baileys_rs, matter_baileys_rust, matter_base, prost, tokio, serde_json"]
+    }
+    pub fn html(title: &str, footer: &str, html: &str) -> Action {
+        Action(json!({"kind":"html","title":title,"footer":footer,"html":html}))
+    }
+    pub fn native(title: &str, footer: &str, html: &str, url: &str, disclaimer: &str) -> Action {
+        Action(json!({"kind":"native","title":title,"footer":footer,"html":html,"url":url,"disclaimer":disclaimer}))
+    }
+    pub fn selector(body: &str, title: &str, first: &str, second: &str, wrap: bool) -> Action {
+        Action(json!({"kind":"selector","body":body,"title":title,"first":first,"second":second,"wrap":wrap}))
+    }
+}
+"#;
+
+const WORKER: &str = r#"
+exec 2>&1
+cat > /work/eval.rs || exit 70
+/toolchain/bin/rustc --sysroot /toolchain --edition=2021 --crate-name matter_eval --color never -A warnings -C debuginfo=0 -L dependency=/deps "$@" /work/eval.rs -o /work/eval || exit 71
+/usr/bin/timeout --kill-after=1s 3s /work/eval || exit 72
 "#;
 
 #[derive(Deserialize)]
-struct Wire {
-    ok: bool,
-    value: Option<Value>,
-    error: Option<String>,
+struct Artifacts {
+    sysroot: PathBuf,
+    externs: BTreeMap<String, PathBuf>,
+    native: Vec<PathBuf>,
+}
+
+enum Evaluated {
+    Text(String),
+    Action(Value),
+}
+
+fn source(code: &str, group: bool) -> String {
+    format!(
+        "#![allow(unused_imports, dead_code)]\n{RUST_API}\nmod ctx {{ pub const IS_GROUP: bool = {group}; }}\nfn main() {{\n tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {{\n let value = {{\n{code}\n}};\n println!(\"{{:?}}\", value);\n }});\n}}\n"
+    )
+}
+
+fn artifact_path(root: &Path, path: &Path) -> Result<PathBuf> {
+    if !path.starts_with("release") || !path.components().all(|p| matches!(p, Component::Normal(_))) {
+        bail!("Ruta de biblioteca Eval inválida");
+    }
+    let absolute = root.join(path);
+    let canonical = absolute.canonicalize().map_err(|_| anyhow!("Biblioteca Eval no disponible; recompila Matter"))?;
+    if canonical != absolute {
+        bail!("Ruta de biblioteca Eval no verificada");
+    }
+    Ok(absolute)
+}
+
+fn artifacts() -> Result<(PathBuf, Artifacts)> {
+    let root = env::var_os("MATTER_WA_BAILEYS_ROOT").ok_or_else(|| anyhow!("Eval Rust requiere el supervisor Matter"))?;
+    let target = PathBuf::from(root).join("target/baileys-pilot").canonicalize()?;
+    let revision = env::var("MATTER_WA_BAILEYS_REVISION")?;
+    if fs::read_to_string(target.join("BASE_SHA")).unwrap_or_default().trim() != revision {
+        bail!("Bibliotecas Eval no corresponden a la versión activa; activa la compilación verificada");
+    }
+    let load = |name: &str| -> Result<Artifacts> {
+        let data = fs::read(target.join(name)).map_err(|_| anyhow!("Bibliotecas Eval no preparadas; ejecuta update y restart"))?;
+        if data.len() > 65536 { bail!("Manifiesto Eval inválido"); }
+        Ok(serde_json::from_slice(&data)?)
+    };
+    let core = load("EVAL_CORE.json")?;
+    let mut sdk = load("EVAL_SDK.json")?;
+    if sdk.sysroot != core.sysroot || !sdk.sysroot.is_absolute()
+        || !sdk.sysroot.join("bin/rustc").is_file() {
+        bail!("Toolchain Rust no disponible o incompatible");
+    }
+    let base = core.externs.get("matter_base").ok_or_else(|| anyhow!("Falta la biblioteca matter_base"))?;
+    sdk.externs.insert("matter_base".into(), base.clone());
+    sdk.native.extend(core.native);
+    sdk.native.sort();
+    sdk.native.dedup();
+    for name in ["baileys_rs", "matter_baileys_rust", "matter_base", "prost", "tokio", "serde_json"] {
+        if !sdk.externs.contains_key(name) { bail!("Falta biblioteca Eval: {name}"); }
+    }
+    Ok((target, sdk))
 }
 
 #[derive(Deserialize)]
@@ -83,61 +141,105 @@ fn valid(value: &str, max: usize) -> bool {
         && !value.chars().any(|c| c.is_control() && c != '\n')
 }
 
-// The OS boundary is mandatory; Node vm is not itself a security boundary.
-// No host home, /run, credentials, project, network, or inherited environment.
-// If bubblewrap/user namespaces are unavailable, Eval fails closed.
-fn evaluate(code: &str, group: bool) -> Result<Value> {
+// Both compilation and execution happen inside the same mandatory OS boundary.
+// Only compiler/runtime libraries and verified build artifacts are read-only.
+fn evaluate(code: &str, group: bool) -> Result<Evaluated> {
     if code.is_empty() || code.len() > 4000 || code.contains('\0') {
-        bail!("Uso: =/>eval <expresión o bloque JavaScript>");
+        bail!("Uso: =/>eval <expresión o bloque Rust>");
     }
-    let input = serde_json::to_vec(&json!({"code":code,"isGroup":group}))?;
-    let mut child = Command::new("/usr/bin/timeout")
-        .env_clear()
-        .args(["--kill-after=1s", "5s", "/usr/bin/prlimit",
-            "--cpu=3", "--nproc=96", "--nofile=64", "--fsize=4194304", "--",
-            "/usr/bin/bwrap", "--unshare-all", "--disable-userns",
-            "--die-with-parent", "--new-session", "--clearenv", "--cap-drop", "ALL",
-            "--ro-bind", "/usr/bin/node", "/usr/bin/node",
-            "--ro-bind", "/usr/lib", "/usr/lib",
-            "--ro-bind-try", "/usr/lib64", "/usr/lib64",
-            "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
-            "--proc", "/proc", "--dev", "/dev", "--size", "4194304", "--tmpfs", "/tmp",
-            "--remount-ro", "/", "--chdir", "/tmp", "--",
-            "/usr/bin/node", "--max-old-space-size=32", "--jitless", "-e", JS])
-        .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null())
-        .spawn().map_err(|_| anyhow!("Entorno Eval no disponible; requiere timeout, prlimit, bubblewrap y Node"))?;
+    let (target, libs) = artifacts()?;
+    let deps = artifact_path(&target, Path::new("release/deps"))?;
+    let mut cmd = Command::new("/usr/bin/timeout");
+    cmd.env_clear().args([
+        "--kill-after=1s", "35s", "/usr/bin/prlimit",
+        "--cpu=25", "--nproc=256", "--nofile=128", "--fsize=134217728",
+        "--as=3221225472", "--", "/usr/bin/bwrap", "--unshare-all",
+        "--disable-userns", "--die-with-parent", "--new-session", "--clearenv",
+        "--cap-drop", "ALL", "--ro-bind", "/usr/bin", "/usr/bin",
+        "--ro-bind", "/usr/lib", "/usr/lib", "--ro-bind-try", "/usr/lib64", "/usr/lib64",
+        "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
+        "--proc", "/proc", "--dev", "/dev", "--size", "268435456", "--tmpfs", "/work",
+        "--setenv", "PATH", "/usr/bin", "--setenv", "HOME", "/work",
+        "--setenv", "TMPDIR", "/work", "--setenv", "LANG", "C",
+        "--ro-bind",
+    ]).arg(&libs.sysroot).arg("/toolchain")
+      .arg("--ro-bind").arg(deps).arg("/deps");
+    let mut compiler_args = Vec::new();
+    for name in ["baileys_rs", "matter_baileys_rust", "matter_base", "prost", "tokio", "serde_json"] {
+        let path = artifact_path(&target, &libs.externs[name])?;
+        let dest = format!("/extern/lib{name}.rlib");
+        cmd.arg("--ro-bind").arg(path).arg(&dest);
+        compiler_args.extend(["--extern".to_owned(), format!("{name}={dest}")]);
+    }
+    for (i, path) in libs.native.iter().enumerate() {
+        let path = artifact_path(&target, path)?;
+        let dest = format!("/native/{i}");
+        cmd.arg("--ro-bind").arg(path).arg(&dest);
+        compiler_args.extend(["-L".to_owned(), format!("native={dest}")]);
+    }
+    let mut child = cmd.args(["--remount-ro", "/", "--chdir", "/work", "--", "/usr/bin/sh", "-c", WORKER, "matter-eval"])
+        .args(compiler_args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
+        .spawn().map_err(|_| anyhow!("No se pudo iniciar el aislamiento Rust (timeout/prlimit/bubblewrap)"))?;
+    let stderr = child.stderr.take().ok_or_else(|| anyhow!("Eval stderr no disponible"))?;
+    let diagnostics = std::thread::spawn(move || {
+        let mut data = Vec::new();
+        let _ = stderr.take(4097).read_to_end(&mut data);
+        data
+    });
     let result = (|| -> Result<Vec<u8>> {
-        child.stdin.take().ok_or_else(|| anyhow!("Eval stdin no disponible"))?.write_all(&input)?;
+        child.stdin.take().ok_or_else(|| anyhow!("Eval stdin no disponible"))?
+            .write_all(source(code, group).as_bytes())?;
         let mut output = Vec::new();
         child.stdout.take().ok_or_else(|| anyhow!("Eval stdout no disponible"))?
-            .take(4001).read_to_end(&mut output)?;
-        if output.len() > 4000 { bail!("Resultado excede el límite"); }
+            .take(8193).read_to_end(&mut output)?;
+        if output.len() > 8192 { bail!("Resultado Rust excede el límite"); }
         Ok(output)
     })();
     if result.is_err() { let _ = child.kill(); }
     let status = child.wait()?;
+    let stderr = diagnostics.join().unwrap_or_default();
     let output = result?;
-    if !status.success() {
-        bail!("Eval cancelado o entorno aislado no disponible; no se ejecuta fuera del aislamiento");
+    let output = String::from_utf8_lossy(&output);
+    match status.code() {
+        Some(0) => {}
+        Some(71) => bail!("Compilación Rust: {}", bounded(&output)),
+        Some(72) => bail!("Ejecución Rust fallida o agotó el tiempo: {}", bounded(&output)),
+        Some(124 | 137) => bail!("Eval Rust agotó el tiempo de aislamiento"),
+        _ => {
+            let detail = String::from_utf8_lossy(&stderr);
+            let cause = if detail.contains("Operation not permitted") || detail.contains("Permission denied") {
+                "namespaces o permisos del kernel"
+            } else if detail.contains("No such file") || detail.contains("not found") {
+                "dependencia del aislamiento ausente"
+            } else {
+                "preflight de bubblewrap/prlimit"
+            };
+            bail!("Aislamiento Rust no disponible: {cause}; no se ejecutó fuera del sandbox");
+        }
     }
-    let wire: Wire = serde_json::from_slice(&output).map_err(|_| anyhow!("Respuesta Eval no válida"))?;
-    if !wire.ok { bail!("{}", bounded(&wire.error.unwrap_or_else(|| "Error JavaScript".into()))); }
-    Ok(wire.value.unwrap_or(Value::Null))
+    let output = output.trim();
+    if let Some(value) = output.strip_prefix("MATTER_ACTION_V1:") {
+        return Ok(Evaluated::Action(serde_json::from_str(value).map_err(|_| anyhow!("Acción SDK Rust no válida"))?));
+    }
+    Ok(Evaluated::Text(bounded(output)))
 }
 
 pub async fn run(messages: &MessagesSocket, chat: &str, original: &WaMessage, code: &str,
     html_enabled: bool, buttons_enabled: bool) -> Result<Outcome> {
     if code.is_empty() {
-        return Ok(Outcome { report: "Estado: Disponible\nUso: =/>eval <JavaScript>\nEjemplo: =/>eval api.help()\nÁmbito: chat actual; sin acceso al servidor".into(), sent: None });
+        return Ok(Outcome { report: "Motor: Rust nativo\nUso: =/>eval <Rust>\nEjemplo: =/>eval api::help()\nÁmbito: chat actual; aislamiento requerido".into(), sent: None });
     }
     let code = code.to_owned();
     let group = chat.ends_with("@g.us");
     let result = tokio::task::spawn_blocking(move || evaluate(&code, group)).await
         .map_err(|_| anyhow!("Worker Eval no disponible"))??;
-    let Some(action) = result.get("__matter_action") else {
-        return Ok(Outcome { report: format!("Estado: Completado\nResultado: {}", bounded(&result.to_string())), sent: None });
+    let action = match result {
+        Evaluated::Text(text) => return Ok(Outcome {
+            report: format!("Estado: Completado\nResultado: {text}"), sent: None,
+        }),
+        Evaluated::Action(value) => serde_json::from_value::<Action>(value)
+            .map_err(|_| anyhow!("Acción SDK no válida"))?,
     };
-    let action: Action = serde_json::from_value(action.clone()).map_err(|_| anyhow!("Acción SDK no válida"))?;
     let creds = messages.socket.creds().await;
     let opts = MessageGenerationOptions {
         user_jid: creds.me.as_ref().map(|m| m.id.clone()),
@@ -197,6 +299,23 @@ pub async fn run(messages: &MessagesSocket, chat: &str, original: &WaMessage, co
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn native_source_uses_rust_and_preserves_expression() {
+        let generated = source("2 + 2", true);
+        assert!(generated.contains("pub const IS_GROUP: bool = true"));
+        assert!(generated.contains("2 + 2"));
+        assert!(generated.contains("block_on(async"));
+        assert!(generated.contains("api::selector"));
+    }
+
+    #[test]
+    fn artifact_paths_reject_traversal() {
+        assert!(artifact_path(Path::new("/missing"), Path::new("release/../secret")).is_err());
+        assert!(artifact_path(Path::new("/missing"), Path::new("/etc/passwd")).is_err());
+    }
+
     #[test]
     fn validates_action_boundary() {
         assert!(serde_json::from_value::<Action>(json!({"kind":"html","title":"a","footer":"b","html":"c"})).is_ok());
