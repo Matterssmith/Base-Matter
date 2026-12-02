@@ -221,8 +221,8 @@ fn verified_owner_group_controls_are_signed_for_exact_group_jid() {
         "=/>test ui",
         "=/>test row",
         "=/>test html",
-        "=/>test ack a",
-        "=/>test ack audio",
+        "=/>test ack ui a",
+        "=/>test ack row audio",
     ] {
         event.text = probe;
         assert!(c
@@ -343,7 +343,7 @@ fn verified_private_owner_chat_does_not_sign_group_only_commands() {
         "=/>test ui",
         "=/>test row",
         "=/>test html",
-        "=/>test ack a",
+        "=/>test ack ui a",
         "=/>bot",
         "=/>bot on",
         "=/>bot off",
@@ -426,9 +426,8 @@ fn incoming_readonly_commands_bind_real_sender_and_never_gain_owner_authority() 
         "=/>test ui",
         "=/>test row",
         "=/>test html",
-        "=/>test html nativo",
         "=/>test html native",
-        "=/>test ack audio",
+        "=/>test ack row audio",
     ] {
         incoming.text = text;
         let signed = config
@@ -479,6 +478,10 @@ fn incoming_readonly_commands_bind_real_sender_and_never_gain_owner_authority() 
         "=/>test html nativo extra",
         "=/>test run",
         "=/>test ack invalid",
+        "=/>test ack row a",
+        "=/>test ack ui audio",
+        "=/>test ack legacy one",
+        "=/>test html nativo",
         "=/>reload --global",
         "=/>codex status",
         "#ping",
@@ -528,7 +531,7 @@ fn incoming_readonly_commands_bind_real_sender_and_never_gain_owner_authority() 
         sign_frame(&signed, &config.bridge_key).unwrap()
     );
     // Valid private HTML probes are signed as the real sender, not the owner.
-    for text in ["=/>test html", "=/>test html nativo", "=/>test html native"] {
+    for text in ["=/>test html", "=/>test html native"] {
         incoming.text = text;
         let signed = config
             .signed_public_readonly(&incoming, Some(OWNER), Some(VERIFIED_LID))
