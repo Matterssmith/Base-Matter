@@ -411,6 +411,7 @@ struct UpdateJob {
 
 struct DeveloperJob {
     target: MaintenanceTarget,
+    engine: Option<&'static str>,
     sender: String,
     notice: live_progress::Notice,
     title: &'static str,
@@ -439,6 +440,7 @@ impl DeveloperJob {
     fn body(&self, state: &str) -> String {
         let mut body = format!("Estado: {state}\nDuración: {:.1}s",
             unix_ms().saturating_sub(self.target.started_ms) as f64 / 1000.0);
+        body = eval::report_with_engine(self.engine, &body);
         if !self.lines.is_empty() {
             body.push_str("\nProgreso:");
             for line in &self.lines { body.push_str("\n"); body.push_str(line); }
@@ -482,7 +484,7 @@ async fn finish_developer(messages: &MessagesSocket, config: &Config,
         Err(error) => (format!("Estado: Error\nResultado: {}", eval::bounded(&error.to_string())), AlertKind::Error),
     };
     let mut body = format!("{}\nDuración: {:.2}s",
-        result, unix_ms().saturating_sub(job.target.started_ms) as f64 / 1000.0);
+        eval::report_with_engine(job.engine, &result), unix_ms().saturating_sub(job.target.started_ms) as f64 / 1000.0);
     if job.omitted > 0 {
         body.push_str(&format!("\nEventos adicionales no mostrados: {} (registro privado)", job.omitted));
     }
@@ -1072,9 +1074,10 @@ async fn handle(
                 let body = if exec {
                     "Estado: Bloqueado\nMotivo: autorización del Owner principal o controlador no disponible.\nNo se ejecutó ninguna orden."
                 } else {
-                    "Estado: Bloqueado\nMotivo: autorización de Owner global o controlador no disponible.\nNo se ejecutó código Rust."
+                    "Estado: Bloqueado\nMotivo: autorización de Owner global o controlador no disponible.\nNo se ejecutó código."
                 };
-                if report_text(messages, &chat, title, body, plain).await.is_err() {
+                let body = eval::report_with_engine(eval::command_engine(&frame.text), body);
+                if report_text(messages, &chat, title, &body, plain).await.is_err() {
                     eprintln!("MATTER_DEVELOPER_DENIAL_REPORT=SDK_FAILED");
                 } else {
                     eprintln!("MATTER_DEVELOPER_DENIAL_REPORT=SDK_RETURNED");
@@ -1155,6 +1158,7 @@ async fn handle(
     }
     if is_developer {
         let exec = terminal::is_exec(frame.text.split_whitespace().next());
+        let engine = eval::command_engine(&frame.text);
         let (title, command, token) = if exec {
             ("Exec", "=/>exec", "MATTER_EXEC_PRIMARY_AUTHORIZED_V2")
         } else { ("Eval", "=/>eval", "MATTER_EVAL_AUTHORIZED_V1") };
@@ -1164,7 +1168,8 @@ async fn handle(
             } else {
                 "Estado: Bloqueado\nMotivo: falta autorización verificada de Owner global.\nNo se ejecutó código."
             };
-            if report_text(messages, &chat, title, body, plain).await.is_err() {
+            let body = eval::report_with_engine(engine, body);
+            if report_text(messages, &chat, title, &body, plain).await.is_err() {
                 eprintln!("MATTER_DEVELOPER_DENIAL_REPORT=SDK_FAILED");
             } else {
                 eprintln!("MATTER_DEVELOPER_DENIAL_REPORT=SDK_RETURNED");
@@ -1173,12 +1178,14 @@ async fn handle(
             return Ok(());
         }
         if update.is_some() || activation_pending || developer.is_some() {
-            report_text(messages, &chat, title, "Estado: Bloqueado\nMotivo: otra operación pendiente", false).await?;
+            let body = eval::report_with_engine(engine, "Estado: Bloqueado\nMotivo: otra operación pendiente");
+            report_text(messages, &chat, title, &body, false).await?;
             if let Some(key) = &key { command_alert(messages, config, &chat, key, AlertKind::Admission, &mut processing, Some(&trace)).await; }
             return Ok(());
         }
         let key = key.clone().ok_or_else(|| anyhow!("Missing developer command target"))?;
-        let body = maintenance_report::styled(title, "Estado: Preparando\nAislamiento: obligatorio\nResultado: pendiente", false)?;
+        let initial = eval::report_with_engine(engine, "Estado: Preparando\nAislamiento: obligatorio\nResultado: pendiente");
+        let body = maintenance_report::styled(title, &initial, false)?;
         let notice = live_progress::Notice::start(messages, &chat, body, command).await?;
         command_alert(messages, config, &chat, &key, AlertKind::Processing, &mut processing, Some(&trace)).await;
         let (tx, rx) = tokio::sync::mpsc::channel(256);
@@ -1199,7 +1206,7 @@ async fn handle(
         };
         *developer = Some(DeveloperJob {
             target: MaintenanceTarget { chat: chat.clone(), key, processing, plain, operation: command.into(), previous: active_revision(), started_ms: unix_ms() },
-            sender: sender.clone(), notice, title, command, task, progress: rx,
+            sender: sender.clone(), notice, title, command, task, progress: rx, engine,
             lines: Vec::new(), full_page: false, pages: 1, omitted: 0,
         });
         trace.finish(&messages.socket, &message, text, &chat, &sender, global_owner, frame.from_me, &ipc, "EN CURSO", false).await;

@@ -149,6 +149,36 @@ fn engine_command(code: &str) -> (Engine, &str) {
     }
 }
 
+
+impl Engine {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Rust => "Rust nativo",
+            Self::JavaScript => "JavaScript (Node.js)",
+        }
+    }
+}
+
+/// Report the requested engine even when authorization or startup fails.
+pub fn command_engine(command: &str) -> Option<&'static str> {
+    if command.split_whitespace().next() != Some("=/>eval") {
+        return None;
+    }
+    let code = command.strip_prefix("=/>eval")?.trim();
+    if code == "engines" {
+        return None;
+    }
+    Some(engine_command(code).0.label())
+}
+
+/// The engine is trusted routing metadata, not supplied by the evaluated code.
+pub fn report_with_engine(engine: Option<&str>, body: &str) -> String {
+    match engine {
+        Some(label) => format!("Motor: {label}\n{body}"),
+        None => body.to_owned(),
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct JsOutput {
@@ -443,8 +473,8 @@ pub async fn run(messages: &MessagesSocket, chat: &str, original: &WaMessage, co
     let (engine, code) = engine_command(code);
     if code.is_empty() {
         let report = match engine {
-            Engine::Rust => "Motor: Rust nativo\nUso: =/>eval <Rust>\nEjemplo: =/>eval api::help()\nAlternativa: =/>eval js <JavaScript>\nMotores: =/>eval engines\nResponde a un mensaje con código usando =/>eval, =/>eval rust o =/>eval js\nÁmbito: chat actual; aislamiento requerido",
-            Engine::JavaScript => "Motor: JavaScript (Node.js aislado)\nUso: =/>eval js <expresión o bloque>\nEjemplo: =/>eval js 2+2\nO responde a un mensaje con código usando =/>eval js\nAIRich: adaptador local de sección HTML; sin socket real",
+            Engine::Rust => "Uso: =/>eval <Rust>\nEjemplo: =/>eval api::help()\nAlternativa: =/>eval js <JavaScript>\nMotores: =/>eval engines\nResponde a un mensaje con código usando =/>eval, =/>eval rust o =/>eval js\nÁmbito: chat actual; aislamiento requerido",
+            Engine::JavaScript => "Uso: =/>eval js <expresión o bloque>\nEjemplo: =/>eval js 2+2\nO responde a un mensaje con código usando =/>eval js\nAIRich: adaptador local de sección HTML; sin socket real",
         };
         return Ok(Outcome { report: report.into(), sent: None });
     }
@@ -541,6 +571,19 @@ pub async fn run(messages: &MessagesSocket, chat: &str, original: &WaMessage, co
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn report_engine_is_selected_from_command_not_result() {
+        assert_eq!(command_engine("=/>eval"), Some("Rust nativo"));
+        assert_eq!(command_engine("=/>eval rust 2+2"), Some("Rust nativo"));
+        assert_eq!(command_engine("=/>eval js\nreturn 4;"), Some("JavaScript (Node.js)"));
+        assert_eq!(command_engine("=/>eval javascript"), Some("JavaScript (Node.js)"));
+        assert_eq!(command_engine("=/>eval engines"), None);
+        assert_eq!(command_engine("=/>exec cargo tree"), None);
+        assert_eq!(report_with_engine(Some("JavaScript (Node.js)"), "Estado: Error"),
+            "Motor: JavaScript (Node.js)\nEstado: Error");
+        assert_eq!(report_with_engine(None, "Estado: Error"), "Estado: Error");
+    }
 
     #[test]
     fn javascript_engine_and_exact_section_are_bounded() {
