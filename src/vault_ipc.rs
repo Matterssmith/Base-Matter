@@ -687,7 +687,10 @@ impl VaultClient {
             && (expected_revision.is_some() || value.is_some()))
             || (operation == "put" && value.is_none())
             || (operation == "owner_check"
-                && (!matches!(record, "global-owner-check-v1" | "global-owner-check-v2")
+                && (!matches!(
+                    record,
+                    "global-owner-check-v1" | "global-owner-check-v2" | "primary-owner-check-v1"
+                )
                     || expected_revision.is_some()
                     || value.is_none_or(|identity| identity.len() > 256)))
             || (operation == "presentation_config"
@@ -872,6 +875,19 @@ mod cache_tests {
                 bot: "test".into(),
                 socket: "test".into(),
             };
+            // Primary-owner requests must reach the live transport, never the cache.
+            let primary = client.require_primary_owner("12345678@lid").unwrap_err();
+            assert_eq!(primary.to_string(), "vault_unavailable");
+            let invalid = client
+                .invoke(
+                    "owner_check",
+                    "unknown-owner-check",
+                    None,
+                    Some(b"12345678@lid"),
+                )
+                .err()
+                .expect("unknown owner check must fail");
+            assert_eq!(invalid.to_string(), "invalid_vault_operation_arguments");
             let material = || client.cache_material_in(directory.clone(), "get", "menu-style-v1");
             let path = material()?.path;
             VaultClient::write_snapshot(material()?, Some("none"))?;
