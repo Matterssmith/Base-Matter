@@ -64,6 +64,54 @@ pub fn help_from_quote(message: &WaMessage, text: &str, chat: &str) -> Option<St
     Some(format!("=/>help --quoted {}", URL_SAFE_NO_PAD.encode(content)))
 }
 
+/// Recognize only exact group activation commands. The quoted text itself
+/// never grants authority and can be an edited status or any other message.
+pub fn group_bot_command(text: &str) -> bool {
+    matches!(text.split_whitespace().collect::<Vec<_>>().as_slice(),
+        ["=/>bot", "on" | "off" | "inherit" | "encender" | "apagar" | "heredar"])
+}
+
+/// None: foreign or invalid target, stay silent. Some(false): no reply.
+/// Some(true): reply to the authenticated socket's PN or LID in this chat.
+pub fn group_bot_reply_target(
+    message: &WaMessage, chat: &str, pn: &str, lid: Option<&str>,
+) -> Option<bool> {
+    let proto = message.message.as_ref()?;
+    let Some(info) = proto.extended_text_message.as_ref().and_then(|ext| ext.context_info.as_ref()) else {
+        return Some(false);
+    };
+    let own = |jid: &str| canonical_user(jid).is_some_and(|id| id == pn || lid == Some(id.as_str()));
+    if info.remote_jid.as_deref().is_some_and(|jid| jid != chat)
+        || (!info.mentioned_jid.is_empty()
+            && (info.mentioned_jid.len() != 1 || !own(&info.mentioned_jid[0])))
+    {
+        return None;
+    }
+    if info.quoted_message.is_none() && info.stanza_id.is_none() && info.participant.is_none() {
+        return Some(false);
+    }
+    if info.quoted_message.is_some()
+        && info.stanza_id.as_deref().is_some_and(|id| !id.is_empty() && id.len() <= 256 && !id.chars().any(char::is_control))
+        && info.participant.as_deref().is_some_and(own)
+    {
+        Some(true)
+    } else {
+        None
+    }
+}
+
+/// Only a unique matching participant from fresh group metadata can attest
+/// an administrator. No role is inferred from text, quotes or display names.
+pub fn group_admin(sender: &str, participants: &[baileys_rs::types::GroupParticipant]) -> bool {
+    if canonical_user(sender).as_deref() != Some(sender) { return false; }
+    let mut matched = participants.iter().filter(|p| {
+        [Some(p.id.as_str()), p.phone_number.as_deref(), p.lid.as_deref()]
+            .into_iter().flatten().any(|jid| canonical_user(jid).as_deref() == Some(sender))
+    });
+    matches!((matched.next(), matched.next()), (Some(p), None)
+        if matches!(p.admin.as_deref(), Some("admin" | "superadmin")))
+}
+
 /// Caller must use identity from authenticated live socket credentials and
 /// events from the decrypted receive stream, never external input.
 /// Offline/history, nontext, edited and opaque events are not commands.
@@ -186,6 +234,57 @@ pub fn admit_text_with_help_and_ui_probe(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn group_control_quote_is_bound_to_own_identity_and_chat() {
+        use baileys_rs::proto::{Message, ContextInfo, message::ExtendedTextMessage};
+        let chat = "120363123456789@g.us";
+        let pn = "5215512345678@s.whatsapp.net";
+        let lid = "12345678901234@lid";
+        let quote = |participant: &str, remote: &str, id: &str| WaMessage {
+            message: Some(Message {
+                extended_text_message: Some(ExtendedTextMessage {
+                    text: Some("=/>bot on".into()),
+                    context_info: Some(ContextInfo {
+                        participant: Some(participant.into()),
+                        remote_jid: Some(remote.into()),
+                        stanza_id: Some(id.into()),
+                        quoted_message: Some(Message {
+                            conversation: Some("Estado del grupo: BOT APAGADO".into()),
+                            ..Default::default()
+                        }.into()),
+                        ..Default::default()
+                    }.into()),
+                    ..Default::default()
+                }.into()),
+                ..Default::default()
+            }.into()),
+            ..Default::default()
+        };
+        assert_eq!(group_bot_reply_target(&quote(pn, chat, "msg"), chat, pn, Some(lid)), Some(true));
+        assert_eq!(group_bot_reply_target(&quote(lid, chat, "msg"), chat, pn, Some(lid)), Some(true));
+        assert_eq!(group_bot_reply_target(&quote("12345678901@lid", chat, "msg"), chat, pn, Some(lid)), None);
+        assert_eq!(group_bot_reply_target(&quote(pn, "other@g.us", "msg"), chat, pn, Some(lid)), None);
+        assert_eq!(group_bot_reply_target(&quote(pn, chat, ""), chat, pn, Some(lid)), None);
+        assert!(group_bot_command("=/>bot on"));
+        assert!(!group_bot_command("=/>bot on extra"));
+        assert!(!group_bot_command("=/>status"));
+    }
+
+    #[test]
+    fn group_admin_requires_unique_matching_verified_role() {
+        use baileys_rs::types::GroupParticipant;
+        let sender = "12345678901234@lid";
+        let mut participant = GroupParticipant {
+            id: "5215512345678@s.whatsapp.net".into(), phone_number: None,
+            lid: Some(sender.into()), username: None, admin: Some("admin".into()),
+        };
+        assert!(group_admin(sender, &[participant.clone()]));
+        assert!(!group_admin(sender, &[participant.clone(), participant.clone()]));
+        assert!(!group_admin("12345678909999@lid", &[participant.clone()]));
+        participant.admin = None;
+        assert!(!group_admin(sender, &[participant]));
+    }
 
     #[test]
     fn help_quote_is_readonly_bounded_and_chat_scoped() {

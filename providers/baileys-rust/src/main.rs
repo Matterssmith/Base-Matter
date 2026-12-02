@@ -977,10 +977,35 @@ async fn handle(
         return Ok(());
     }
     let contextual_help = response_help::lookup(&message, text, &chat);
-    let Some(frame) = admit_text_with_help_and_ui_probe(config, &message, false, &pn, lid.as_deref(),
+    let Some(mut frame) = admit_text_with_help_and_ui_probe(config, &message, false, &pn, lid.as_deref(),
         contextual_help.as_ref().map(|context| context.family), ui_probe_active)? else {
         return Ok(());
     };
+    // Restore group activation attestation from the legacy provider.
+    // Only exact commands, same-chat quotes and fresh group metadata qualify.
+    if normal && chat.ends_with("@g.us") && matter_baileys_rust::admission::group_bot_command(text) {
+        let Some(target) = matter_baileys_rust::admission::group_bot_reply_target(
+            &message, &chat, &pn, lid.as_deref()
+        ) else { return Ok(()); };
+        if !frame.from_me {
+            let admin = match timeout(Duration::from_secs(2), messages.socket.group_metadata(&chat)).await {
+                Ok(Ok(metadata)) if metadata.id == chat =>
+                    matter_baileys_rust::admission::group_admin(&sender, &metadata.participants),
+                _ => false,
+            };
+            let kind = match (admin, target) {
+                (true, true) => Some("admin-reply"),
+                (true, false) => Some("admin-help"),
+                (false, true) => Some("reply"),
+                (false, false) => None,
+            };
+            if let Some(kind) = kind {
+                let command = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                frame.text = format!("\u{001f}matter-group-bot:{kind}:{command}");
+                frame.signature = matter_baileys_rust::control::sign_frame(&frame, &config.bridge_key)?;
+            }
+        }
+    }
     let trace = console::Trace::new(received_at);
     let key = reaction_target(&message, &chat);
     let mut global_owner = false;

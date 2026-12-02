@@ -3654,3 +3654,8 @@ En idkbot, 09a0bcc activó correctamente el snapshot, pero Eval falló en prefli
 ## 2026-12-02 — Enlazador de Eval dentro del sandbox
 
 En idkbot, dda399d superó Bubblewrap pero rustc no encontró cc. Eval resuelve /usr/bin/cc al ejecutable real dentro de /usr/bin, lo pasa explícitamente a rustc y conserva compilación y ejecución aisladas sin montar /etc/alternatives ni instalar paquetes. Se registra el resultado SDK de los informes de denegación y se informa también si falta el token de autorización; no se cambia la autoridad de Vault. Pendientes CI, enlace y ejecución real y diagnóstico de la autorización primaria. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+
+## 2026-12-02 — Restaurar activación de grupos por respuesta en Baileys
+
+El proveedor no enviaba las pruebas de selección del bot que ya admite el controlador. Se restituye la firma de reply/admin-reply/admin-help para comandos exactos de activación, con cita del mismo chat y PN/LID autenticado del socket; los administradores se verifican mediante metadatos frescos y coincidencia única. Las citas a otro bot se ignoran. No se cambia la autoridad Vault ni el alcance del socket. Pruebas unitarias incorporadas para citas, identidad y administradores; CI y prueba WhatsApp pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
