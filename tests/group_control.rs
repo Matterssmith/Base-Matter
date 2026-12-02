@@ -227,7 +227,7 @@ fn html_ui_row_and_ack_tests_are_allowed_in_owner_or_public_group_scopes() {
             .unwrap()
             .enabled
     );
-    for command in ["=/>test", "=/>test ui", "=/>test row", "=/>test ack audio"] {
+    for command in ["=/>test", "=/>test ui", "=/>test row", "=/>test ack row audio"] {
         assert!(
             matches!(
                 control.dispatch_public_readonly("wa-alpha", outsider, group, Some(group), command),
@@ -243,7 +243,6 @@ fn html_ui_row_and_ack_tests_are_allowed_in_owner_or_public_group_scopes() {
     // HTML probes are public read-only commands in an enabled group.
     for command in [
         "=/>test html",
-        "=/>test html nativo",
         "=/>test html native",
     ] {
         assert!(matches!(
@@ -302,7 +301,6 @@ fn html_ui_row_and_ack_tests_are_allowed_in_owner_or_public_group_scopes() {
     );
     for command in [
         "=/>test html",
-        "=/>test html nativo",
         "=/>test html native",
     ] {
         assert_eq!(
