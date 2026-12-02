@@ -87,6 +87,30 @@ pub fn admit_text_with_help(
     session_lid: Option<&str>,
     response_family: Option<&str>,
 ) -> Result<Option<SignedFrame>> {
+    admit_text_with_help_and_ui_probe(config, message, is_offline, session_pn, session_lid, response_family, false)
+}
+
+/// Only the four fixed test labels may be normalized, and only while the
+/// caller has a live UI probe for this authenticated chat and sender.
+pub fn ui_probe_text(text: &str) -> Option<&'static str> {
+    match text {
+        "Prueba A" => Some("=/>test ack ui a"),
+        "Prueba B" => Some("=/>test ack ui b"),
+        "Opción 1" => Some("=/>test ack ui one"),
+        "Opción 2" => Some("=/>test ack ui two"),
+        _ => None,
+    }
+}
+
+pub fn admit_text_with_help_and_ui_probe(
+    config: &Config,
+    message: &WaMessage,
+    is_offline: bool,
+    session_pn: &str,
+    session_lid: Option<&str>,
+    response_family: Option<&str>,
+    ui_probe_active: bool,
+) -> Result<Option<SignedFrame>> {
     if is_offline {
         return Ok(None);
     }
@@ -127,6 +151,7 @@ pub fn admit_text_with_help(
     let Some(text) = message_text(message) else {
         return Ok(None);
     };
+    let text = if ui_probe_active { ui_probe_text(text).unwrap_or(text) } else { text };
     // Baileys only exposes family-scoped ACKs and the canonical HTML name.
     let words: Vec<_> = text.split_whitespace().collect();
     if matches!(words.as_slice(), ["=/>test", "html", "nativo"] | ["=/>test", "ack", "a" | "b" | "one" | "two" | "audio" | "mp4" | "link"]) {
@@ -193,6 +218,17 @@ mod tests {
         assert!(help_from_quote(&original, "=/>help", "other@g.us").is_none());
         assert!(help_from_quote(&message(&"x".repeat(1001), chat), "=/>help", chat).is_none());
         assert!(help_from_quote(&message("=/>ping", chat), "=/>h", chat).is_some());
+    }
+
+    #[test]
+    fn ui_probe_labels_are_exact_and_read_only() {
+        assert_eq!(ui_probe_text("Opción 1"), Some("=/>test ack ui one"));
+        assert_eq!(ui_probe_text("Opción 2"), Some("=/>test ack ui two"));
+        assert_eq!(ui_probe_text("Prueba A"), Some("=/>test ack ui a"));
+        assert_eq!(ui_probe_text("Prueba B"), Some("=/>test ack ui b"));
+        for other in ["Opción 10", " Opción 1", "=/>restart", "Audio", "MP4"] {
+            assert!(ui_probe_text(other).is_none());
+        }
     }
 
     #[test]

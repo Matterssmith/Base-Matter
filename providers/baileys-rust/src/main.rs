@@ -18,7 +18,7 @@ use baileys_rs::{
     },
 };
 use matter_baileys_rust::{
-    admission::{admit_text_with_help, message_text},
+    admission::{admit_text_with_help_and_ui_probe, message_text, ui_probe_text},
     classic_template,
     control::{Config, ControlAck, SessionLease},
     ipc::deliver,
@@ -147,9 +147,21 @@ fn rich_error_code(error: &str) -> &str {
 #[derive(Default)]
 struct RichDiagnostics {
     pending: VecDeque<(String, String, &'static str)>,
+    ui_probes: VecDeque<(String, String, Instant)>,
 }
 
 impl RichDiagnostics {
+    fn remember_ui_probe(&mut self, chat: &str, sender: &str, now: Instant) {
+        if sender.is_empty() { return; }
+        self.ui_probes.retain(|(c, s, at)| now.saturating_duration_since(*at) < Duration::from_secs(180) && !(c == chat && s == sender));
+        if self.ui_probes.len() >= 128 { self.ui_probes.pop_front(); }
+        self.ui_probes.push_back((chat.to_owned(), sender.to_owned(), now));
+    }
+
+    fn ui_probe_active(&self, chat: &str, sender: &str, now: Instant) -> bool {
+        self.ui_probes.iter().any(|(c, s, at)| c == chat && s == sender && now.saturating_duration_since(*at) < Duration::from_secs(180))
+    }
+
     fn remember(&mut self, chat: &str, id: &str, kind: &'static str) {
         if id.is_empty() {
             return;
@@ -839,21 +851,27 @@ async fn handle(
     let Some(chat) = destination else {
         return Ok(());
     };
-    let Some(text) = message_text(&message) else {
+    let sender = if chat.ends_with("@g.us") {
+        message.key.participant.as_deref().and_then(matter_baileys_rust::admission::canonical_user).unwrap_or_default()
+    } else if from_me { lid.clone().unwrap_or_else(|| pn.clone()) } else { chat.clone() };
+    let Some(raw_text) = message_text(&message) else {
         return Ok(());
     };
+    let ui_probe_active = diagnostics.ui_probe_active(&chat, &sender, received_at);
+    let text_fallback = ui_probe_active.then(|| ui_probe_text(raw_text)).flatten();
+    let text = text_fallback.unwrap_or(raw_text);
+    if text_fallback.is_some() {
+        println!("MATTER_BAILEYS_SELECTION=UI_TEXT_FALLBACK_UNVERIFIED");
+    }
     if (!normal && !pilot_readonly(text)) || (chat.ends_with("@g.us") && text.split_whitespace().next() == Some("=/>vault")) {
         return Ok(());
     }
     let contextual_help = response_help::lookup(&message, text, &chat);
-    let Some(frame) = admit_text_with_help(config, &message, false, &pn, lid.as_deref(),
-        contextual_help.as_ref().map(|context| context.family))? else {
+    let Some(frame) = admit_text_with_help_and_ui_probe(config, &message, false, &pn, lid.as_deref(),
+        contextual_help.as_ref().map(|context| context.family), ui_probe_active)? else {
         return Ok(());
     };
     let trace = console::Trace::new(received_at);
-    let sender = if chat.ends_with("@g.us") {
-        message.key.participant.as_deref().and_then(matter_baileys_rust::admission::canonical_user).unwrap_or_default()
-    } else if from_me { lid.clone().unwrap_or_else(|| pn.clone()) } else { chat.clone() };
     let key = reaction_target(&message, &chat);
     let mut global_owner = false;
     let mut buttons_sent = false;
@@ -980,6 +998,7 @@ async fn handle(
                 .and_then(|proto| matter_baileys_rust::ui::selected_command(proto))
                 .is_some_and(|command| command == frame.text.as_str());
             let origin = if interactive { "Pulsación interactiva recibida y autorizada." }
+                else if text_fallback.is_some() { "Selección recibida como texto durante la prueba UI; pulsación nativa sin verificar." }
                 else { "Prueba manual autorizada; no demuestra una pulsación." };
             let report = format!("🧪 ACK {} {selection}\n{origin}", family.to_uppercase());
             response_help::send(&trace, &chat, text, "TEXTO", Duration::from_secs(20), messages.send_message(&chat,
@@ -1022,6 +1041,9 @@ async fn handle(
             if let Some(id) = sent.key.id.as_deref() {
                 diagnostics.remember(&chat, id, kind);
             }
+        }
+        if native_test {
+            diagnostics.remember_ui_probe(&chat, &sender, Instant::now());
         }
         // A visual probe never advertises manual ACK commands automatically.
         // Explicit test ack <family> and contextual help remain available.
@@ -1357,6 +1379,17 @@ mod tests {
     fn ipc_denial_and_transport_error_have_distinct_alerts() {
         assert_eq!(ipc_alert(&anyhow!("Controller denied the operation")), AlertKind::Denied);
         assert_eq!(ipc_alert(&anyhow!("Transport failed")), AlertKind::Error);
+    }
+
+    #[test]
+    fn ui_text_probe_is_sender_chat_scoped_and_expires() {
+        let now = Instant::now();
+        let mut diagnostics = RichDiagnostics::default();
+        diagnostics.remember_ui_probe("group-a", "sender-a", now);
+        assert!(diagnostics.ui_probe_active("group-a", "sender-a", now));
+        assert!(!diagnostics.ui_probe_active("group-b", "sender-a", now));
+        assert!(!diagnostics.ui_probe_active("group-a", "sender-b", now));
+        assert!(!diagnostics.ui_probe_active("group-a", "sender-a", now + Duration::from_secs(180)));
     }
 
     #[test]
