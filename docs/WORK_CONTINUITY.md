@@ -1702,3 +1702,8 @@ En idkbot, dda399d superó Bubblewrap pero rustc no encontró cc. Eval resuelve 
 ## 2026-12-02 — Restaurar activación de grupos por respuesta en Baileys
 
 El proveedor no enviaba las pruebas de selección del bot que ya admite el controlador. Se restituye la firma de reply/admin-reply/admin-help para comandos exactos de activación, con cita del mismo chat y PN/LID autenticado del socket; los administradores se verifican mediante metadatos frescos y coincidencia única. Las citas a otro bot se ignoran. No se cambia la autoridad Vault ni el alcance del socket. Pruebas unitarias incorporadas para citas, identidad y administradores; CI y prueba WhatsApp pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+
+## 2026-12-02 — Exec visual, diagnóstico final de Eval y selección UI
+
+Exec no tenía una plantilla registrada: se añade el bloque oficial al renderer compartido y una prueba exacta, sin modificar autorización primaria. Eval mantiene namespaces y límites, añade /bin como alias del árbol de binarios ya montado y /usr/libexec en solo lectura si existe. La captura acotada conserva el final de los errores del linker en vez de truncar la orden GCC; la salida exitosa sigue limitada a 8192 bytes. Los selectores de la prueba UI aceptan como texto únicamente las dos combinaciones exactas de título y descripción observadas, dentro de la prueba activa por chat/remitente; no se declaran pulsaciones nativas sin callback. HTML nativo obtuvo ACK/recibos en idkbot, render no verificado. CI y prueba real pendientes; no se conoce aún la causa final de ld. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

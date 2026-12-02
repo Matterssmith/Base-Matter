@@ -116,6 +116,7 @@ pub fn render_report_blocks(blocks: &[ReportBlock<'_>]) -> Option<String> {
             "Reload" => "reload",
             "Codex" => "codex",
             "Eval" => "eval",
+            "Exec" => "exec",
             _ => return None,
         };
         if block.rows.is_empty() || block.rows.iter().all(|row| row.text.trim().is_empty()) {
@@ -261,6 +262,10 @@ mod tests {
         let joined = maintenance_reports(&[("Update", "OK"), ("Restart", "Manual")]).unwrap();
         assert!(joined.contains("╰─╮╭────────⟨ 🌀\n   ││\n╭─ 💠 𝗥𝗲𝘀𝘁𝗮𝗿𝘁"));
         assert!(joined.ends_with("╰───────────⟨ 🌀"));
+        assert_eq!(
+            maintenance_report("Exec", "Estado: Bloqueado").unwrap(),
+            "╭─ 💠 𝗘𝘅𝗲𝗰\n│·♪·╚[ Estado: Bloqueado\n╰───────────⟨ 🌀"
+        );
         assert!(maintenance_report("Update", "").is_none());
         assert!(maintenance_report("unknown", "Estado: OK").is_none());
     }

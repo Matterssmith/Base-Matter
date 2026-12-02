@@ -150,6 +150,50 @@ pub fn bounded(value: &str) -> String {
     result
 }
 
+// Keep the actual linker failure, not the long gcc command line. Rustc
+// usually prints the actionable ld/collect2 diagnostic at the end.
+fn compiler_diagnostic(value: &str) -> String {
+    let lines: Vec<_> = value.lines().map(str::trim)
+        .filter(|line| !line.is_empty() && line.len() <= 1200
+            && !line.starts_with("= note:  \"")
+            && !line.starts_with("= note: \""))
+        .collect();
+    let mut selected = Vec::new();
+    let mut bytes = 0usize;
+    for line in lines.iter().rev() {
+        if line.starts_with("error: aborting due to") { continue; }
+        if bytes + line.len() + 3 > 970 { continue; }
+        selected.push(*line);
+        bytes += line.len() + 3;
+        if selected.len() >= 8 { break; }
+    }
+    selected.reverse();
+    if selected.is_empty() {
+        bounded(value)
+    } else {
+        bounded(&selected.join(" | "))
+    }
+}
+
+// Drain bounded storage while retaining the tail of oversized diagnostics.
+// Successful evaluated output must still obey its original byte limit.
+fn capture_output(mut reader: impl Read, limit: usize) -> std::io::Result<(Vec<u8>, bool)> {
+    let mut tail = Vec::with_capacity(limit);
+    let mut chunk = [0u8; 4096];
+    let mut truncated = false;
+    loop {
+        let n = reader.read(&mut chunk)?;
+        if n == 0 { break; }
+        tail.extend_from_slice(&chunk[..n]);
+        if tail.len() > limit {
+            truncated = true;
+            let excess = tail.len() - limit;
+            tail.drain(..excess);
+        }
+    }
+    Ok((tail, truncated))
+}
+
 fn valid(value: &str, max: usize) -> bool {
     !value.is_empty() && value.len() <= max
         && !value.chars().any(|c| c.is_control() && c != '\n')
@@ -185,6 +229,8 @@ fn evaluate(code: &str, group: bool, progress: tokio::sync::mpsc::Sender<String>
         "--unshare-user", "--disable-userns", "--die-with-parent", "--new-session", "--clearenv",
         "--cap-drop", "ALL", "--ro-bind", "/usr/bin", "/usr/bin",
         "--ro-bind", "/usr/lib", "/usr/lib", "--ro-bind-try", "/usr/lib64", "/usr/lib64",
+        "--ro-bind-try", "/usr/libexec", "/usr/libexec",
+        "--symlink", "usr/bin", "/bin",
         "--symlink", "usr/lib", "/lib", "--symlink", "usr/lib64", "/lib64",
         "--proc", "/proc", "--dev", "/dev", "--size", "268435456", "--tmpfs", "/work",
         "--setenv", "PATH", "/usr/bin", "--setenv", "HOME", "/work",
@@ -212,27 +258,22 @@ fn evaluate(code: &str, group: bool, progress: tokio::sync::mpsc::Sender<String>
         .spawn().map_err(|_| anyhow!("No se pudo iniciar el aislamiento Rust (timeout/prlimit/bubblewrap)"))?;
     let stderr = child.stderr.take().ok_or_else(|| anyhow!("Eval stderr no disponible"))?;
     let diagnostics = std::thread::spawn(move || {
-        let mut data = Vec::new();
-        let _ = stderr.take(4097).read_to_end(&mut data);
-        data
+        capture_output(stderr, 4096).map(|(data, _)| data).unwrap_or_default()
     });
-    let result = (|| -> Result<Vec<u8>> {
+    let result = (|| -> Result<(Vec<u8>, bool)> {
         child.stdin.take().ok_or_else(|| anyhow!("Eval stdin no disponible"))?
             .write_all(source(code, group).as_bytes())?;
-        let mut output = Vec::new();
-        child.stdout.take().ok_or_else(|| anyhow!("Eval stdout no disponible"))?
-            .take(8193).read_to_end(&mut output)?;
-        if output.len() > 8192 { bail!("Resultado Rust excede el límite"); }
-        Ok(output)
+        Ok(capture_output(child.stdout.take().ok_or_else(|| anyhow!("Eval stdout no disponible"))?, 8192)?)
     })();
     if result.is_err() { let _ = child.kill(); }
     let status = child.wait()?;
     let stderr = diagnostics.join().unwrap_or_default();
-    let output = result?;
+    let (output, truncated) = result?;
     let output = String::from_utf8_lossy(&output);
     match status.code() {
+        Some(0) if truncated => bail!("Resultado Rust excede el límite"),
         Some(0) => {}
-        Some(71) => bail!("Compilación Rust: {}", bounded(&output)),
+        Some(71) => bail!("Compilación Rust: {}", compiler_diagnostic(&output)),
         Some(72) => bail!("Ejecución Rust fallida o agotó el tiempo: {}", bounded(&output)),
         Some(124 | 137) => bail!("Eval Rust agotó el tiempo de aislamiento"),
         _ => {
@@ -348,6 +389,17 @@ mod tests {
         assert!(generated.contains("2 + 2"));
         assert!(generated.contains("block_on(async"));
         assert!(generated.contains("api::selector"));
+    }
+
+    #[test]
+    fn linker_diagnostic_keeps_cause_after_long_command() {
+        let diagnostic = format!("error: linking with gcc failed\n  = note: \"{}\"\n  = note: /usr/bin/ld: cannot find -lfixture\ncollect2: error: ld returned 1 exit status\nerror: aborting due to 1 previous error", "x".repeat(12000));
+        let (output, truncated) = capture_output(diagnostic.as_bytes(), 8192).unwrap();
+        assert!(truncated);
+        let report = compiler_diagnostic(&String::from_utf8_lossy(&output));
+        assert!(report.contains("cannot find -lfixture"));
+        assert!(report.contains("collect2"));
+        assert!(report.len() <= 1000);
     }
 
     #[test]

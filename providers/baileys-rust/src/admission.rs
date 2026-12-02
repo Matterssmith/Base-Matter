@@ -138,14 +138,15 @@ pub fn admit_text_with_help(
     admit_text_with_help_and_ui_probe(config, message, is_offline, session_pn, session_lid, response_family, false)
 }
 
-/// Only the four fixed test labels may be normalized, and only while the
+/// Only the four fixed test labels (including exact selector descriptions)
+/// may be normalized, and only while the
 /// caller has a live UI probe for this authenticated chat and sender.
 pub fn ui_probe_text(text: &str) -> Option<&'static str> {
     match text {
         "Prueba A" => Some("=/>test ack ui a"),
         "Prueba B" => Some("=/>test ack ui b"),
-        "Opción 1" => Some("=/>test ack ui one"),
-        "Opción 2" => Some("=/>test ack ui two"),
+        "Opción 1" | "Opción 1\nAcuse de la opción 1" | "Opción 1\r\nAcuse de la opción 1" => Some("=/>test ack ui one"),
+        "Opción 2" | "Opción 2\nAcuse de la opción 2" | "Opción 2\r\nAcuse de la opción 2" => Some("=/>test ack ui two"),
         _ => None,
     }
 }
@@ -325,7 +326,10 @@ mod tests {
         assert_eq!(ui_probe_text("Opción 2"), Some("=/>test ack ui two"));
         assert_eq!(ui_probe_text("Prueba A"), Some("=/>test ack ui a"));
         assert_eq!(ui_probe_text("Prueba B"), Some("=/>test ack ui b"));
-        for other in ["Opción 10", " Opción 1", "=/>restart", "Audio", "MP4"] {
+        assert_eq!(ui_probe_text("Opción 1\nAcuse de la opción 1"), Some("=/>test ack ui one"));
+        assert_eq!(ui_probe_text("Opción 2\r\nAcuse de la opción 2"), Some("=/>test ack ui two"));
+        for other in ["Opción 10", " Opción 1", "=/>restart", "Audio", "MP4",
+            "Opción 1\nAcuse de la opción 2", "Opción 2\n=/>restart"] {
             assert!(ui_probe_text(other).is_none());
         }
     }

@@ -173,6 +173,7 @@
     "reload": "{{CLASSIC_HEADER}} 𝗥𝗲𝗹𝗼𝗮𝗱\n{{ROWS}}{{FOOTER}}",
     "codex": "{{CLASSIC_HEADER}} 𝗖𝗼𝗱𝗲𝘅\n{{ROWS}}{{FOOTER}}",
     "eval": "{{CLASSIC_HEADER}} 𝗘𝘃𝗮𝗹\n{{ROWS}}{{FOOTER}}",
+    "exec": "{{CLASSIC_HEADER}} 𝗘𝘅𝗲𝗰\n{{ROWS}}{{FOOTER}}",
     "alert-settings": "{{CLASSIC_HEADER}} 𝗦𝗲𝘁 𝗔𝗹𝗲𝗿𝘁𝘀\n{{ROWS}}{{FOOTER}}",
     "alert": "{{CLASSIC_HEADER}} 𝗔𝗹𝗲𝗿𝘁𝗮\n{{ROWS}}{{FOOTER}}",
     "update-settings": "{{CLASSIC_HEADER}} 𝗦𝗲𝘁 𝗨𝗽𝗱𝗮𝘁𝗲\n{{ROWS}}{{FOOTER}}",
