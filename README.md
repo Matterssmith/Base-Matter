@@ -1,3 +1,7 @@
+## 2026-12-01 — Pruebas visuales sin instrucciones manuales automáticas
+
+`=/>test ui`, `=/>test row` y `=/>test row legacy` envían la tarjeta y únicamente el estado de transporte, sin enumerar ACK manuales. Los comandos de cada familia siguen disponibles si se consultan expresamente (`=/>test ack ui`, `row`, `legacy`) o por ayuda contextual solicitada. Se mantiene el diagnóstico real, la admisión y el callback interactivo; Legacy sigue oculto fuera de la consulta explícita. Prueba de regresión añadida; CI y prueba de WhatsApp pendientes. README revisados: 2/2. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-01 — Diagnóstico privado de mantenimiento para Vault-Matter
 
 El staging de Baileys genera `diagnostic-status.json` privado con fase, retorno, SHA y metadatos acotados de errores Rust/tests; nunca exporta el registro bruto, contenido de mensajes ni credenciales. Si se instala el spool privado de Vault (`/var/spool/matter-vault-diagnostics`, 2750, propietario del runtime y grupo matter-vault-backup), publica el resumen 0640 de forma atómica para el servicio aislado de Vault-Matter. Sin spool, mantiene diagnóstico local. El resultado de actualización y rollback no dependen de la subida. Las credenciales y los logs completos requieren archivo cifrado independiente; no se mueve la sesión activa ni se publica material en claro. Instalación del servicio y CI pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

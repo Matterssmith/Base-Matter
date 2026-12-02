@@ -801,6 +801,10 @@ async fn report_restart(messages: &MessagesSocket, config: &Config) -> Result<()
     Ok(())
 }
 
+fn visual_probe_status(label: &str) -> String {
+    format!("{label}: SDK aceptó el envío; ACK y visualización sin verificar.")
+}
+
 async fn handle(
     messages: &MessagesSocket,
     config: &Config,
@@ -1013,16 +1017,10 @@ async fn handle(
                 diagnostics.remember(&chat, id, kind);
             }
         }
-        // Include manual tests even when WhatsApp hides the interactive card.
-        let manual = if native_test {
-            "=/>test ack ui a\n=/>test ack ui b\n=/>test ack ui one\n=/>test ack ui two"
-        } else if legacy_row {
-            "=/>test ack legacy audio\n=/>test ack legacy mp4\n=/>test ack legacy link"
-        } else {
-            "=/>test ack row audio\n=/>test ack row mp4\n=/>test ack row link"
-        };
+        // A visual probe never advertises manual ACK commands automatically.
+        // Explicit test ack <family> and contextual help remain available.
         let _ = response_help::send(&trace, &chat, text, "TEXTO", Duration::from_secs(20), messages.send_message(&chat,
-            AnyMessageContent::Text(format!("{label}: SDK aceptó el envío; ACK y visualización sin verificar.\n\nPruebas manuales (un comando por mensaje):\n{manual}\n\nEl ACK manual no demuestra una pulsación.")),
+            AnyMessageContent::Text(visual_probe_status(label)),
             MessageGenerationOptions::default())).await;
         buttons_sent = true;
         return Ok(AlertKind::Success);
@@ -1353,6 +1351,17 @@ mod tests {
     fn ipc_denial_and_transport_error_have_distinct_alerts() {
         assert_eq!(ipc_alert(&anyhow!("Controller denied the operation")), AlertKind::Denied);
         assert_eq!(ipc_alert(&anyhow!("Transport failed")), AlertKind::Error);
+    }
+
+    #[test]
+    fn visual_probe_status_never_lists_manual_ack_commands() {
+        for label in ["UI NATIVA", "ROW NATIVA", "ROW LEGACY"] {
+            let status = visual_probe_status(label);
+            assert_eq!(status, format!("{label}: SDK aceptó el envío; ACK y visualización sin verificar."));
+            assert!(!status.contains("=/>test ack"));
+            assert!(!status.contains("Pruebas manuales"));
+            assert_eq!(status.lines().count(), 1);
+        }
     }
 
     #[test]
