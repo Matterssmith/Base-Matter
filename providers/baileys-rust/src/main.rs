@@ -5,6 +5,7 @@ mod command_alerts;
 mod console;
 mod maintenance_report;
 mod response_help;
+mod eval;
 
 use anyhow::{anyhow, bail, Result};
 use command_alerts::{Kind as AlertKind, Mode as AlertMode};
@@ -974,6 +975,36 @@ async fn handle(
         return outcome;
     }
     let result: Result<AlertKind> = async {
+        if normal && frame.text.split_whitespace().next() == Some("=/>eval") {
+            if !matches!(&ack, ControlAck::AppliedWithMessage(value) if value == "MATTER_EVAL_AUTHORIZED_V1") {
+                return Ok(AlertKind::Denied);
+            }
+            let code = text.strip_prefix("=/>eval").unwrap_or_default().trim();
+            let outcome = eval::run(messages, &chat, &message, code, html, buttons).await;
+            let (report, kind) = match outcome {
+                Ok(outcome) => {
+                    if let Some((sent, family)) = outcome.sent {
+                        if sent.key.from_me == Some(true) && sent.key.remote_jid.as_deref() == Some(chat.as_str()) {
+                            if let Some(id) = sent.key.id.as_deref() {
+                                diagnostics.remember(&chat, id, family);
+                            }
+                            if family == "UI_TEST" {
+                                diagnostics.remember_ui_probe(&chat, &sender, Instant::now());
+                            }
+                        }
+                        (outcome.report, AlertKind::HtmlUnverified)
+                    } else {
+                        (outcome.report, AlertKind::Success)
+                    }
+                }
+                Err(error) => (format!("Estado: Error\nResultado: {}", eval::bounded(&error.to_string())), AlertKind::Error),
+            };
+            let report = maintenance_report::styled("Eval", &report, false)?;
+            response_help::send(&trace, &chat, "=/>eval", "EVAL", Duration::from_secs(20),
+                messages.send_message(&chat, AnyMessageContent::Text(report), MessageGenerationOptions::default()))
+                .await?.map_err(|_| anyhow!("Eval report rejected"))?;
+            return Ok(kind);
+        }
         if normal && frame.text.split_whitespace().take(2).eq(["=/>set", "update"]) {
             if update.is_some() || activation_pending { bail!("Maintenance busy"); }
             let body = maintenance_report::set_update(&config.session_db, &frame.text)?;

@@ -115,6 +115,7 @@ pub fn render_report_blocks(blocks: &[ReportBlock<'_>]) -> Option<String> {
             "Alerta" => "alert",
             "Reload" => "reload",
             "Codex" => "codex",
+            "Eval" => "eval",
             _ => return None,
         };
         if block.rows.is_empty() || block.rows.iter().all(|row| row.text.trim().is_empty()) {

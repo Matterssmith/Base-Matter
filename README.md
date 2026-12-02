@@ -3572,3 +3572,21 @@ Los comandos de diagnóstico, en privado y grupos, reproducen las dos llamadas d
 Ambas conservan las opciones del ejemplo (`user_jid` de las credenciales, mensaje citado y demás valores predeterminados). No añaden `bot_jid` ni `wrap_bot_forwarded` al builder de prueba. Se ejecutan por separado para correlacionar los ACK; no se modifica el builder del menú web. La consola identifica las variantes mediante `MATTER_BAILEYS_HTML_EXAMPLE=LUFEROS_DIRECT` y `MATTER_BAILEYS_HTML_EXAMPLE=LUFEROS_NATIVE`. Un ACK o recibo de participante no prueba renderizado. La reproducción debe verificarse visualmente en el dispositivo receptor.
 
 Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+
+### Eval de desarrollo (Baileys-Rust)
+
+`=/>eval` ejecuta expresiones o bloques JavaScript (inspirado en la interfaz de Aura Reed, `cmd/system/eval.ts`), fuera del proceso del bot. No entrega el socket, el sistema de archivos, credenciales ni el entorno al código. Requiere Linux con Node en /usr/bin/node, bubblewrap con --disable-userns, espacios de nombres de usuario habilitados, util-linux (prlimit) y coreutils (timeout). Si el aislamiento no arranca, no hay ejecución alternativa.
+
+Deshabilitado por defecto. Configurar el entorno del controlador (y reiniciarlo) con MATTER_EVAL_ENABLED=1, MATTER_EVAL_DEVELOPER_JIDS=<JID exacto separado por comas> (opcional, además de los owners globales verificados por Vault), MATTER_EVAL_GROUP_JID=<grupo de pruebas exacto> (opcional; sin esto solo privados). No concede roles globales al colaborador; respeta políticas de activación y protección contra replay. No utilizar números/IDs sin verificación. El provider solo ejecuta después del ACK específico del controlador; no se habilita en piloto de solo lectura.
+
+Ejemplos:
+- `=/>eval 2+2`
+- `=/>eval return {group:ctx.isGroup, tools:api.help()}`
+- `=/>eval api.html("Panel","Matter","<div>Hola</div>")`
+- `=/>eval api.native("Panel","Matter","<div>Hola</div>","https://github.com/LuferOS/Baileys-Rust","Prueba")`
+- `=/>eval api.selector("Prueba","Seleccionar","Uno","Dos",true)`
+
+Solo una acción SDK por evaluación, en el chat autenticado actual. El código JS no es Rust dinámico ni tiene acceso al contexto interno de Aura Reed. Los envíos siguen las opciones del socket y se reportan como no verificados hasta comprobarse en WhatsApp. No se deben incluir secretos en el comando; es un mensaje de chat y puede figurar en registros. Requiere validación de CI y prueba real del aislamiento en el host antes de habilitar.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
