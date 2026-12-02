@@ -3613,10 +3613,14 @@ Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 ### Terminal de diagnóstico Rust (alpha)
 
-`=/>exec cargo test` es el único comando de diagnóstico Cargo, independiente de `=/>eval`. Requiere owner/co-owner global verificado por Vault, chat activo y checkout limpio de la revisión en ejecución. Solo admite `cargo test` con argumentos fijos `--locked --offline`, límite de 60 s y registro privado en el servidor. No admite shell arbitrario ni envía salidas crudas a WhatsApp. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+`=/>exec` es independiente de `=/>eval` y exige el Owner principal de Vault, chat activo y snapshot de la revisión en ejecución. Admite únicamente fetch, test, check, build, clippy, tree y fmt --check de Cargo bajo aislamiento obligatorio. Los co-owners globales conservan Eval, no Exec. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 La ruta `cargo run -- --build-only` para Baileys delega a la compilación verificada `--pilot-build` (controlador, proveedor y bibliotecas Eval de la misma revisión). Al iniciar se informa `MATTER_BAILEYS_ACTIVE_SHA` y `MATTER_EVAL_BUNDLE=VERIFIED` o `UNAVAILABLE_LEGACY_SNAPSHOT`; un rollback no se presenta como una compilación Eval válida. No se solicita vinculación nueva. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 La prueba de denegación sin autoridad Vault cubre Eval y Exec. Se preservan los permisos ejecutables de los scripts de selección y prueba. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 Se retiran los alias de terminal `r`, `terminal` y `console` de la admisión, autorización, ejecución y ayuda. Los únicos comandos de desarrollo ejecutables son `=/>exec` y `=/>eval` dentro de esta funcionalidad; se conserva la autorización Vault y el aislamiento de Eval. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+### Exec: protección del equipo compartido
+
+Exec exige Linux sin root, Bubblewrap sin privilegios, Python 3.11+ y systemd de usuario con cgroup v2 efectivo. Se limita a un trabajo simultáneo, 75% de un núcleo, 1536 MiB RAM, sin swap, 64 tareas y 300 s. No monta HOME, sesiones, Vault, otros repositorios, sockets del host, ni el target activo. La compilación usa un archivo Git de la revisión activa y espacio temporal privado; no despliega binarios. `cargo fetch` descarga únicamente dependencias registry fijadas en Cargo.lock hacia un vendor privado, sin ejecutar scripts de compilación; los demás diagnósticos tienen red aislada. No se permiten sudo, su, doas, kill, pkill, systemctl, pm2, rm, cargo add/remove/clean/install/uninstall ni argumentos extra. No se borran dependencias instaladas por otros procesos. El cache privado se conserva por hash de Cargo.lock, con capacidad limitada y sin purga remota. Ante cualquier fallo de aislamiento, Exec se rechaza sin alternativa. No requiere cambios de permisos del sistema ni instala paquetes del SO. El registro local acotado es target/matter-exec-private/last.log. Prueba real del sandbox en el host compartido pendiente; no usar Exec de revisiones anteriores. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

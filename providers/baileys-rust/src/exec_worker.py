@@ -1,0 +1,344 @@
+"""Mandatory private Exec service; no host shell or mutable runtime mounts.
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+"""
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+import tomllib
+
+MIB = 1024 * 1024
+LIMIT = 512 * MIB
+OPS = {"fetch", "test", "check", "build", "clippy", "tree", "fmt"}
+GIT_ENV = {
+    "PATH": "/usr/bin:/bin", "HOME": "/nonexistent", "LANG": "C",
+    "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
+    "GIT_OPTIONAL_LOCKS": "0", "GIT_NO_LAZY_FETCH": "1",
+    "GIT_TERMINAL_PROMPT": "0",
+}
+
+# Executed exclusively inside bubblewrap. No user text is interpreted as code.
+INNER = r'''
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tarfile
+import tomllib
+
+op = sys.argv[1]
+work = Path("/work")
+(work / "src").mkdir()
+(work / "home").mkdir()
+(work / "cargo").mkdir()
+cargo = "/toolchain/bin/cargo"
+
+def call(args, cwd, output=None):
+    subprocess.run(args, cwd=cwd, stdout=output, check=True)
+
+if op == "fetch":
+    # No project code or project Cargo config participates in networked fetch.
+    # The manifest is reduced to a metadata-only crate with the same dependency
+    # declarations and package identity. Cargo vendor does not run build scripts.
+    project = work / "fetch"
+    project.mkdir()
+    with tarfile.open("/source.tar", "r:") as archive:
+        for name in ("Cargo.toml", "Cargo.lock"):
+            item = archive.getmember(name)
+            if not item.isfile() or item.size > 1048576:
+                raise ValueError("invalid manifest")
+            (project / name).write_bytes(archive.extractfile(item).read())
+    manifest = tomllib.loads((project / "Cargo.toml").read_text())
+    if any(key in manifest for key in ("workspace", "patch", "replace")):
+        raise ValueError("unsupported dependency configuration")
+    paths = [manifest.get("lib", {}).get("path", "src/lib.rs")]
+    paths.extend(entry.get("path", "src/main.rs") for entry in manifest.get("bin", []))
+    for name in paths:
+        relative = Path(name)
+        if relative.is_absolute() or ".." in relative.parts:
+            raise ValueError("unsafe target path")
+        stub = project / relative
+        stub.parent.mkdir(parents=True, exist_ok=True)
+        stub.write_text("fn main() {}\n")
+    call([cargo, "vendor", "--locked", "--versioned-dirs", "/work/vendor"],
+         project, sys.stderr)
+    # Only this archive is published to the Matter-specific cache.
+    call(["/usr/bin/tar", "-cf", "-", "-C", "/work/vendor", "."], project)
+else:
+    call(["/usr/bin/tar", "-xf", "/source.tar", "-C", "/work/src"], work)
+    project = work / "src"
+    if op == "fmt":
+        call([cargo, "fmt", "--check"], project)
+    else:
+        (work / "vendor").mkdir()
+        call(["/usr/bin/tar", "-xf", "/vendor.tar", "-C", "/work/vendor"], work)
+        call([cargo, "--config", 'source.crates-io.replace-with="matter-vendor"',
+              "--config", 'source.matter-vendor.directory="/work/vendor"',
+              op, "--locked", "--offline"], project)
+'''
+
+def resource_limits_ok(cgroup, status, uid):
+    if uid == 0 or not re.search(r"^NoNewPrivs:\s+1\s*$", status, re.M):
+        return False
+    try:
+        quota, period = map(int, (cgroup / "cpu.max").read_text().split())
+        return (
+            0 < quota * 4 <= period * 3
+            and 0 < int((cgroup / "memory.max").read_text()) <= 1536 * MIB
+            and int((cgroup / "memory.swap.max").read_text()) == 0
+            and 0 < int((cgroup / "pids.max").read_text()) <= 64
+        )
+    except (OSError, ValueError):
+        return False
+
+
+def isolation_ready():
+    try:
+        entry = next(line[3:] for line in Path("/proc/self/cgroup").read_text().splitlines()
+                     if line.startswith("0::"))
+        base = Path("/sys/fs/cgroup").resolve(strict=True)
+        group = (base / entry.lstrip("/")).resolve(strict=True)
+        return group != base and group.is_relative_to(base) and resource_limits_ok(
+            group, Path("/proc/self/status").read_text(), os.getuid()
+        ) and os.nice(0) >= 10 and Path("/usr/bin/bwrap").is_file()
+    except (OSError, StopIteration, ValueError):
+        return False
+
+
+def locked_registry(data):
+    lock = tomllib.loads(data.decode("utf-8"))
+    for package in lock["package"]:
+        if "source" not in package:
+            if package["name"] != "matter-base":
+                raise ValueError("unexpected local dependency")
+            continue
+        if package["source"] != "registry+https://github.com/rust-lang/crates.io-index":
+            raise ValueError("non-registry dependency")
+        if not re.fullmatch(r"[0-9a-f]{64}", package.get("checksum", "")):
+            raise ValueError("dependency without fixed checksum")
+    return hashlib.sha256(data).hexdigest()
+
+
+def private_dir(path, create=False):
+    if create:
+        path.mkdir(mode=0o700, exist_ok=True)
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
+        raise ValueError("unsafe private directory")
+    return path
+
+
+def private_file(path):
+    info = path.lstat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+            or info.st_nlink != 1 or info.st_mode & 0o077 or info.st_size > LIMIT):
+        raise ValueError("unsafe private file")
+    return info
+
+
+def git(root, args, **kwargs):
+    return subprocess.run(["/usr/bin/git", "-C", str(root), *args],
+                          env=GIT_ENV, check=True, stderr=subprocess.DEVNULL, **kwargs)
+
+
+def sandbox(op, archive, toolchain, vendor=None):
+    args = [
+        "/usr/bin/bwrap", "--unshare-all", "--disable-userns",
+        "--die-with-parent", "--new-session", "--clearenv", "--cap-drop", "ALL",
+    ]
+    if op == "fetch":
+        # Only metadata-only Cargo vendor can use the network; no secrets.
+        args += ["--share-net"]
+        for file in ("/etc/resolv.conf", "/etc/ssl/certs/ca-certificates.crt",
+                     "/etc/nsswitch.conf"):
+            args += ["--ro-bind-try", file, file]
+    args += [
+        "--ro-bind", "/usr/bin", "/usr/bin",
+        "--ro-bind", "/usr/lib", "/usr/lib",
+        "--ro-bind-try", "/usr/lib64", "/usr/lib64",
+        "--ro-bind-try", "/usr/include", "/usr/include",
+        "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
+        "--symlink", "usr/lib64", "/lib64",
+        "--proc", "/proc", "--dev", "/dev",
+        "--size", str(1024 * MIB), "--tmpfs", "/work",
+        "--ro-bind", str(archive), "/source.tar",
+        "--ro-bind", str(toolchain), "/toolchain",
+        "--setenv", "PATH", "/toolchain/bin:/usr/bin",
+        "--setenv", "HOME", "/work/home",
+        "--setenv", "CARGO_HOME", "/work/cargo",
+        "--setenv", "CARGO_TARGET_DIR", "/work/target",
+        "--setenv", "RUSTC", "/toolchain/bin/rustc",
+        "--setenv", "RUSTDOC", "/toolchain/bin/rustdoc",
+        "--setenv", "CARGO_BUILD_JOBS", "1",
+        "--setenv", "CARGO_INCREMENTAL", "0",
+        "--setenv", "CARGO_PROFILE_DEV_DEBUG", "0",
+        "--setenv", "CARGO_PROFILE_TEST_DEBUG", "0",
+        "--setenv", "CARGO_TERM_COLOR", "never",
+        "--setenv", "GIT_TERMINAL_PROMPT", "0",
+        "--setenv", "SSL_CERT_FILE", "/etc/ssl/certs/ca-certificates.crt",
+        "--setenv", "TMPDIR", "/work", "--setenv", "LANG", "C",
+    ]
+    if vendor is not None:
+        args += ["--ro-bind", str(vendor), "/vendor.tar"]
+    args += ["--remount-ro", "/", "--chdir", "/work", "--",
+             "/usr/bin/python3", "-I", "-c", INNER, op]
+    return args
+
+
+def execute(args, log, output=None):
+    # Drain all output but retain at most one MiB, never send it to WhatsApp.
+    with subprocess.Popen(args, env={"PATH": "/usr/bin:/bin"},
+                          stdin=subprocess.DEVNULL,
+                          stdout=output if output is not None else subprocess.PIPE,
+                          stderr=subprocess.PIPE if output is not None else subprocess.STDOUT) as proc:
+        stream = proc.stderr if output is not None else proc.stdout
+        remaining = MIB
+        for chunk in iter(lambda: stream.read(65536), b""):
+            if remaining:
+                size = min(remaining, len(chunk))
+                log.write(chunk[:size])
+                remaining -= size
+        return proc.wait()
+
+
+def main(root, revision, snapshot, op):
+    os.umask(0o077)
+    if op not in OPS or not isolation_ready():
+        return 65
+    try:
+        if not re.fullmatch(r"[0-9a-f]{40}", revision):
+            return 66
+        root = Path(root)
+        snapshot = Path(snapshot)
+        if not root.is_absolute() or root.resolve(strict=True) != root:
+            return 66
+        if snapshot.resolve(strict=True) != snapshot or snapshot.name != revision:
+            return 66
+        if (snapshot / "revision").read_text().strip() != revision:
+            return 66
+        bundle = snapshot / "eval"
+        if (bundle / "BASE_SHA").read_text().strip() != revision:
+            return 66
+        toolchain = Path(json.loads((bundle / "EVAL_CORE.json").read_text())["sysroot"])
+        if (not toolchain.is_absolute() or toolchain.resolve(strict=True) != toolchain
+                or toolchain.parent.name != "toolchains"
+                or not (toolchain / "bin/cargo").is_file()
+                or not (toolchain / "bin/rustc").is_file()):
+            return 66
+        target = root / "target"
+        info = target.lstat()
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
+            return 66
+        private = private_dir(target / "matter-exec-private", create=True)
+        fd = os.open(private / "lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
+        with os.fdopen(fd, "r+b") as lock:
+            private_file(private / "lock")
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return 68
+            data = git(root, ["show", revision + ":Cargo.lock"], stdout=subprocess.PIPE).stdout
+            if len(data) > MIB:
+                return 66
+            key = locked_registry(data)
+            vendor = private / ("vendor-" + key + ".tar")
+            cached = vendor.exists() or vendor.is_symlink()
+            if cached:
+                if private_file(vendor).st_size == 0:
+                    return 66
+            if op == "fetch" and cached:
+                return 0
+            if op not in {"fetch", "fmt"} and not cached:
+                return 67
+            # Never delete existing dependency archives; bound total cache size.
+            if op == "fetch":
+                existing = sum(private_file(item).st_size for item in private.glob("vendor-*.tar"))
+                if existing + LIMIT > 1024 * MIB:
+                    return 66
+            with tempfile.TemporaryDirectory(prefix="job-", dir=private) as tmp:
+                temporary = Path(tmp)
+                archive = temporary / "source.tar"
+                with archive.open("xb") as output:
+                    git(root, ["archive", "--format=tar", revision], stdout=output)
+                if archive.stat().st_size > 64 * MIB:
+                    return 66
+                command = sandbox(op, archive, toolchain,
+                                  vendor if cached and op != "fmt" else None)
+                # Test namespace creation before Cargo; never fallback.
+                probe = command[:-4] + ["/usr/bin/true"]
+                if subprocess.run(probe, env={"PATH": "/usr/bin:/bin"},
+                                  stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                  stderr=subprocess.DEVNULL).returncode != 0:
+                    return 65
+                log_path = temporary / "log"
+                with log_path.open("xb") as log:
+                    if op == "fetch":
+                        pending = temporary / "vendor.tar"
+                        with pending.open("xb") as output:
+                            code = execute(command, log, output)
+                        if code == 0 and 0 < pending.stat().st_size <= LIMIT:
+                            os.link(pending, vendor)
+                            pending.unlink()
+                        elif code == 0:
+                            code = 1
+                    else:
+                        code = execute(command, log)
+                os.replace(log_path, private / "last.log")
+                return 0 if code == 0 else 69
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
+        return 66
+
+
+def self_test():
+    import unittest
+
+    class SecurityTests(unittest.TestCase):
+        def test_limits_fail_closed(self):
+            with tempfile.TemporaryDirectory() as path:
+                cgroup = Path(path)
+                for name, value in {
+                    "cpu.max": "75000 100000", "memory.max": str(1536 * MIB),
+                    "memory.swap.max": "0", "pids.max": "64",
+                }.items():
+                    (cgroup / name).write_text(value)
+                self.assertTrue(resource_limits_ok(cgroup, "NoNewPrivs:\t1\n", 1000))
+                self.assertFalse(resource_limits_ok(cgroup, "NoNewPrivs:\t0\n", 1000))
+                self.assertFalse(resource_limits_ok(cgroup, "NoNewPrivs:\t1\n", 0))
+                (cgroup / "pids.max").write_text("max")
+                self.assertFalse(resource_limits_ok(cgroup, "NoNewPrivs:\t1\n", 1000))
+
+        def test_lock_and_sandbox(self):
+            data = b'[[package]]\nname = "matter-base"\nversion = "1"\n'
+            self.assertEqual(locked_registry(data), hashlib.sha256(data).hexdigest())
+            with self.assertRaises(ValueError):
+                locked_registry(data + b'[[package]]\nname = "x"\nsource = "git+x"\n')
+            offline = sandbox("test", "/fixture/source", "/fixture/toolchain", "/fixture/vendor")
+            fetch = sandbox("fetch", "/fixture/source", "/fixture/toolchain")
+            self.assertIn("--unshare-all", offline)
+            self.assertIn("--disable-userns", offline)
+            self.assertIn("--remount-ro", offline)
+            self.assertNotIn("--share-net", offline)
+            self.assertIn("--share-net", fetch)
+            self.assertNotIn("--bind", offline)
+            self.assertNotIn("--bind", fetch)
+            self.assertNotIn("/home", offline)
+            self.assertNotIn("/run", offline)
+            self.assertEqual(offline[:-4][-1], "--")
+            compile(INNER, "<sandbox>", "exec")
+
+    suite = unittest.defaultTestLoader.loadTestsFromTestCase(SecurityTests)
+    return 0 if unittest.TextTestRunner().run(suite).wasSuccessful() else 1
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--self-test"]:
+        sys.exit(self_test())
+    if len(sys.argv) != 5:
+        sys.exit(65)
+    sys.exit(main(*sys.argv[1:]))

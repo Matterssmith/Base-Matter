@@ -131,7 +131,7 @@ impl WhatsAppControlIpc {
                 && output == "MATTER_EVAL_AUTHORIZED_V1"
                 || command == "exec"
                     && frame.text.split_whitespace().next() == Some("=/>exec")
-                    && output == "MATTER_TERMINAL_AUTHORIZED_V1" =>
+                    && output == "MATTER_EXEC_PRIMARY_AUTHORIZED_V2" =>
             {
                 return (ControlIpcOutcome::Applied, Some(output));
             }

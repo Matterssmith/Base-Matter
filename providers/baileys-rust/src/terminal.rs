@@ -1,74 +1,129 @@
-//! Fixed developer terminal diagnostics, never arbitrary remote shell.
+//! Fail-closed developer diagnostics. No arbitrary host shell.
 //! Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 use anyhow::{anyhow, bail, Result};
-use std::{env, fs, path::PathBuf, process::{Command, Stdio}};
 
 pub fn is_exec(command: Option<&str>) -> bool {
     command == Some("=/>exec")
 }
 
-fn permitted(args: &[String]) -> bool {
-    args.len() == 2 && args[0] == "cargo" && args[1] == "test"
-}
-
-fn fixed(program: &str, root: &std::path::Path) -> Command {
-    let mut cmd = Command::new(program);
-    cmd.current_dir(root).env_clear();
-    for name in ["HOME", "PATH", "LANG", "CARGO_HOME", "RUSTUP_HOME"] {
-        if let Some(value) = env::var_os(name) { cmd.env(name, value); }
+fn operation(args: &[String]) -> Option<&'static str> {
+    let words: Vec<_> = args.iter().map(String::as_str).collect();
+    match words.as_slice() {
+        ["cargo", "fetch"] => Some("fetch"),
+        ["cargo", "test"] => Some("test"),
+        ["cargo", "check"] => Some("check"),
+        ["cargo", "build"] => Some("build"),
+        ["cargo", "clippy"] => Some("clippy"),
+        ["cargo", "tree"] => Some("tree"),
+        ["cargo", "fmt", "--check"] => Some("fmt"),
+        _ => None,
     }
-    cmd.env("GIT_TERMINAL_PROMPT", "0")
-        .stdin(Stdio::null()).stderr(Stdio::null());
-    cmd
 }
 
 pub fn run(args: &[String]) -> Result<String> {
     if args.is_empty() {
-        return Ok("Uso: =/>exec cargo test\nÁmbito: diagnóstico Cargo de Base-Matter; sin shell libre".into());
+        return Ok("Uso: =/>exec cargo <fetch|test|check|build|clippy|tree>\nFormato: =/>exec cargo fmt --check\nDependencias: solo las fijadas en Cargo.lock\nÁmbito: copia aislada de Base-Matter; solo Owner principal".into());
     }
-    if !permitted(args) {
-        bail!("Orden no permitida; uso: =/>exec cargo test");
+    let op = operation(args).ok_or_else(|| anyhow!("Orden no permitida; consulta =/>exec"))?;
+    isolated(op)
+}
+
+#[cfg(target_os = "linux")]
+fn isolated(op: &'static str) -> Result<String> {
+    use std::{
+        env, fs,
+        os::unix::fs::MetadataExt,
+        path::PathBuf,
+        process::{Command, Stdio},
+    };
+
+    let uid = fs::metadata("/proc/self")?.uid();
+    if uid == 0 || env::var("MATTER_WA_BAILEYS_MAINTENANCE").as_deref() != Ok("1") {
+        bail!("Exec exige un supervisor Matter sin root");
     }
     let root = PathBuf::from(env::var_os("MATTER_WA_BAILEYS_ROOT").ok_or_else(|| anyhow!("Supervisor requerido"))?);
     let revision = env::var("MATTER_WA_BAILEYS_REVISION")?;
-    if revision.len() != 40 || !revision.bytes().all(|b| b.is_ascii_hexdigit()) ||
-        !root.is_absolute() || fs::canonicalize(&root)? != root {
+    if revision.len() != 40 || !revision.bytes().all(|b| b.is_ascii_hexdigit())
+        || !root.is_absolute() || fs::canonicalize(&root)? != root {
         bail!("Ruta o revisión no verificada");
     }
-    let head = fixed("git", &root).args(["rev-parse", "HEAD"]).output()?;
-    if !head.status.success() || String::from_utf8_lossy(&head.stdout).trim() != revision ||
-        !fixed("git", &root).args(["diff", "--quiet", "HEAD", "--"]).status()?.success() {
-        bail!("Checkout distinto de la versión activa o modificado; activa primero la versión verificada");
+    let executable = env::current_exe()?;
+    let snapshot = executable.parent().ok_or_else(|| anyhow!("Snapshot no disponible"))?;
+    if snapshot.file_name().and_then(|s| s.to_str()) != Some(revision.as_str()) {
+        bail!("Exec requiere un snapshot verificado de la versión activa");
     }
-    let helper = root.join("scripts/matter-cargo-log.py");
-    if !fs::symlink_metadata(&helper)?.is_file() { bail!("Registro Cargo no verificado"); }
-    let target = root.join("target/baileys-pilot");
-    for path in [root.join("target"), target.clone()] {
-        if fs::symlink_metadata(path)?.file_type().is_symlink() { bail!("Directorio Cargo no verificado"); }
+    let runtime = format!("/run/user/{uid}");
+    let bus = format!("unix:path={runtime}/bus");
+    // Aggregate cgroup limits must be effective, not merely requested.
+    // The embedded worker checks the actual kernel values and NoNewPrivs.
+    let status = Command::new("/usr/bin/systemd-run")
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("XDG_RUNTIME_DIR", runtime)
+        .env("DBUS_SESSION_BUS_ADDRESS", bus)
+        .args([
+            "--user", "--wait", "--pipe", "--collect", "--quiet", "--service-type=exec",
+            "--property=NoNewPrivileges=yes", "--property=MemoryMax=1536M",
+            "--property=MemorySwapMax=0", "--property=TasksMax=64",
+            "--property=CPUQuota=75%", "--property=RuntimeMaxSec=300s",
+            "--property=TimeoutStopSec=5s", "--property=KillMode=control-group",
+            "--property=Nice=10", "--property=UMask=0077",
+            "--property=LimitNOFILE=256", "--property=LimitFSIZE=536870912",
+            "--property=LimitCORE=0",
+            "/usr/bin/env", "-i", "/usr/bin/python3", "-I", "-c",
+            include_str!("exec_worker.py"),
+        ])
+        .arg(&root).arg(&revision).arg(snapshot).arg(op)
+        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
+        .status().map_err(|_| anyhow!("Aislamiento Exec no disponible; no se ejecutó"))?;
+    let label = if op == "fmt" { "fmt --check" } else { op };
+    match status.code() {
+        Some(0) => Ok(format!(
+            "Estado: Completado\nComando: cargo {label}\nÁmbito: aislado; sin privilegios\nRegistro privado: target/matter-exec-private/last.log"
+        )),
+        Some(65) => bail!("Exec bloqueado: límites cgroup o sandbox no verificados"),
+        Some(66) => bail!("Exec bloqueado: snapshot, cache o revisión no verificados"),
+        Some(67) => bail!("Faltan dependencias fijadas; usa =/>exec cargo fetch"),
+        Some(68) => bail!("Exec ocupado; no se inició otro trabajo"),
+        Some(69) => bail!("Cargo o descarga no completados; registro privado: target/matter-exec-private/last.log"),
+        _ => bail!("Exec no completado: aislamiento no disponible, error o límite alcanzado; sin ejecución alternativa"),
     }
-    // Fixed arguments and offline/locked Cargo. Logs remain on the host.
-    let status = fixed("/usr/bin/timeout", &root)
-        .args(["--kill-after=5s", "60s", "python3"]).arg(helper)
-        .args(["test", "--locked", "--offline", "--manifest-path"]).arg(root.join("Cargo.toml"))
-        .arg("--target-dir").arg(target)
-        .stdout(Stdio::null()).status()?;
-    if !status.success() {
-        bail!("cargo test no completado (código {}); registro privado: target/baileys-logs/baileys-build.log", status.code().unwrap_or(-1));
-    }
-    Ok("Estado: Completado\nComando: cargo test --locked --offline\nResultado: pruebas aprobadas\nRegistro privado: target/baileys-logs/baileys-build.log".into())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn isolated(_: &'static str) -> Result<String> {
+    bail!("Exec requiere Linux con aislamiento verificado")
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn op(words: &[&str]) -> Option<&'static str> {
+        operation(&words.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>())
+    }
+
     #[test]
-    fn only_fixed_cargo_test() {
+    fn only_explicit_cargo_operations() {
         assert!(is_exec(Some("=/>exec")));
         for removed in ["=/>r", "=/>terminal", "=/>console", "=/>eval"] {
             assert!(!is_exec(Some(removed)));
         }
-        assert!(permitted(&["cargo".into(), "test".into()]));
-        assert!(!permitted(&["cargo".into(), "test".into(), "--config".into()]));
-        assert!(!permitted(&["sh".into(), "-c".into()]));
+        for command in ["fetch", "test", "check", "build", "clippy", "tree"] {
+            assert_eq!(op(&["cargo", command]), Some(command));
+        }
+        assert_eq!(op(&["cargo", "fmt", "--check"]), Some("fmt"));
+        for denied in [
+            &["sudo", "cargo", "test"][..], &["su"][..], &["doas"][..],
+            &["kill", "1"][..], &["pkill", "node"][..], &["systemctl", "stop", "bot"][..],
+            &["pm2", "stop", "all"][..], &["rm", "-rf", "/"][..],
+            &["cargo", "clean"][..], &["cargo", "remove", "serde"][..],
+            &["cargo", "uninstall", "tool"][..], &["cargo", "install", "tool"][..],
+            &["cargo", "add", "serde"][..], &["apt", "install", "foo"][..],
+            &["cargo", "test", "--config", "x"][..], &["sh", "-c", "id"][..],
+            &["cargo", "test;"][..], &["cargo", "fetch", "--manifest-path", "/tmp/x"][..],
+        ] {
+            assert_eq!(op(denied), None);
+        }
     }
 }

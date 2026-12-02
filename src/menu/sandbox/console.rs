@@ -3,8 +3,16 @@ use crate::menu::CommandSpec;
 
 pub const COMMAND: CommandSpec = CommandSpec {
     name: "exec",
-    es: "Terminal de diagnóstico Cargo; solo owners y co-owners globales verificados",
-    en: "Cargo diagnostic terminal; verified global owners and co-owners only",
-    usages: &["exec cargo test"],
+    es: "Diagnóstico Cargo aislado; exclusivamente Owner principal de Vault",
+    en: "Isolated Cargo diagnostics; Vault primary owner only",
+    usages: &[
+        "exec cargo fetch",
+        "exec cargo test",
+        "exec cargo check",
+        "exec cargo build",
+        "exec cargo clippy",
+        "exec cargo tree",
+        "exec cargo fmt --check",
+    ],
     implemented: true,
 };

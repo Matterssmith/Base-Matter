@@ -580,9 +580,8 @@ impl WhatsAppControlBridge {
             }
             return Ok(WhatsAppBridgeOutcome::Dispatched(DispatchResult::Inactive));
         }
-        // Eval is restricted to active global owners (primary and secondary)
-        // independently verified by Vault. Chat admins, local socket owners
-        // without a global grant and configured JID lists confer no authority.
+        // Eval requires a global owner; Exec requires Vault's primary slot.
+        // Chat admins and local socket ownership alone confer no authority.
         if matches!(
             frame.text.split_whitespace().next(),
             Some("=/>eval" | "=/>exec")
@@ -593,10 +592,15 @@ impl WhatsAppControlBridge {
             } else {
                 frame.actor_id.as_str()
             };
-            self.global_vault
+            let vault = self
+                .global_vault
                 .as_ref()
-                .ok_or_else(|| anyhow!("Vault Eval authority unavailable"))?
-                .require_global_owner(principal)?;
+                .ok_or_else(|| anyhow!("Vault developer authority unavailable"))?;
+            if terminal {
+                vault.require_primary_owner(principal)?;
+            } else {
+                vault.require_global_owner(principal)?;
+            }
             if frame.text.len() > 4096 {
                 bail!("Eval request exceeds limit");
             }
@@ -610,7 +614,7 @@ impl WhatsAppControlBridge {
                 DispatchResult::Extension {
                     command: if terminal { "exec" } else { "eval" }.into(),
                     output: if terminal {
-                        "MATTER_TERMINAL_AUTHORIZED_V1"
+                        "MATTER_EXEC_PRIMARY_AUTHORIZED_V2"
                     } else {
                         "MATTER_EVAL_AUTHORIZED_V1"
                     }

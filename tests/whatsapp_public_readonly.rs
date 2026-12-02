@@ -608,7 +608,13 @@ fn eval_denies_public_and_socket_owner_without_live_vault_authority() {
     ] {
         for command in ["=/>eval 2+2", "=/>exec cargo test"] {
             assert!(bridge
-                .ingest(&frame(&format!("{id}-{command}"), command, actor, chat, own))
+                .ingest(&frame(
+                    &format!("{id}-{command}"),
+                    command,
+                    actor,
+                    chat,
+                    own
+                ))
                 .is_err());
         }
     }

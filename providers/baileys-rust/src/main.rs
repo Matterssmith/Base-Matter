@@ -977,7 +977,7 @@ async fn handle(
     }
     let result: Result<AlertKind> = async {
         if normal && terminal::is_exec(frame.text.split_whitespace().next()) {
-            if !matches!(&ack, ControlAck::AppliedWithMessage(value) if value == "MATTER_TERMINAL_AUTHORIZED_V1") {
+            if !matches!(&ack, ControlAck::AppliedWithMessage(value) if value == "MATTER_EXEC_PRIMARY_AUTHORIZED_V2") {
                 return Ok(AlertKind::Denied);
             }
             let (report, kind) = if update.is_some() || activation_pending {
