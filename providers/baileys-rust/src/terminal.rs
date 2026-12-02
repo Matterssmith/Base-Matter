@@ -20,18 +20,19 @@ fn operation(args: &[String]) -> Option<&'static str> {
     }
 }
 
-pub fn run(args: &[String]) -> Result<String> {
+pub fn run(args: &[String], progress: tokio::sync::mpsc::Sender<String>) -> Result<String> {
     if args.is_empty() {
         return Ok("Uso: =/>exec cargo <fetch|test|check|build|clippy|tree>\nFormato: =/>exec cargo fmt --check\nDependencias: solo las fijadas en Cargo.lock\nÁmbito: copia aislada de Base-Matter; solo Owner principal".into());
     }
     let op = operation(args).ok_or_else(|| anyhow!("Orden no permitida; consulta =/>exec"))?;
-    isolated(op)
+    isolated(op, progress)
 }
 
 #[cfg(target_os = "linux")]
-fn isolated(op: &'static str) -> Result<String> {
+fn isolated(op: &'static str, progress: tokio::sync::mpsc::Sender<String>) -> Result<String> {
     use std::{
         env, fs,
+        io::{BufRead, BufReader},
         os::unix::fs::MetadataExt,
         path::PathBuf,
         process::{Command, Stdio},
@@ -56,7 +57,8 @@ fn isolated(op: &'static str) -> Result<String> {
     let bus = format!("unix:path={runtime}/bus");
     // Aggregate cgroup limits must be effective, not merely requested.
     // The embedded worker checks the actual kernel values and NoNewPrivs.
-    let status = Command::new("/usr/bin/systemd-run")
+    let _ = progress.try_send("Verificando servicio aislado y límites".into());
+    let mut child = Command::new("/usr/bin/systemd-run")
         .env_clear()
         .env("PATH", "/usr/bin:/bin")
         .env("XDG_RUNTIME_DIR", runtime)
@@ -74,8 +76,18 @@ fn isolated(op: &'static str) -> Result<String> {
             include_str!("exec_worker.py"),
         ])
         .arg(&root).arg(&revision).arg(snapshot).arg(op)
-        .stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null())
-        .status().map_err(|_| anyhow!("Aislamiento Exec no disponible; no se ejecutó"))?;
+        .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null())
+        .spawn().map_err(|_| anyhow!("Aislamiento Exec no disponible; no se ejecutó"))?;
+    if let Some(stdout) = child.stdout.take() {
+        for line in BufReader::new(stdout).lines().map_while(std::result::Result::ok) {
+            if let Some(event) = line.strip_prefix("MATTER_EXEC_EVENT=") {
+                if event.len() <= 160 && event.chars().all(|c| c.is_ascii() && !c.is_control()) {
+                    let _ = progress.try_send(event.to_owned());
+                }
+            }
+        }
+    }
+    let status = child.wait()?;
     let label = if op == "fmt" { "fmt --check" } else { op };
     match status.code() {
         Some(0) => Ok(format!(
@@ -91,7 +103,7 @@ fn isolated(op: &'static str) -> Result<String> {
 }
 
 #[cfg(not(target_os = "linux"))]
-fn isolated(_: &'static str) -> Result<String> {
+fn isolated(_: &'static str, _: tokio::sync::mpsc::Sender<String>) -> Result<String> {
     bail!("Exec requiere Linux con aislamiento verificado")
 }
 

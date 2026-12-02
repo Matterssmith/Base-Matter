@@ -118,6 +118,7 @@ stage() {
     else
       code=$?; stage_failure BUILD "$after" "$code"; return
     fi
+    printf '%s\n' SNAPSHOT > "$recovery/update.phase"
     snapshot "$after" >>"$recovery/update.log" 2>&1 || { stage_failure SNAPSHOT "$after"; return; }
   fi
   atomic_text "$recovery/staged" "$after" || { stage_failure STAGE "$after"; return; }

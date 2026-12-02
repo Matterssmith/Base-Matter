@@ -31,6 +31,24 @@ pub fn styled(title: &str, body: &str, plain: bool) -> Result<String> {
     styled_sections(&[(title, body)], plain)
 }
 
+pub fn update_progress(active: &str, policy: &str, phase: &str, elapsed_ms: u64) -> Result<String> {
+    let (stage, compile, verification) = match phase {
+        "PREFLIGHT" => ("Comprobando checkout", "pendiente", "pendiente"),
+        "FETCH" => ("Buscando y descargando cambios", "pendiente", "pendiente"),
+        "BUILD" => ("Pruebas y compilación en curso", "en curso", "pendiente"),
+        "SNAPSHOT" => ("Comprobando integridad del snapshot", "completada", "en curso"),
+        "VERIFIED" => ("Preparando informe de activación", "verificada", "OK"),
+        _ => ("Preparando actualización", "pendiente", "pendiente"),
+    };
+    let body = format!("Estado: Actualizando\nVersión en ejecución: {active}\nEtapa: {stage}\nCompilación: {compile}\nSesión: conservada\nDuración: {:.1}s\nBot: Activo", elapsed_ms as f64 / 1000.0);
+    let action = match policy {
+        "restart" => UpdateAction::Restart("Estado: Pendiente de verificación\nActivación: no iniciada".into()),
+        "reload" => UpdateAction::Reload("Estado: Pendiente de verificación\nActivación: no iniciada".into()),
+        _ => UpdateAction::None,
+    };
+    update_message(&body, Some(&format!("Integridad: {verification}\nPruebas: {compile}")), &action, false)
+}
+
 /// The start notice contains only facts known before staging begins.
 pub fn update_start(active: &str, policy: &str) -> Result<String> {
     let body = format!("Estado: Actualizando\nVersión: {active} → pendiente\nCommits aplicados: Pendiente\nArchivos modificados: Pendiente\nVersión en ejecución: {active}\nCompilación: pendiente\nSesión: conservada\nCambios (máx. 5):\n• Buscando cambios\nDuración: en curso\nBot: Activo");

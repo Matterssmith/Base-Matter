@@ -57,6 +57,8 @@ fn describe(text: &str) -> Option<HelpContext> {
         ["=/>set", "update", "reload"] => ("=/>set update", "Configura la reconexión del socket con el mismo binario; no activa código Rust nuevo."),
         ["=/>set", "update", "manual" | "none"] => ("=/>set update", "Prepara las actualizaciones verificadas sin reinicio automático. Usa =/>restart para activarlas."),
         ["=/>set", "update"] => ("=/>set update", "Consulta la política de activación tras actualizar."),
+        ["=/>exec"] => ("=/>exec", "Diagnóstico Cargo aislado, exclusivo del Owner principal; los argumentos no se conservan."),
+        ["=/>eval"] => ("=/>eval", "Eval Rust aislado, exclusivo de owners globales; el código no se conserva en la ayuda."),
         ["=/>update"] => ("=/>update", "Descarga y verifica una revisión de alpha. Con restart automático y una revisión pendiente, reinicia conservando la sesión; si falla, mantiene la versión activa."),
         ["=/>restart"] => ("=/>restart", "Reinicia el runtime y activa la revisión verificada preparada, conservando la sesión."),
         ["=/>reload"] => ("=/>reload", "Reconecta el socket actual sin activar un binario diferente."),

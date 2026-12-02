@@ -157,10 +157,11 @@ fn valid(value: &str, max: usize) -> bool {
 
 // Both compilation and execution happen inside the same mandatory OS boundary.
 // Only compiler/runtime libraries and verified build artifacts are read-only.
-fn evaluate(code: &str, group: bool) -> Result<Evaluated> {
+fn evaluate(code: &str, group: bool, progress: tokio::sync::mpsc::Sender<String>) -> Result<Evaluated> {
     if code.is_empty() || code.len() > 4000 || code.contains('\0') {
         bail!("Uso: =/>eval <expresión o bloque Rust>");
     }
+    let _ = progress.try_send("Verificando bibliotecas Rust de la revision activa".into());
     let (target, libs) = artifacts()?;
     let deps = artifact_path(&target, Path::new("release/deps"))?;
     let mut cmd = Command::new("/usr/bin/timeout");
@@ -191,6 +192,7 @@ fn evaluate(code: &str, group: bool) -> Result<Evaluated> {
         cmd.arg("--ro-bind").arg(path).arg(&dest);
         compiler_args.extend(["-L".to_owned(), format!("native={dest}")]);
     }
+    let _ = progress.try_send("Compilando y ejecutando Rust en aislamiento".into());
     let mut child = cmd.args(["--remount-ro", "/", "--chdir", "/work", "--", "/usr/bin/sh", "-c", WORKER, "matter-eval"])
         .args(compiler_args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
         .spawn().map_err(|_| anyhow!("No se pudo iniciar el aislamiento Rust (timeout/prlimit/bubblewrap)"))?;
@@ -239,14 +241,16 @@ fn evaluate(code: &str, group: bool) -> Result<Evaluated> {
 }
 
 pub async fn run(messages: &MessagesSocket, chat: &str, original: &WaMessage, code: &str,
-    html_enabled: bool, buttons_enabled: bool) -> Result<Outcome> {
+    html_enabled: bool, buttons_enabled: bool, progress: tokio::sync::mpsc::Sender<String>) -> Result<Outcome> {
     if code.is_empty() {
         return Ok(Outcome { report: "Motor: Rust nativo\nUso: =/>eval <Rust>\nEjemplo: =/>eval api::help()\nÁmbito: chat actual; aislamiento requerido".into(), sent: None });
     }
     let code = code.to_owned();
     let group = chat.ends_with("@g.us");
-    let result = tokio::task::spawn_blocking(move || evaluate(&code, group)).await
+    let worker_progress = progress.clone();
+    let result = tokio::task::spawn_blocking(move || evaluate(&code, group, worker_progress)).await
         .map_err(|_| anyhow!("Worker Eval no disponible"))??;
+    let _ = progress.try_send("Evaluacion Rust terminada; validando resultado".into());
     let action = match result {
         Evaluated::Text(text) => return Ok(Outcome {
             report: format!("Estado: Completado\nResultado: {text}"), sent: None,

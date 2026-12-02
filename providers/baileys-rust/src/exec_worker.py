@@ -191,19 +191,49 @@ def sandbox(op, archive, toolchain, vendor=None):
     return args
 
 
+def event(message):
+    print("MATTER_EXEC_EVENT=" + message, flush=True)
+
+
+def progress_line(raw):
+    # Never forward raw diagnostics, paths, arbitrary test stdout or environment.
+    line = raw.decode("utf-8", "replace").strip()
+    match = re.fullmatch(r"(Compiling|Checking|Downloading|Downloaded) ([a-zA-Z0-9_-]{1,60}) v([0-9][a-zA-Z0-9.+-]{0,30})", line)
+    if match:
+        return " ".join(match.groups())
+    match = re.fullmatch(r"running ([0-9]{1,7}) tests?", line)
+    if match:
+        return "Pruebas iniciadas: " + match.group(1)
+    match = re.fullmatch(r"test [a-zA-Z0-9_:]{1,100} \.\.\. (ok|FAILED|ignored)", line)
+    if match:
+        return "Prueba: " + match.group(1)
+    match = re.match(r"test result: (ok|FAILED)\. ([0-9]{1,7}) passed; ([0-9]{1,7}) failed; ([0-9]{1,7}) ignored;", line)
+    if match:
+        return "Resultado: %s aprobadas; %s fallidas; %s omitidas" % match.groups()[1:]
+    if re.match(r"^(warning|error)(?:\[[A-Z0-9]+\])?:", line):
+        return "Diagnostico Cargo: " + ("error" if line.startswith("error") else "warning")
+    if re.match(r"^Finished [a-z]+ profile", line):
+        return "Compilacion terminada"
+    return None
+
+
 def execute(args, log, output=None):
-    # Drain all output but retain at most one MiB, never send it to WhatsApp.
+    # Drain all output but retain at most one MiB. Emit only typed public events.
     with subprocess.Popen(args, env={"PATH": "/usr/bin:/bin"},
                           stdin=subprocess.DEVNULL,
                           stdout=output if output is not None else subprocess.PIPE,
                           stderr=subprocess.PIPE if output is not None else subprocess.STDOUT) as proc:
         stream = proc.stderr if output is not None else proc.stdout
         remaining = MIB
-        for chunk in iter(lambda: stream.read(65536), b""):
+        for chunk in iter(lambda: stream.readline(4096), b""):
             if remaining:
                 size = min(remaining, len(chunk))
                 log.write(chunk[:size])
                 remaining -= size
+            if chunk.endswith(b"\n"):
+                status = progress_line(chunk)
+                if status:
+                    event(status)
         return proc.wait()
 
 
@@ -211,6 +241,7 @@ def main(root, revision, snapshot, op):
     os.umask(0o077)
     if op not in OPS or not isolation_ready():
         return 65
+    event("Limites y privilegios verificados")
     try:
         if not re.fullmatch(r"[0-9a-f]{40}", revision):
             return 66
@@ -253,6 +284,7 @@ def main(root, revision, snapshot, op):
                 if private_file(vendor).st_size == 0:
                     return 66
             if op == "fetch" and cached:
+                event("Dependencias fijadas ya disponibles")
                 return 0
             if op not in {"fetch", "fmt"} and not cached:
                 return 67
@@ -271,11 +303,12 @@ def main(root, revision, snapshot, op):
                 command = sandbox(op, archive, toolchain,
                                   vendor if cached and op != "fmt" else None)
                 # Test namespace creation before Cargo; never fallback.
-                probe = command[:-4] + ["/usr/bin/true"]
+                probe = command[:-5] + ["/usr/bin/true"]
                 if subprocess.run(probe, env={"PATH": "/usr/bin:/bin"},
                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                   stderr=subprocess.DEVNULL).returncode != 0:
                     return 65
+                event("Sandbox verificado; iniciando Cargo")
                 log_path = temporary / "log"
                 with log_path.open("xb") as log:
                     if op == "fetch":
@@ -329,8 +362,12 @@ def self_test():
             self.assertNotIn("--bind", fetch)
             self.assertNotIn("/home", offline)
             self.assertNotIn("/run", offline)
-            self.assertEqual(offline[:-4][-1], "--")
+            self.assertEqual(offline[:-5][-1], "--")
             compile(INNER, "<sandbox>", "exec")
+            self.assertEqual(progress_line(b"running 42 tests\n"), "Pruebas iniciadas: 42")
+            self.assertEqual(progress_line(b"test a::b ... ok\n"), "Prueba: ok")
+            self.assertIsNone(progress_line(b"secret=/home/other/token\n"))
+            self.assertEqual(progress_line(b"error: /private/path\n"), "Diagnostico Cargo: error")
 
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(SecurityTests)
     return 0 if unittest.TextTestRunner().run(suite).wasSuccessful() else 1
