@@ -112,6 +112,7 @@ pub fn render_report_blocks(blocks: &[ReportBlock<'_>]) -> Option<String> {
             "Restart" => "restart",
             "Stop" => "stop",
             "Start" => "start",
+            "Status" => "status",
             "Set Update" => "update-settings",
             "Set Alerts" => "alert-settings",
             "Alerta" => "alert",

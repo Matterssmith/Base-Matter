@@ -241,11 +241,16 @@ impl WhatsAppControlBridge {
             let token = match action {
                 "stop" => "MATTER_RUNTIME_STOP_AUTHORIZED_V1",
                 "start" => "MATTER_RUNTIME_START_AUTHORIZED_V1",
+                "status" => "MATTER_RUNTIME_STATUS_AUTHORIZED_V1",
                 _ => bail!("Invalid runtime power request"),
             };
             let principal = if is_owner { self.config.owner_jid.as_str() } else { frame.actor_id.as_str() };
-            self.global_vault.as_ref().ok_or_else(|| anyhow!("Vault global authority unavailable"))?
-                .require_global_owner(principal)?;
+            // Read-only suspended status is available to the verified socket
+            // owner as well as every Vault global owner. Stop/Start stay global-only.
+            if action != "status" || !is_owner {
+                self.global_vault.as_ref().ok_or_else(|| anyhow!("Vault global authority unavailable"))?
+                    .require_global_owner(principal)?;
+            }
             if !self.replay.claim("whatsapp", &self.config.socket_id, &frame.message_id)? {
                 return Ok(WhatsAppBridgeOutcome::Duplicate);
             }

@@ -1007,8 +1007,10 @@ async fn handle(
     let Some(raw_text) = message_text(&message) else {
         return Ok(());
     };
+    let suspended = normal && runtime_pause::paused(&config.session_db);
+    let paused_status = suspended && matches!(raw_text.trim(), "=/>status" | "=/>estado");
     let direct_power = normal && matches!(raw_text.trim(), "=/>stop" | "=/>start");
-    if normal && runtime_pause::paused(&config.session_db) && !direct_power {
+    if suspended && !runtime_pause::allows_command(raw_text) {
         return Ok(());
     }
     let ui_probe_active = diagnostics.ui_probe_active(&chat, &sender, received_at);
@@ -1034,14 +1036,22 @@ async fn handle(
         contextual_help.as_ref().map(|context| context.family), ui_probe_active, replay.as_deref())? else {
         return Ok(());
     };
-    if direct_power {
-        let action = if raw_text.trim() == "=/>stop" { "stop" } else { "start" };
+    if direct_power || paused_status {
+        let action = if paused_status { "status" } else if raw_text.trim() == "=/>stop" { "stop" } else { "start" };
         frame.text = format!("\u{001f}matter-runtime-power:{action}");
         frame.signature = matter_baileys_rust::control::sign_frame(&frame, &config.bridge_key)?;
         let ack = deliver(config.bridge_addr, &frame, None, None, None).await;
-        let token = if action == "stop" { "MATTER_RUNTIME_STOP_AUTHORIZED_V1" } else { "MATTER_RUNTIME_START_AUTHORIZED_V1" };
+        let token = match action {
+            "status" => "MATTER_RUNTIME_STATUS_AUTHORIZED_V1",
+            "stop" => "MATTER_RUNTIME_STOP_AUTHORIZED_V1",
+            _ => "MATTER_RUNTIME_START_AUTHORIZED_V1",
+        };
         if !matches!(ack, Ok(ControlAck::AppliedWithMessage(value)) if value == token) {
             // Suspended runtime stays silent for unauthorized requests.
+            return Ok(());
+        }
+        if paused_status {
+            let _ = report_text(messages, &chat, "Status", "Estado: Suspendido (STOP)", false).await;
             return Ok(());
         }
         let title = if action == "stop" { "Stop" } else { "Start" };

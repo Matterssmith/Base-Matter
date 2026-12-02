@@ -137,7 +137,10 @@ impl WhatsAppControlIpc {
                     && output == "MATTER_RUNTIME_STOP_AUTHORIZED_V1"
                 || command == "start"
                     && frame.text == "\u{001f}matter-runtime-power:start"
-                    && output == "MATTER_RUNTIME_START_AUTHORIZED_V1" =>
+                    && output == "MATTER_RUNTIME_START_AUTHORIZED_V1"
+                || command == "status"
+                    && frame.text == "\u{001f}matter-runtime-power:status"
+                    && output == "MATTER_RUNTIME_STATUS_AUTHORIZED_V1" =>
             {
                 return (ControlIpcOutcome::Applied, Some(output));
             }

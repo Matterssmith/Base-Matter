@@ -7,6 +7,11 @@ fn marker(session: &Path) -> Result<PathBuf> {
     Ok(session.parent().ok_or_else(|| anyhow!("Missing private state"))?.join("runtime-paused"))
 }
 
+/// The only direct command families admitted while suspended.
+pub fn allows_command(text: &str) -> bool {
+    matches!(text.trim(), "=/>start" | "=/>stop" | "=/>status" | "=/>estado")
+}
+
 /// Fail closed on unreadable or suspicious state.
 pub fn paused(session: &Path) -> bool {
     let Ok(path) = marker(session) else { return true; };
@@ -45,6 +50,16 @@ pub fn set(session: &Path, suspend: bool) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pause_admits_only_direct_controls_and_owner_status() {
+        for text in ["=/>start", "=/>stop", "=/>status", "=/>estado"] {
+            assert!(allows_command(text));
+        }
+        for text in ["=/>ping", "=/>menu", "=/>eval", "=/>exec", "=/>execute", "=/>status --global", "=/>status --mod"] {
+            assert!(!allows_command(text));
+        }
+    }
+
     #[test]
     fn pause_persists_and_start_is_idempotent() {
         let dir = std::env::temp_dir().join(format!("matter-pause-{}", std::process::id()));
