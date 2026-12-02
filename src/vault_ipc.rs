@@ -690,8 +690,7 @@ impl VaultClient {
                 && (!matches!(
                     record,
                     "global-owner-check-v1" | "global-owner-check-v2" | "primary-owner-check-v1"
-                )
-                    || expected_revision.is_some()
+                ) || expected_revision.is_some()
                     || value.is_none_or(|identity| identity.len() > 256)))
             || (operation == "presentation_config"
                 && (record != "presentation-v1"
