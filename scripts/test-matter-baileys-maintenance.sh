@@ -3,6 +3,7 @@
 # Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 set -Eeuo pipefail
 umask 077
+bash -n "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/matter-baileys-maintenance.sh"
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)/matter-baileys-maintenance.sh"
 tmp="$(mktemp -d)"
 trap 'rm -rf -- "$tmp"' EXIT
@@ -82,6 +83,11 @@ printf '%s\n' 'private /home/example/token' 'MATTER_CARGO_FAILURE_DETAIL=TEST:1:
 printf '%s\n' 'MATTER_EVAL_BUNDLE_FAILED=/private/path' > "$recovery/update.log"
 [[ "$(stage_detail SNAPSHOT "$recovery/update.log" 2>&1)" == 'MATTER_UPDATE_DETAIL=EVAL_BUNDLE' ]]
 [[ -z "$(stage_detail BUILD "$recovery/update.log" 2>&1)" ]]
+# The full failure protocol must preserve both the candidate and the typed detail.
+printf '%s\n' 'MATTER_CARGO_FAILURE_DETAIL=RUSTC:E0432' 'MATTER_CARGO_FAILURE_DETAIL=RUSTC:E0432/private' > "$recovery/update.log"
+code=0
+failure="$(stage_failure BUILD "$new" 101 2>&1)" || code=$?
+[[ "$code" == 101 && "$failure" == "$(printf 'MATTER_UPDATE_FAILURE=BUILD:%s\nMATTER_UPDATE_DETAIL=RUSTC:E0432' "$new")" ]]
 # Reproduce the Cargo per-unit layout observed on idkbot (no release/deps).
 python3 - "$target" <<'PYLAYOUT'
 import json, sys
