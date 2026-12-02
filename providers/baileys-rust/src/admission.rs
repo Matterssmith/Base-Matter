@@ -41,6 +41,51 @@ pub fn message_text(message: &WaMessage) -> Option<&str> {
     })
 }
 
+/// Explicit Eval replies use quoted code, never quoted identity or authority.
+/// A command with inline code always wins; bare commands without a quote are help.
+pub fn eval_reply_command(message: &WaMessage, text: &str, chat: &str) -> Result<Option<String>> {
+    let words: Vec<_> = text.split_whitespace().collect();
+    let engine = match words.as_slice() {
+        ["=/>eval"] | ["=/>eval", "rust"] => "rust",
+        ["=/>eval", "js" | "javascript"] => "js",
+        _ => return Ok(None),
+    };
+    let Some(proto) = message.message.as_ref() else { return Ok(None); };
+    let Some(context) = proto.extended_text_message.as_ref().and_then(|ext| ext.context_info.as_ref()) else {
+        return Ok(None);
+    };
+    if context.quoted_message.is_none() && context.stanza_id.is_none() {
+        return Ok(None);
+    }
+    if proto.protocol_message.is_some() || proto.edited_message.is_some()
+        || context.remote_jid.as_deref().is_some_and(|remote| remote != chat)
+        || !context.stanza_id.as_deref().is_some_and(|id| !id.is_empty() && id.len() <= 256 && !id.chars().any(char::is_control)) {
+        anyhow::bail!("Cita Eval no válida en este chat");
+    }
+    let quoted = context.quoted_message.as_ref().ok_or_else(|| anyhow::anyhow!("Cita Eval sin código"))?;
+    if quoted.protocol_message.is_some() || quoted.edited_message.is_some() || crate::ui::response_content(quoted).is_some() {
+        anyhow::bail!("Eval requiere texto original, no una edición ni selección");
+    }
+    let content = quoted.conversation.as_deref().or_else(|| {
+        quoted.extended_text_message.as_ref().and_then(|ext| ext.text.as_deref())
+    }).ok_or_else(|| anyhow::anyhow!("Eval requiere un mensaje de texto con código"))?;
+    let mut code = content.trim();
+    // Optional WhatsApp triple-backtick monospace wrapper. The explicit engine
+    // wins; only strip a recognized fence label, never infer an engine from it.
+    if let Some(inner) = code.strip_prefix("\u{0060}\u{0060}\u{0060}").and_then(|s| s.strip_suffix("\u{0060}\u{0060}\u{0060}")) {
+        code = inner.trim();
+        if let Some((label, body)) = code.split_once('\n') {
+            if matches!(label.trim(), "rust" | "rs" | "js" | "javascript") {
+                code = body.trim();
+            }
+        }
+    }
+    if code.is_empty() || code.len() > 4000 || code.contains('\0') || code.starts_with("=/>") {
+        anyhow::bail!("Cita Eval vacía, demasiado larga o no contiene código directo");
+    }
+    Ok(Some(format!("=/>eval {engine} {code}")))
+}
+
 /// Match the former whatsapp-rust help reply protocol. The quoted text
 /// is metadata for help, never a command to execute.
 pub fn help_from_quote(message: &WaMessage, text: &str, chat: &str) -> Option<String> {
@@ -285,6 +330,46 @@ mod tests {
         assert!(!group_admin("12345678909999@lid", &[participant.clone()]));
         participant.admin = None;
         assert!(!group_admin(sender, &[participant]));
+    }
+
+    #[test]
+    fn eval_replies_preserve_engine_and_code_without_granting_authority() {
+        use baileys_rs::proto::{Message, ContextInfo, message::ExtendedTextMessage};
+        let chat = "120363123456789@g.us";
+        let message = |quoted: &str, remote: &str, id: &str| WaMessage {
+            message: Some(Message {
+                extended_text_message: Some(ExtendedTextMessage {
+                    text: Some("=/>eval".into()),
+                    context_info: Some(ContextInfo {
+                        remote_jid: Some(remote.into()),
+                        stanza_id: Some(id.into()),
+                        quoted_message: Some(Message {
+                            conversation: Some(quoted.into()),
+                            ..Default::default()
+                        }.into()),
+                        ..Default::default()
+                    }.into()),
+                    ..Default::default()
+                }.into()),
+                ..Default::default()
+            }.into()),
+            ..Default::default()
+        };
+        let original = message("let x = 2;\nx + 2", chat, "code-1");
+        assert_eq!(eval_reply_command(&original, "=/>eval", chat).unwrap().as_deref(), Some("=/>eval rust let x = 2;\nx + 2"));
+        assert_eq!(eval_reply_command(&original, "=/>eval rust", chat).unwrap().as_deref(), Some("=/>eval rust let x = 2;\nx + 2"));
+        assert_eq!(eval_reply_command(&original, "=/>eval js", chat).unwrap().as_deref(), Some("=/>eval js let x = 2;\nx + 2"));
+        assert_eq!(eval_reply_command(&original, "=/>eval javascript", chat).unwrap().as_deref(), Some("=/>eval js let x = 2;\nx + 2"));
+        assert!(eval_reply_command(&original, "=/>eval js 2+2", chat).unwrap().is_none());
+        assert!(eval_reply_command(&original, "=/>eval engines", chat).unwrap().is_none());
+        assert!(eval_reply_command(&original, "=/>exec", chat).unwrap().is_none());
+        assert!(eval_reply_command(&WaMessage::default(), "=/>eval", chat).unwrap().is_none());
+        assert!(eval_reply_command(&original, "=/>eval", "other@g.us").is_err());
+        assert!(eval_reply_command(&message("2+2", chat, ""), "=/>eval", chat).is_err());
+        assert!(eval_reply_command(&message("=/>restart", chat, "id"), "=/>eval", chat).is_err());
+        assert!(eval_reply_command(&message(&"x".repeat(4001), chat, "id"), "=/>eval", chat).is_err());
+        let fenced = "\u{0060}\u{0060}\u{0060}js\nreturn 4;\n\u{0060}\u{0060}\u{0060}";
+        assert_eq!(eval_reply_command(&message(fenced, chat, "id"), "=/>eval js", chat).unwrap().as_deref(), Some("=/>eval js return 4;"));
     }
 
     #[test]

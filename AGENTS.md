@@ -1,3 +1,7 @@
+## 2026-12-02 — Eval por respuesta a código
+
+Los comandos exactos =/>eval (Rust predeterminado), =/>eval rust y =/>eval js (alias javascript) aceptan texto original citado en el mismo chat; el código inline tiene prioridad y sin cita muestran ayuda. La cita exige ID de mensaje, rechaza edición, selecciones, comandos citados, NUL, texto vacío o más de 4000 bytes. Se admite envoltura de triple acento grave, sin inferir motor. El código resuelto se firma con la identidad del remitente del comando antes de IPC y solo se ejecuta tras autorización Vault y anti-replay; el autor de la cita no concede permisos. Se conserva aislamiento y sesión. Regresiones añadidas para los tres motores/alias, citas ajenas, límites y prioridad inline. CI de 6037e7a: pruebas y formato del núcleo y proveedor offline aprobados; gate documental falló por DEVELOPMENT_STATUS.md, incluido en esta revisión. CI y prueba real de la nueva revisión pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-02 — Formato de autorización IPC
 
 CI job 143636798568 detectó únicamente el salto de línea del guard owner_check en src/vault_ipc.rs. Se aplica el diff exacto de rustfmt; no se cambia la lógica de autorización, Eval ni Exec. El adaptador local JavaScript fue probado con Node 22 para aritmética, await, el fragmento AIRich y rechazo de otro destino, sin afirmar aislamiento o entrega reales. CI y prueba en idkbot pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

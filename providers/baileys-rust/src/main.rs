@@ -1016,6 +1016,15 @@ async fn handle(
         contextual_help.as_ref().map(|context| context.family), ui_probe_active)? else {
         return Ok(());
     };
+    // Bind quoted code to the authenticated sender's signed command before IPC.
+    // Invalid quote errors are reported only after the normal Eval authorization.
+    let eval_reply = if normal {
+        matter_baileys_rust::admission::eval_reply_command(&message, text, &chat)
+    } else { Ok(None) };
+    if let Ok(Some(resolved)) = &eval_reply {
+        frame.text = resolved.clone();
+        frame.signature = matter_baileys_rust::control::sign_frame(&frame, &config.bridge_key)?;
+    }
     // Restore group activation attestation from the legacy provider.
     // Only exact commands, same-chat quotes and fresh group metadata qualify.
     if normal && chat.ends_with("@g.us") && matter_baileys_rust::admission::group_bot_command(text) {
@@ -1178,11 +1187,15 @@ async fn handle(
             tokio::task::spawn_blocking(move || terminal::run(&arguments, tx)
                 .map(|report| eval::Outcome { report, sent: None }))
         } else {
-            let code = text.strip_prefix("=/>eval").unwrap_or_default().trim().to_owned();
+            let code = frame.text.strip_prefix("=/>eval").unwrap_or_default().trim().to_owned();
             let messages = Arc::clone(messages);
             let chat = chat.clone();
             let message = message.clone();
-            tokio::spawn(async move { eval::run(&messages, &chat, &message, &code, html, buttons, tx).await })
+            tokio::spawn(async move {
+                // Do not fall back to help or execute another message when the quote is invalid.
+                eval_reply?;
+                eval::run(&messages, &chat, &message, &code, html, buttons, tx).await
+            })
         };
         *developer = Some(DeveloperJob {
             target: MaintenanceTarget { chat: chat.clone(), key, processing, plain, operation: command.into(), previous: active_revision(), started_ms: unix_ms() },

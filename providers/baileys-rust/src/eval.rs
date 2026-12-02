@@ -443,8 +443,8 @@ pub async fn run(messages: &MessagesSocket, chat: &str, original: &WaMessage, co
     let (engine, code) = engine_command(code);
     if code.is_empty() {
         let report = match engine {
-            Engine::Rust => "Motor: Rust nativo\nUso: =/>eval <Rust>\nEjemplo: =/>eval api::help()\nAlternativa: =/>eval js <JavaScript>\nMotores: =/>eval engines\nÁmbito: chat actual; aislamiento requerido",
-            Engine::JavaScript => "Motor: JavaScript (Node.js aislado)\nUso: =/>eval js <expresión o bloque>\nEjemplo: =/>eval js 2+2\nAIRich: adaptador local de sección HTML; sin socket real",
+            Engine::Rust => "Motor: Rust nativo\nUso: =/>eval <Rust>\nEjemplo: =/>eval api::help()\nAlternativa: =/>eval js <JavaScript>\nMotores: =/>eval engines\nResponde a un mensaje con código usando =/>eval, =/>eval rust o =/>eval js\nÁmbito: chat actual; aislamiento requerido",
+            Engine::JavaScript => "Motor: JavaScript (Node.js aislado)\nUso: =/>eval js <expresión o bloque>\nEjemplo: =/>eval js 2+2\nO responde a un mensaje con código usando =/>eval js\nAIRich: adaptador local de sección HTML; sin socket real",
         };
         return Ok(Outcome { report: report.into(), sent: None });
     }

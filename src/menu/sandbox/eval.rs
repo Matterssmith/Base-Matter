@@ -11,6 +11,9 @@ pub const COMMAND: CommandSpec = CommandSpec {
         "eval rust <codigo>",
         "eval js <codigo>",
         "eval engines",
+        "eval (reply)",
+        "eval rust (reply)",
+        "eval js (reply)",
     ],
     implemented: true,
 };
