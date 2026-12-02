@@ -918,7 +918,7 @@ impl ControlDispatcher {
                             "🧪 Prueba de tarjeta ButtonsRow",
                             "Ejemplo de prueba con tres botones: Audio, MP4, Enlace.",
                             "No descarga archivos ni ejecuta código.",
-                            "El cliente puede ocultar botones clásicos antiguos.",
+                            "La visualización depende de la compatibilidad del cliente.",
                         ]
                         .join("\n"),
                         ["test", "html", "native"] => "Prueba HTML nativa autorizada.".to_owned(),
