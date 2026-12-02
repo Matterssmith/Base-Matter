@@ -84,6 +84,8 @@ struct Policy {
     #[serde(default)]
     reconnect_socket: bool,
     #[serde(default)]
+    reconnect_reaction: Option<bool>,
+    #[serde(default)]
     reconnect_chats: BTreeMap<String, Option<bool>>,
     // Read the previous preference without exposing or honoring it.
     #[serde(default, rename = "inactive", skip_serializing)]
@@ -99,6 +101,7 @@ impl Default for Policy {
             denied: Mode::Reaction,
             error: Mode::Reaction,
             reconnect_socket: false,
+            reconnect_reaction: None,
             reconnect_chats: BTreeMap::new(),
             _legacy_inactive: None,
         }
@@ -161,6 +164,7 @@ pub fn configure(session: &Path, command: &str) -> Result<String> {
             policy.admission = mode;
             policy.denied = mode;
             policy.error = mode;
+            policy.reconnect_reaction = None;
         }
         ["=/>set", "alerts", kind, value] => {
             let mode = Mode::parse(value)?;
@@ -237,6 +241,14 @@ pub fn reconnect_allowed(session: &Path, chat: &str) -> bool {
     read(session).is_ok_and(|policy| reconnect_enabled(&policy, chat))
 }
 
+fn reaction_enabled(policy: &Policy) -> bool {
+    policy.reconnect_reaction.unwrap_or(policy.success.unwrap_or(policy.error) == Mode::Reaction)
+}
+
+pub fn reconnect_reaction_allowed(session: &Path) -> bool {
+    read(session).is_ok_and(|policy| reaction_enabled(&policy))
+}
+
 fn state(value: bool) -> &'static str { if value { "on" } else { "off" } }
 
 pub fn reconnect_summary(session: &Path, chat: &str) -> Result<String> {
@@ -247,7 +259,9 @@ pub fn reconnect_summary(session: &Path, chat: &str) -> Result<String> {
         Some(None) => "inherit",
         None => "off (sin activar)",
     };
-    Ok(format!("Reconexión · chat: {configured} (efectivo: {})\nReconexión · socket (chats inscritos): {}",
+    Ok(format!("Reconexión · reacción del socket: {} ({}; {})\nReconexión · mensaje del chat: {configured} (efectivo: {})\nReconexión · mensaje del socket (chats inscritos): {}",
+        state(reaction_enabled(&policy)), if policy.reconnect_reaction.is_none() { "hereda alertas de éxito" } else { "explícito" },
+        matter_baileys_rust::classic_template::alert_emoji("reconnect"),
         state(reconnect_enabled(&policy, chat)), state(policy.reconnect_socket)))
 }
 
@@ -259,12 +273,23 @@ pub fn configure_reconnect(session: &Path, chat: &str, command: &str) -> Result<
     let mut policy = read(session)?;
     let mut scope = None;
     let mut action = None;
-    for token in command.split_whitespace().skip(3) {
+    let mut tokens = command.split_whitespace().skip(3).peekable();
+    let reaction = tokens.peek() == Some(&"reaction");
+    if reaction || tokens.peek() == Some(&"message") { tokens.next(); }
+    for token in tokens {
         match token {
             "--chat" | "--socket" | "--mod" if scope.is_none() => scope = Some(token),
             "on" | "off" | "inherit" if action.is_none() => action = Some(token),
             _ => bail!("Uso: =/>set alerts reconnect [on|off|inherit] [--chat|--socket]"),
         }
+    }
+    if reaction {
+        if scope == Some("--chat") { bail!("La reacción de reconexión es del socket"); }
+        if let Some(action) = action {
+            policy.reconnect_reaction = match action { "on" => Some(true), "off" => Some(false), _ => None };
+            save(session, &policy)?;
+        }
+        return reconnect_summary(session, chat);
     }
     if let Some(action) = action {
         if matches!(scope, Some("--socket" | "--mod")) {
@@ -341,6 +366,27 @@ mod tests {
         assert!(!reconnect_allowed(&session, a));
         assert!(configure_reconnect(&session, c, "=/>set alerts reconnect --global on").is_err());
         assert!(configure_reconnect(&session, "status@broadcast", "=/>set alerts reconnect on").is_err());
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn reconnect_reaction_follows_alerts_and_message_is_independent() {
+        let dir = std::env::temp_dir().join(format!("matter-reaction-reconnect-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        let session = dir.join("session.db");
+        let chat = "120123456789@g.us";
+        assert!(reconnect_reaction_allowed(&session));
+        assert!(!reconnect_allowed(&session, chat));
+        configure(&session, "=/>set alerts off").unwrap();
+        assert!(!reconnect_reaction_allowed(&session));
+        configure_reconnect(&session, chat, "=/>set alerts reconnect reaction on").unwrap();
+        assert!(reconnect_reaction_allowed(&session));
+        configure_reconnect(&session, chat, "=/>set alerts reconnect message on").unwrap();
+        configure_reconnect(&session, chat, "=/>set alerts reconnect reaction off").unwrap();
+        assert!(!reconnect_reaction_allowed(&session));
+        assert!(reconnect_allowed(&session, chat));
+        configure(&session, "=/>set alerts reaction").unwrap();
+        assert!(reconnect_reaction_allowed(&session));
         fs::remove_dir_all(dir).unwrap();
     }
 

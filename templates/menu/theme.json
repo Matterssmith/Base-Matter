@@ -156,6 +156,7 @@
     "alert-emojis": {
       "processing": "💭",
       "success": "✅",
+      "reconnect": "☑️",
       "warning": "⚠️",
       "error": "❌"
     },

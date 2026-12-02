@@ -8,6 +8,7 @@ mod response_help;
 mod eval;
 mod terminal;
 mod live_progress;
+mod reconnect_targets;
 use live_progress::send_text;
 
 use anyhow::{anyhow, bail, Result};
@@ -1509,6 +1510,7 @@ async fn run() -> Result<u8> {
     // canonical UI flags into the provider-specific flags.
     let html = !matches!(env::var("MATTER_WA_BAILEYS_HTML_PILOT").as_deref(), Ok("0" | "off" | "false"));
     let buttons = !matches!(env::var("MATTER_WA_BAILEYS_BUTTONS_PILOT").as_deref(), Ok("0" | "off" | "false"));
+    let mut recent = reconnect_targets::Recent::load(&config.session_db).unwrap_or_default();
     let mut opened = false;
     let mut update_job: Option<UpdateJob> = None;
     let mut developer_job: Option<DeveloperJob> = None;
@@ -1598,14 +1600,22 @@ async fn run() -> Result<u8> {
                                     println!("MATTER_BAILEYS=CONNECTED_NORMAL");
                                     if first_open {
                                         let targets = command_alerts::reconnect_targets(&config.session_db);
-                                        if !targets.is_empty() {
+                                        let reactions = if command_alerts::reconnect_reaction_allowed(&config.session_db) {
+                                            recent.targets(unix_ms())
+                                        } else { Vec::new() };
+                                        if !targets.is_empty() || !reactions.is_empty() {
                                             let messages = Arc::clone(&messages);
                                             let session = config.session_db.clone();
                                             tokio::spawn(async move {
+                                                let emoji = classic_template::alert_emoji("reconnect");
+                                                for (chat, key) in reactions {
+                                                    if !command_alerts::reconnect_reaction_allowed(&session) { break; }
+                                                    let _ = send_alert_reaction(&messages, &chat, &key, emoji, None).await;
+                                                }
                                                 for chat in targets {
                                                     if !command_alerts::reconnect_allowed(&session, &chat) { continue; }
                                                     let result = send_text(&messages, &chat,
-                                                        AnyMessageContent::Text(AlertKind::Success.emoji().to_owned()),
+                                                        AnyMessageContent::Text(emoji.to_owned()),
                                                         MessageGenerationOptions::default()).await;
                                                     if result.is_ok() {
                                                         println!("MATTER_BAILEYS_RECONNECT_NOTICE=SDK_RETURNED; RENDER_UNVERIFIED");
@@ -1694,8 +1704,23 @@ async fn run() -> Result<u8> {
                         ).await;
                     }
                     if let RecvEvent::MessageUpsert { message, is_offline } = event {
+                        // Original incoming text only; never store command bodies, offline history,
+                        // our own edits, reactions, status broadcasts or unverified keys.
+                        let target = if normal && !is_offline && message.key.from_me == Some(false)
+                            && message_text(&message).is_some_and(|text| !text.trim().is_empty() && text != "\u{2800}") {
+                            let raw = message.key.remote_jid.as_deref().unwrap_or_default();
+                            let chat = if valid_test_group(raw) { Some(raw.to_owned()) }
+                                else { matter_baileys_rust::admission::canonical_user(raw) };
+                            chat.and_then(|chat| reaction_target(&message, &chat).map(|key| (chat, key)))
+                        } else { None };
                         if handle(&messages, &config, message, is_offline, html, buttons, test_group.as_deref(), normal, &mut diagnostics, &mut update_job, &mut developer_job, pending_activation.is_some(), &mut restart_code).await.is_err() {
                             eprintln!("MATTER_BAILEYS_COMMAND=REJECTED_OR_UNCERTAIN");
+                        }
+                        if let Some((chat, key)) = target {
+                            recent.observe(&chat, &key, unix_ms());
+                            if recent.save(&config.session_db).is_err() {
+                                eprintln!("MATTER_BAILEYS_RECONNECT_TARGET=NOT_PERSISTED");
+                            }
                         }
                         if restart_code != 0 { break Ok(()); }
                     }

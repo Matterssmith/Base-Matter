@@ -792,7 +792,10 @@ impl WhatsAppControlBridge {
             let reconnect = if words.get(2) == Some(&"reconnect") {
                 let mut scope = None;
                 let mut action = None;
-                for token in words.iter().skip(3).copied() {
+                let mut tokens = words.iter().skip(3).copied().peekable();
+                let reaction = tokens.peek() == Some(&"reaction");
+                if reaction || tokens.peek() == Some(&"message") { tokens.next(); }
+                for token in tokens {
                     match token {
                         "--chat" | "--socket" | "--mod" if scope.is_none() => scope = Some(token),
                         "--global" => bail!("Alertas globales de reconexión requieren integración Vault; no se modificó la configuración"),
@@ -800,7 +803,10 @@ impl WhatsAppControlBridge {
                         _ => bail!("Uso: =/>set alerts reconnect [on|off|inherit] [--chat|--socket]"),
                     }
                 }
-                if matches!(scope, Some("--mod" | "--socket")) && action == Some("inherit") {
+                if reaction && scope == Some("--chat") {
+                    bail!("La reacción de reconexión es del socket");
+                }
+                if !reaction && matches!(scope, Some("--mod" | "--socket")) && action == Some("inherit") {
                     bail!("El socket solo admite on/off");
                 }
                 true
