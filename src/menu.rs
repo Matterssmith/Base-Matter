@@ -724,7 +724,7 @@ fn full_help_note(name: &str, language: Language) -> &'static str {
         ("anti", false) => "«anti» inspects the group, «anti --mod» this socket, «anti --global» the unconfigured global factory baseline. Only «set anti» writes. No automatic moderation.",
         ("anti link", true) => "Protección única de dominios: configura la lista con «set anti link». Actívala aparte; detección de solo lectura.",
         ("anti link", false) => "Single domain filter: configure with «set anti link». Enable separately; detection remains read-only.",
-        ("help", true) => "También puedes responder a un mensaje con un comando escribiendo «=/>help». Se interpreta como consulta de ayuda, nunca como ejecución.",
+        ("help", true) => "Responde al mensaje que contiene el comando con «=/>help» para consultar su ficha general. Responde a una respuesta reciente del bot Baileys para obtener ayuda específica de sus argumentos registrados. No se vuelve a ejecutar el comando ni se conservan argumentos privados.",
         ("help", false) => "You can also reply to a message containing a command with «=/>help». Quoted commands are never executed.",
         ("register", true) => "Registro voluntario, aún sin alta real en Vault. El acceso invitado a funciones básicas no exige identificación civil.",
         ("register", false) => "Optional enrollment; Vault account creation is not live. Basic guest features require no civil ID.",
@@ -756,7 +756,8 @@ fn help_usage(language: Language) -> String {
     [
         title,
         "=/>help <comando>",
-        "Responde a un mensaje con un comando escribiendo =/>help",
+        "Responde a un mensaje con un comando escribiendo =/>help (ayuda general).",
+        "En Baileys, responde a una respuesta reciente del bot con =/>help (ayuda específica cuando esté registrada).",
         "=/>help <categoria>",
         "=/>help <categoria> <pagina>",
         "=/>help all",

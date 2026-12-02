@@ -4,6 +4,7 @@
 mod command_alerts;
 mod console;
 mod maintenance_report;
+mod response_help;
 
 use anyhow::{anyhow, bail, Result};
 use command_alerts::{Kind as AlertKind, Mode as AlertMode};
@@ -17,7 +18,7 @@ use baileys_rs::{
     },
 };
 use matter_baileys_rust::{
-    admission::{admit_text, message_text},
+    admission::{admit_text_with_help, message_text},
     classic_template,
     control::{Config, ControlAck, SessionLease},
     ipc::deliver,
@@ -78,6 +79,7 @@ async fn send_pong(
     chat: &str,
     mode: PingMode,
     plain: bool,
+    text: &str,
     received_at: Instant,
     socket: Duration,
     trace: &console::Trace,
@@ -95,6 +97,16 @@ async fn send_pong(
         "TEXTO", Duration::from_secs(20),
         messages.send_message(chat, AnyMessageContent::Text(body), MessageGenerationOptions::default()),
     ).await?.map_err(|_| anyhow!("Baileys ping send rejected"))?;
+    let effective = if text.split_whitespace().count() == 1 {
+        match mode {
+            PingMode::Quick => "=/>ping quick",
+            PingMode::Total => "=/>ping 1",
+            PingMode::General => "=/>ping 2",
+            PingMode::Advanced => "=/>ping 3",
+            PingMode::Detail => "=/>ping 4",
+        }
+    } else { text };
+    response_help::remember(chat, effective, &sent);
     let send_finished = Instant::now();
     if mode == PingMode::Quick {
         return Ok(());
@@ -505,9 +517,10 @@ fn request_maintenance(config: &Config, target: &MaintenanceTarget) -> Result<()
     Ok(())
 }
 
-async fn maintenance_reply(messages: &MessagesSocket, chat: &str, body: String) -> Result<()> {
-    timeout(Duration::from_secs(20), messages.send_message(chat, AnyMessageContent::Text(body), MessageGenerationOptions::default())).await?
+async fn maintenance_reply(messages: &MessagesSocket, chat: &str, body: String, command: &str) -> Result<()> {
+    let sent = timeout(Duration::from_secs(20), messages.send_message(chat, AnyMessageContent::Text(body), MessageGenerationOptions::default())).await?
         .map_err(|_| anyhow!("Maintenance report send rejected"))?;
+    response_help::remember(chat, command, &sent);
     Ok(())
 }
 
@@ -515,7 +528,11 @@ async fn report_text(messages: &MessagesSocket, chat: &str, title: &str, body: &
     // Maintenance has its own official Matter frame, independent of menu style.
     let plain = plain && !matches!(title, "Update" | "Restart" | "Reload");
     let text = maintenance_report::styled(title, body, plain)?;
-    maintenance_reply(messages, chat, text).await
+    let command = match title {
+        "Update" => "=/>update", "Restart" => "=/>restart", "Reload" => "=/>reload",
+        "Set Update" => "=/>set update", _ => "",
+    };
+    maintenance_reply(messages, chat, text, command).await
 }
 
 fn clear_pending(config: &Config) {
@@ -611,7 +628,7 @@ async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: M
         command_alert(messages, config, &target.chat, &target.key, AlertKind::Error, &mut target.processing, None).await;
         return 0;
     }
-    let sent = match body { Ok(body) => maintenance_reply(messages, &target.chat, body).await.is_ok(), Err(_) => false };
+    let sent = match body { Ok(body) => maintenance_reply(messages, &target.chat, body, "=/>update").await.is_ok(), Err(_) => false };
     if activate == 0 {
         command_alert(messages, config, &target.chat, &target.key, if sent { kind } else { AlertKind::Error }, &mut target.processing, None).await;
     }
@@ -679,7 +696,7 @@ async fn report_restart(messages: &MessagesSocket, config: &Config) -> Result<()
             update.body.replacen("Estado: Código actualizado", "Estado: Fallido", 1)
         };
         match maintenance_report::update_message(&update_body, Some("Integridad: OK\nPruebas: OK"), &action, false) {
-            Ok(message) => maintenance_reply(messages, &target.chat, message).await.is_ok(),
+            Ok(message) => maintenance_reply(messages, &target.chat, message, "=/>update").await.is_ok(),
             Err(_) => false,
         }
     } else {
@@ -729,7 +746,9 @@ async fn handle(
     if (!normal && !pilot_readonly(text)) || (chat.ends_with("@g.us") && text.split_whitespace().next() == Some("=/>vault")) {
         return Ok(());
     }
-    let Some(frame) = admit_text(config, &message, false, &pn, lid.as_deref())? else {
+    let contextual_help = response_help::lookup(&message, text, &chat);
+    let Some(frame) = admit_text_with_help(config, &message, false, &pn, lid.as_deref(),
+        contextual_help.as_ref().map(|context| context.family))? else {
         return Ok(());
     };
     let trace = console::Trace::new(received_at);
@@ -822,12 +841,12 @@ async fn handle(
         }
         if is_alert_config {
             let body = command_alerts::configure(&config.session_db, &frame.text)?;
-            trace.send("TEXTO", Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Text(body), MessageGenerationOptions::default())).await?.map_err(|_| anyhow!("Alert configuration reply rejected"))?;
+            response_help::send(&trace, &chat, text, "TEXTO", Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Text(body), MessageGenerationOptions::default())).await?.map_err(|_| anyhow!("Alert configuration reply rejected"))?;
             return Ok(AlertKind::Success);
         }
     if let Some(mode) = effective_ping_mode(text, level) {
         if matches!(ack, ControlAck::Applied) {
-            send_pong(messages, &chat, mode, plain, received_at, ipc_elapsed, &trace).await?;
+            send_pong(messages, &chat, mode, plain, text, received_at, ipc_elapsed, &trace).await?;
             return Ok(AlertKind::Success);
         }
         return Ok(AlertKind::Admission);
@@ -839,6 +858,13 @@ async fn handle(
         _ => return Ok(AlertKind::Admission),
     };
 
+    if let Some(context) = contextual_help {
+        let report = context.render(&body);
+        response_help::send(&trace, &chat, text, "TEXTO", Duration::from_secs(20), messages.send_message(&chat,
+            AnyMessageContent::Text(report), MessageGenerationOptions::default())).await?.map_err(|_| anyhow!("Contextual help send rejected"))?;
+        return Ok(AlertKind::Success);
+    }
+
     // A manual text ACK is not evidence of a button press. Confirm source
     // only from a recognized protocol response, after signed IPC admission.
     if let ["=/>test", "ack", selection] = frame.text.split_whitespace().collect::<Vec<_>>().as_slice() {
@@ -849,7 +875,7 @@ async fn handle(
             let origin = if interactive { "Pulsación interactiva recibida y autorizada." }
                 else { "Prueba manual autorizada; no demuestra una pulsación." };
             let report = format!("🧪 ACK {selection}\n{origin}");
-            trace.send("TEXTO", Duration::from_secs(20), messages.send_message(&chat,
+            response_help::send(&trace, &chat, text, "TEXTO", Duration::from_secs(20), messages.send_message(&chat,
                 AnyMessageContent::Text(report), MessageGenerationOptions::default())).await?.map_err(|_| anyhow!("Test ACK send rejected"))?;
             return Ok(AlertKind::Success);
         }
@@ -861,7 +887,7 @@ async fn handle(
     let legacy_row = text.split_whitespace().eq(["=/>test", "row", "legacy"]);
     if native_test || row_test || legacy_row {
         if !buttons {
-            trace.send("TEXTO", Duration::from_secs(20), messages.send_message(&chat,
+            response_help::send(&trace, &chat, text, "TEXTO", Duration::from_secs(20), messages.send_message(&chat,
                 AnyMessageContent::Text("Botones nativos desactivados en la configuración del socket.".into()),
                 MessageGenerationOptions::default())).await?.map_err(|_| anyhow!("UI diagnostic rejected"))?;
             return Ok(AlertKind::Admission);
@@ -873,14 +899,14 @@ async fn handle(
         } else {
             ("UI NATIVA", "UI_TEST", matter_baileys_rust::ui::native_ui_probe())
         };
-        let sent = match trace.send(label, Duration::from_secs(20), messages.send_message(
+        let sent = match response_help::send(&trace, &chat, text, label, Duration::from_secs(20), messages.send_message(
             &chat, AnyMessageContent::Raw(payload),
             MessageGenerationOptions::default(),
         )).await {
             Ok(Ok(sent)) => sent,
             outcome => {
                 let reason = if matches!(outcome, Err(_)) { "tiempo de espera agotado; envío incierto" } else { "el SDK rechazó el envío" };
-                let _ = trace.send("TEXTO", Duration::from_secs(20), messages.send_message(&chat,
+                let _ = response_help::send(&trace, &chat, text, "TEXTO", Duration::from_secs(20), messages.send_message(&chat,
                     AnyMessageContent::Text(format!("{label}: {reason}.")), MessageGenerationOptions::default())).await;
                 return Ok(AlertKind::Error);
             }
@@ -896,7 +922,7 @@ async fn handle(
         } else {
             "=/>test ack audio\n=/>test ack mp4\n=/>test ack link"
         };
-        let _ = trace.send("TEXTO", Duration::from_secs(20), messages.send_message(&chat,
+        let _ = response_help::send(&trace, &chat, text, "TEXTO", Duration::from_secs(20), messages.send_message(&chat,
             AnyMessageContent::Text(format!("{label}: SDK aceptó el envío; ACK y visualización sin verificar.\n\nPruebas manuales (un comando por mensaje):\n{manual}\n\nEl ACK manual no demuestra una pulsación.")),
             MessageGenerationOptions::default())).await;
         buttons_sent = true;
@@ -907,23 +933,23 @@ async fn handle(
     let wants_html = probe.is_some() || explicit_web || mode.as_deref() == Some("web");
     if wants_html {
         if !html {
-            let _ = trace.send("TEXTO", Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Text("HTML desactivado en la configuración del socket.".into()), MessageGenerationOptions::default())).await;
+            let _ = response_help::send(&trace, &chat, text, "TEXTO", Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Text("HTML desactivado en la configuración del socket.".into()), MessageGenerationOptions::default())).await;
             return Ok(AlertKind::Admission);
         }
         let sent = match probe {
             Some(HtmlProbe::Experimental) => {
                 let builder = AiRichBuilder::new().title("Matter-Bot").footer("Matterssmith")
                     .add_html_section(TEST_HTML, Vec::new());
-                trace.send("HTML TEST", Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Raw(build_html_message(&builder)), MessageGenerationOptions::default())).await
+                response_help::send(&trace, &chat, text, "HTML TEST", Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Raw(build_html_message(&builder)), MessageGenerationOptions::default())).await
             }
             Some(HtmlProbe::Native) => {
                 let builder = AiRichBuilder::new().title("Matter-Bot").footer("Matterssmith")
                     .add_native_html_section(TEST_HTML, "", Vec::new());
-                trace.send("HTML NATIVO", Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Raw(build_html_message(&builder)), MessageGenerationOptions::default())).await
+                response_help::send(&trace, &chat, text, "HTML NATIVO", Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Raw(build_html_message(&builder)), MessageGenerationOptions::default())).await
             }
             None => {
                 let builder = native_menu_builder(&body).ok_or_else(|| anyhow!("HTML menu rejected"))?;
-                trace.send("HTML MENU", Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Raw(build_html_message(&builder)), MessageGenerationOptions::default())).await
+                response_help::send(&trace, &chat, text, "HTML MENU", Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Raw(build_html_message(&builder)), MessageGenerationOptions::default())).await
             }
         };
         let (label, kind) = match sent {
@@ -942,7 +968,7 @@ async fn handle(
         if probe.is_some() || kind != AlertKind::HtmlUnverified {
             let variant = match probe { Some(HtmlProbe::Experimental) => "HTML experimental", Some(HtmlProbe::Native) => "HTML nativo", None => "Menú web" };
             let report = format!("{variant} · {label}");
-            let _ = trace.send("TEXTO", Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Text(report), MessageGenerationOptions::default())).await;
+            let _ = response_help::send(&trace, &chat, text, "TEXTO", Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Text(report), MessageGenerationOptions::default())).await;
         }
         return Ok(kind);
     }
@@ -950,7 +976,7 @@ async fn handle(
     if buttons && !explicit_classic && matches!(mode.as_deref(), Some("classic" | "matter" | "buttons")) {
         let cards = matter_baileys_rust::ui::navigation_cards(&body, mode.as_deref().unwrap_or("classic"), &items)?;
         for card in cards {
-            let sent = trace.send(
+            let sent = response_help::send(&trace, &chat, text, 
                 "BOTONES", Duration::from_secs(20),
                 messages.send_message(&chat, AnyMessageContent::Raw(card), MessageGenerationOptions::default()),
             ).await?.map_err(|_| anyhow!("Baileys native menu send rejected"))?;
@@ -964,7 +990,7 @@ async fn handle(
         buttons_sent = true;
         return Ok(AlertKind::Success);
     }
-    trace.send("TEXTO", Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Text(body), MessageGenerationOptions::default())).await?.map_err(|_| anyhow!("Baileys send rejected"))?;
+    response_help::send(&trace, &chat, text, "TEXTO", Duration::from_secs(20), messages.send_message(&chat, AnyMessageContent::Text(body), MessageGenerationOptions::default())).await?.map_err(|_| anyhow!("Baileys send rejected"))?;
     Ok(AlertKind::Success)
     }.await;
     if let Some(key) = &key {

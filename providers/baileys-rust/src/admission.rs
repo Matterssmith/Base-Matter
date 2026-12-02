@@ -74,6 +74,19 @@ pub fn admit_text(
     session_pn: &str,
     session_lid: Option<&str>,
 ) -> Result<Option<SignedFrame>> {
+    admit_text_with_help(config, message, is_offline, session_pn, session_lid, None)
+}
+
+/// A cached, verified outgoing response can select its help family.
+/// The resulting frame remains a read-only help query with normal authorization.
+pub fn admit_text_with_help(
+    config: &Config,
+    message: &WaMessage,
+    is_offline: bool,
+    session_pn: &str,
+    session_lid: Option<&str>,
+    response_family: Option<&str>,
+) -> Result<Option<SignedFrame>> {
     if is_offline {
         return Ok(None);
     }
@@ -116,7 +129,9 @@ pub fn admit_text(
     };
     // Ping levels are local presentation choices. Sign only the existing
     // canonical read-only command; keep the original text for local rendering.
-    let help = help_from_quote(message, text, &chat);
+    let help = response_family.filter(|_| matches!(text.trim(), "=/>help" | "=/>h" | "=/>ayuda"))
+        .map(|family| format!("=/>help --quoted {}", URL_SAFE_NO_PAD.encode(family)))
+        .or_else(|| help_from_quote(message, text, &chat));
     let text = if ping_request(text).is_some() {
         "=/>ping"
     } else if text.split_whitespace().eq(["=/>test", "row", "legacy"]) {
