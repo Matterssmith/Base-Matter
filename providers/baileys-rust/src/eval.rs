@@ -4,9 +4,10 @@ use anyhow::{anyhow, bail, Result};
 use baileys_rs::{
     socket::MessagesSocket,
     types::WaMessage,
-    utils::{build_interactive_message, AiRichBuilder, AnyMessageContent, InteractiveInput,
+    utils::{build_interactive_message, AnyMessageContent, InteractiveInput,
         MessageGenerationOptions, NativeButtonInput},
 };
+use matter_baileys_rust::rich_metadata;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::{
@@ -208,20 +209,9 @@ fn parse_js_output(output: &[u8]) -> Result<Evaluated> {
 
 // Only the exact HTML section family accepted by this adapter is forwarded.
 // No arbitrary protobuf, bot metadata, URLs, recipients or trust declarations.
+#[cfg(test)]
 fn valid_airich_section(section: &Value) -> bool {
-    let Some(html) = section.pointer("/view_model/primitive/payload").and_then(Value::as_str) else {
-        return false;
-    };
-    valid(html, 2048) && section == &json!({
-        "view_model": {
-            "__typename": "GenAISingleLayoutViewModel",
-            "primitive": {
-                "__typename": "FOAHtmlPrimitiveDemoDONOTUSE",
-                "trusted_sources": [],
-                "payload": html
-            }
-        }
-    })
+    rich_metadata::airich_html(section).is_some()
 }
 
 fn evaluate_js(code: &str, group: bool, progress: tokio::sync::mpsc::Sender<String>) -> Result<Evaluated> {
@@ -505,11 +495,14 @@ pub async fn run(messages: &MessagesSocket, chat: &str, original: &WaMessage, co
     let mut js_return = None;
     let (sent, family) = match action {
         Action::Airich { title, footer, section, result } => {
-            if !html_enabled || !valid(&title,128) || !valid(&footer,128)
-                || !valid_airich_section(&section) || result.len() > 1003 {
+            if !html_enabled || !valid(&title,128) || !valid(&footer,128) || result.len() > 1003 {
                 bail!("AIRich deshabilitado o sección no válida");
             }
-            let builder = AiRichBuilder::new().title(title).footer(footer).add_raw_section(section);
+            let html = rich_metadata::airich_html(&section)
+                .ok_or_else(|| anyhow!("Sección AIRich no válida"))?;
+            let builder = rich_metadata::html_builder(&title, &footer, html, None)
+                .bot_jid(opts.user_jid.clone().ok_or_else(|| anyhow!("Identidad del bot no disponible"))?);
+            if !rich_metadata::within_budget(&builder) { bail!("Presupuesto Rich excedido"); }
             let sent = tokio::time::timeout(Duration::from_secs(20),
                 messages.send_ai_rich(chat,&builder,opts)).await?
                 .map_err(|_| anyhow!("SDK Rust rechazó AIRich"))?;
@@ -517,22 +510,27 @@ pub async fn run(messages: &MessagesSocket, chat: &str, original: &WaMessage, co
             (sent, "HTML_TEST")
         }
         Action::Html { title, footer, html } => {
-            if !html_enabled || !valid(&title,128) || !valid(&footer,128) || !valid(&html,2048) {
+            if !html_enabled || !valid(&title,128) || !valid(&footer,128) || !valid(&html,rich_metadata::eval_html_limit()) {
                 bail!("HTML deshabilitado o parámetros no válidos");
             }
+            let builder = rich_metadata::html_builder(&title, &footer, &html, None)
+                .bot_jid(opts.user_jid.clone().ok_or_else(|| anyhow!("Identidad del bot no disponible"))?);
+            if !rich_metadata::within_budget(&builder) { bail!("Presupuesto Rich excedido"); }
             let sent = tokio::time::timeout(Duration::from_secs(20),
-                messages.send_ai_rich_html(chat,title,footer,html,opts)).await?
+                messages.send_ai_rich(chat,&builder,opts)).await?
                 .map_err(|_| anyhow!("SDK rechazó HTML"))?;
             (sent, "HTML_TEST")
         }
         Action::Native { title, footer, html, url, disclaimer } => {
-            if !html_enabled || !valid(&title,128) || !valid(&footer,128) || !valid(&html,2048)
+            if !html_enabled || !valid(&title,128) || !valid(&footer,128) || !valid(&html,rich_metadata::eval_html_limit())
                 || !valid(&url,256) || !url.starts_with("https://") || url.chars().any(char::is_whitespace)
                 || disclaimer.len()>128 || disclaimer.chars().any(char::is_control) {
                 bail!("HTML nativo deshabilitado o parámetros no válidos");
             }
-            let builder = AiRichBuilder::new().title(title).footer(footer).disclaimer(disclaimer)
-                .add_native_html_section(html,url,vec![]);
+            let builder = rich_metadata::html_builder(&title, &footer, &html, Some(&url))
+                .disclaimer(disclaimer)
+                .bot_jid(opts.user_jid.clone().ok_or_else(|| anyhow!("Identidad del bot no disponible"))?);
+            if !rich_metadata::within_budget(&builder) { bail!("Presupuesto Rich excedido"); }
             let sent = tokio::time::timeout(Duration::from_secs(20),
                 messages.send_ai_rich(chat,&builder,opts)).await?
                 .map_err(|_| anyhow!("SDK rechazó HTML nativo"))?;
