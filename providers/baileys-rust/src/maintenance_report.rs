@@ -49,18 +49,18 @@ pub fn short_activation_confirmation(
 ) -> (&'static str, bool) {
     match (state, operation) {
         ("restarted", "restart") if candidate == Some(active) && active != previous =>
-            ("✅ Reinicio completado. Cambios aplicados.", true),
+            ("Estado: Completado\nCambios: aplicados", true),
         ("reloaded", "reload") if active == previous =>
-            ("✅ Recarga completada. Código nuevo pendiente.", true),
+            ("Estado: Recargado\nCódigo nuevo: pendiente", true),
         ("failed" | "recovered", _) if active == previous =>
-            ("❌ Activación fallida. Versión anterior conservada.", false),
+            ("Estado: Fallido\nVersión anterior: conservada", false),
         ("failed" | "recovered", _) =>
-            ("❌ Activación fallida. Revisión activa distinta.", false),
+            ("Estado: Fallido\nVersión activa: distinta", false),
         ("interrupted", _) =>
-            ("⚠️ Activación interrumpida; resultado no confirmado.", false),
+            ("Estado: Interrumpido\nResultado: sin confirmar", false),
         ("reloaded", _) =>
-            ("⚠️ Recarga no confirmada.", false),
-        _ => ("⚠️ Reinicio no confirmado; cambios sin verificar.", false),
+            ("Estado: Recarga sin confirmar", false),
+        _ => ("Estado: Reinicio sin confirmar\nCambios: sin verificar", false),
     }
 }
 
@@ -261,7 +261,16 @@ mod tests {
         assert!(!notice.contains("Estado: Completado"));
         let (short, ok) = short_activation_confirmation("restarted", Some("candidate"), "candidate", "previous", "restart");
         assert!(ok);
-        assert_eq!(short, "✅ Reinicio completado. Cambios aplicados.");
+        assert_eq!(short, "Estado: Completado\nCambios: aplicados");
+        let frame = styled("Restart", short, false).unwrap();
+        assert!(frame.starts_with("╭─ 💠 𝗥𝗲𝘀𝘁𝗮𝗿𝘁\n"));
+        assert!(frame.contains("│·♪·╚[ Cambios: aplicados"));
+        assert!(frame.ends_with("╰───────────⟨ 🌀"));
+        assert_eq!(frame.lines().count(), 4);
+        let (failure, _) = short_activation_confirmation("recovered", Some("candidate"), "previous", "previous", "restart");
+        let frame = styled("Restart", failure, false).unwrap();
+        assert!(frame.contains("│·♪·╚[ Versión anterior: conservada"));
+        assert_eq!(frame.lines().count(), 4);
         assert!(!short_activation_confirmation("restarted", Some("candidate"), "previous", "previous", "restart").1);
         assert!(!short_activation_confirmation("restarted", None, "candidate", "previous", "restart").1);
         assert!(!short_activation_confirmation("recovered", Some("candidate"), "previous", "previous", "restart").1);

@@ -645,8 +645,11 @@ async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: M
             }
         }
         clear_pending(config);
-        let _ = maintenance_reply(messages, &target.chat,
-            "❌ Reinicio/recarga no iniciado. Código preparado; usa =/>restart.".into(), "=/>update").await;
+        let title = if activate == 77 { "Reload" } else { "Restart" };
+        if let Ok(report) = maintenance_report::styled(title,
+            "Estado: Fallido\nActivación: no iniciada\nCódigo: preparado; usa =/>restart", false) {
+            let _ = maintenance_reply(messages, &target.chat, report, "=/>update").await;
+        }
         command_alert(messages, config, &target.chat, &target.key, AlertKind::Error, &mut target.processing, None).await;
         return 0;
     }
@@ -717,7 +720,10 @@ async fn report_restart(messages: &MessagesSocket, config: &Config) -> Result<()
                 state.trim(), update.candidate.as_deref(), &revision, &target.previous, &target.operation,
             );
             kind = if verified { AlertKind::Success } else if matches!(state.trim(), "failed" | "recovered") { AlertKind::Error } else { AlertKind::Admission };
-            maintenance_reply(messages, &target.chat, confirmation.to_owned(), "=/>update").await.is_ok()
+            match maintenance_report::styled(title, confirmation, false) {
+                Ok(report) => maintenance_reply(messages, &target.chat, report, "=/>update").await.is_ok(),
+                Err(_) => false,
+            }
         } else {
         // Compatibility with an in-flight update produced by an older build,
         // which did not announce the joined report before restarting.
