@@ -20,7 +20,7 @@ use baileys_rs::{
     types::{ConnectionState, SocketConfig, SocketEvent, WaMessage, WaMessageKey},
     utils::{
         fetch_latest_wa_web_version, use_multi_file_auth_state, AnyMessageContent,
-        MessageGenerationOptions, ReactionInput, AiRichBuilder,
+        MessageGenerationOptions, ReactionInput,
     },
 };
 use matter_baileys_rust::{
@@ -29,7 +29,7 @@ use matter_baileys_rust::{
     control::{Config, ControlAck, SessionLease},
     ipc::deliver,
     ping::{effective_ping_mode, matter_ping_message, ping_request, plain_ping_message, PingMode, PingTiming},
-    html_probe, native_menu_builder, HtmlProbe,
+    html_probe, native_menu_builder, rich_metadata, HtmlProbe,
     session::{read_existing, verify_identity},
 };
 use std::{collections::VecDeque, env, path::PathBuf, sync::Arc, time::{Duration, Instant}};
@@ -1375,8 +1375,8 @@ async fn handle(
             let _ = response_help::send(&trace, &chat, text, "TEXTO", Duration::from_secs(20), send_text(messages, &chat, AnyMessageContent::Text("HTML desactivado en la configuración del socket.".into()), MessageGenerationOptions::default())).await;
             return Ok(AlertKind::Admission);
         }
-        // The probes reproduce LuferOS's README example verbatim at the
-        // SDK call boundary. Keep the production menu's builder separate.
+        // All live HTML paths share the bundled presentation schema.
+        // Bind only the authenticated identity, never the SDK default identity.
         let options = MessageGenerationOptions {
             user_jid: creds.me.as_ref().map(|m| m.id.clone()),
             quoted: Some(Box::new(message.clone())),
@@ -1385,28 +1385,23 @@ async fn handle(
         let sent = match probe {
             Some(HtmlProbe::Experimental) => {
                 println!("MATTER_BAILEYS_HTML_EXAMPLE=LUFEROS_DIRECT");
+                let builder = rich_metadata::html_builder("Panel del Bot", "Baileys-Rust",
+                    "<div><h2>Hola</h2><p>Tarjeta HTML en 1:1 y grupos</p></div>", None)
+                    .bot_jid(options.user_jid.clone().ok_or_else(|| anyhow!("Missing authenticated bot identity"))?);
+                if !rich_metadata::within_budget(&builder) { bail!("Rich budget exceeded"); }
                 response_help::send(
                     &trace, &chat, text, "HTML TEST", Duration::from_secs(20),
-                    messages.send_ai_rich_html(
-                        &chat,
-                        "Panel del Bot",
-                        "Baileys-Rust",
-                        "<div><h2>Hola</h2><p>Tarjeta HTML en 1:1 y grupos</p></div>",
-                        options,
-                    ),
+                    messages.send_ai_rich(&chat, &builder, options),
                 ).await
             }
             Some(HtmlProbe::Native) => {
                 println!("MATTER_BAILEYS_HTML_EXAMPLE=LUFEROS_NATIVE");
-                let builder = AiRichBuilder::new()
-                    .title("Vista Nativa HTML")
-                    .footer("Baileys-Rust Engine")
+                let builder = rich_metadata::html_builder("Vista Nativa HTML", "Baileys-Rust Engine",
+                    "<div style='padding:12px'><h3>Bot Card</h3><p>Prueba de presentación</p></div>",
+                    Some("https://github.com/LuferOS/Baileys-Rust"))
                     .disclaimer("Respuesta generada por bot")
-                    .add_native_html_section(
-                        "<div style='padding:12px'><h3>Bot Card</h3><p>Sin BadAck 479</p></div>",
-                        "https://github.com/LuferOS/Baileys-Rust",
-                        vec![],
-                    );
+                    .bot_jid(options.user_jid.clone().ok_or_else(|| anyhow!("Missing authenticated bot identity"))?);
+                if !rich_metadata::within_budget(&builder) { bail!("Rich budget exceeded"); }
                 response_help::send(
                     &trace, &chat, text, "HTML NATIVO", Duration::from_secs(20),
                     messages.send_ai_rich(&chat, &builder, options),
