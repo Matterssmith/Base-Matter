@@ -241,7 +241,6 @@ fn incoming_private_chat_can_read_but_cannot_change_any_policy() {
         "=/>bot --mod on",
         "=/>bot private off",
         "=/>set role 5215512345678 admin",
-        "=/>roles",
         "=/>menu nonexistent",
         "=/>menu other extra",
     ]
@@ -256,6 +255,18 @@ fn incoming_private_chat_can_read_but_cannot_change_any_policy() {
         WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension { command, output })
             if command == "status" && output.contains("Predeterminado general")
     ));
+    assert!(matches!(
+        bridge.ingest(&frame("public-roles", "=/>roles", READER, READER, false)).unwrap(),
+        WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension { command, output })
+            if command == "roles" && output.contains("user, co-owner")
+    ));
+    for (index, text) in ["=/>role", "=/>role 123456789012@lid"].iter().enumerate() {
+        assert!(matches!(
+            bridge.ingest(&frame(&format!("public-role-{index}"), text, READER, READER, false)).unwrap(),
+            WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension { output, .. })
+                if output.contains("No verificado")
+        ));
+    }
     let wrong_chat = frame("wrong-1", "=/>menu", READER, OWNER_JID, false);
     assert!(bridge.ingest(&wrong_chat).is_err());
     let mut forged = frame("wrong-2", "=/>menu", READER, GROUP, false);
