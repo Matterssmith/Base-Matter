@@ -45,9 +45,8 @@ pub fn message_text(message: &WaMessage) -> Option<&str> {
 pub fn role_reply_command(message: &WaMessage, text: &str, chat: &str) -> Option<String> {
     let words: Vec<_> = text.split_whitespace().collect();
     let (query, value) = match words.as_slice() {
-        ["=/>rol" | "=/>role"] => (true, None),
-        ["=/>set", "rol" | "role", rank] => (false, Some(*rank)),
-        ["=/>set", "rol", rest @ ..] => return Some(format!("=/>set role {}", rest.join(" ")).trim_end().to_owned()),
+        ["=/>role"] => (true, None),
+        ["=/>set", "role", rank] => (false, Some(*rank)),
         _ => return None,
     };
     let Some(info) = message.message.as_ref()
@@ -429,11 +428,11 @@ mod tests {
             }.into()),
             ..Default::default()
         };
-        assert_eq!(role_reply_command(&message, "=/>rol", chat).as_deref(), Some("=/>role 123456789012@lid"));
-        assert_eq!(role_reply_command(&message, "=/>set rol admin", chat).as_deref(), Some("=/>set role 123456789012@lid admin"));
-        assert_eq!(role_reply_command(&message, "=/>rol", "999999999999@g.us").as_deref(), Some("=/>role --invalid-quote"));
+        assert_eq!(role_reply_command(&message, "=/>role", chat).as_deref(), Some("=/>role 123456789012@lid"));
+        assert_eq!(role_reply_command(&message, "=/>set role admin", chat).as_deref(), Some("=/>set role 123456789012@lid admin"));
+        assert_eq!(role_reply_command(&message, "=/>role", "999999999999@g.us").as_deref(), Some("=/>role --invalid-quote"));
         message.message = None;
-        assert_eq!(role_reply_command(&message, "=/>set rol admin", chat).as_deref(), Some("=/>set role"));
+        assert_eq!(role_reply_command(&message, "=/>set role admin", chat).as_deref(), Some("=/>set role"));
     }
 
     #[test]
