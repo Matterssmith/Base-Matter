@@ -698,7 +698,8 @@ impl WhatsAppControlBridge {
             };
             match role_words.as_slice() {
                 ["=/>roles", "--members", page, pages, members @ ..]
-                    if group_id.is_some() && members.len() <= 20
+                    if group_id.is_some()
+                        && members.len() <= 20
                         && members.iter().all(|id| valid_user_jid(id))
                         && page.parse::<usize>().is_ok_and(|n| n > 0)
                         && pages.parse::<usize>().is_ok_and(|n| n > 0) =>
@@ -707,30 +708,37 @@ impl WhatsAppControlBridge {
                         vault.role_list(&frame.chat_jid, principal, members).ok()
                     });
                     return reply(match list {
-                        Some(rows) => format!("Roles del grupo · página {page}/{pages}\\n{rows}\\nConsulta: =/>roles <página>"),
+                        Some(rows) => format!("Roles del grupo · página {page}/{pages}\n{rows}\nConsulta: =/>roles <página>"),
                         None => "Roles del grupo: no verificados. Vault-Matter no admite la consulta o no está disponible.".into(),
                     });
                 }
                 ["=/>roles", "--global"] => {
                     let privileged = self.global_vault.as_ref().is_some_and(|vault| {
                         vault.require_global_owner(principal).is_ok()
-                            || vault.role_config(&frame.chat_jid, principal, principal, None)
+                            || vault
+                                .role_config(&frame.chat_jid, principal, principal, None)
                                 .is_ok_and(|rank| rank == "co-owner")
                     });
                     return reply(if privileged {
-                        format!("Rangos globales de autoridad: Owner global principal y Owner global secundario.\\nRangos configurables: {catalog}.\\nNo se divulgan identidades privadas de owners.")
+                        format!("Rangos globales de autoridad: Owner global principal y Owner global secundario.\nRangos configurables: {catalog}.\nNo se divulgan identidades privadas de owners.")
                     } else {
                         "Acceso restringido: Owner o co-owner verificado.".into()
                     });
                 }
-                ["=/>roles", "--unverified"] | ["=/>role", "--unverified"] | ["=/>role", "--invalid-quote"] => {
+                ["=/>roles", "--unverified"]
+                | ["=/>role", "--unverified"]
+                | ["=/>role", "--invalid-quote"] => {
                     return reply("No se pudo verificar al participante o la lista actual del grupo. No se consultó ningún rango externo.".into());
                 }
                 ["=/>roles", "--invalid-page"] => {
                     return reply("Página inválida. Usa =/>roles o =/>roles <página>.".into());
                 }
-                ["=/>role", target] if group_id.is_none() && *target != principal && *target != frame.chat_jid => {
-                    return reply("Solo se pueden consultar los participantes de esta conversación.".into());
+                ["=/>role", target]
+                    if group_id.is_none() && *target != principal && *target != frame.chat_jid =>
+                {
+                    return reply(
+                        "Solo se pueden consultar los participantes de esta conversación.".into(),
+                    );
                 }
                 _ => {}
             }
@@ -754,16 +762,18 @@ impl WhatsAppControlBridge {
                 && target == principal
                 && vault.is_some_and(|client| client.require_global_owner(principal).is_ok())
             {
-                return reply("Rol: Owner global\\nOrigen: autoridad autenticada de Vault-Matter.".into());
+                return reply(
+                    "Rol: Owner global\nOrigen: autoridad autenticada de Vault-Matter.".into(),
+                );
             }
             let result = match vault.map(|client| {
                 client.role_config(&frame.chat_jid, principal, target, value)
             }) {
                 Some(Ok(role)) => {
                     let label = if role == "owner-global" { "Owner global" } else { role.as_str() };
-                    format!("Rol: {label}\\nÁmbito: {scope}\\n{}", if value.is_some() { "Guardado en Vault-Matter." } else { "Consulta autenticada de rango; no enumera owners globales." })
+                    format!("Rol: {label}\nÁmbito: {scope}\n{}", if value.is_some() { "Guardado en Vault-Matter." } else { "Consulta autenticada de rango; no enumera owners globales." })
                 }
-                _ if value.is_none() => "Rol: No verificado\\nVault-Matter no respondió a la consulta de rangos. Comprueba que el servicio esté actualizado.".into(),
+                _ if value.is_none() => "Rol: No verificado\nVault-Matter no respondió a la consulta de rangos. Comprueba que el servicio esté actualizado.".into(),
                 Some(Err(error)) => return Err(error),
                 None => bail!("Vault role authority unavailable"),
             };
