@@ -1036,6 +1036,64 @@ async fn handle(
         contextual_help.as_ref().map(|context| context.family), ui_probe_active, replay.as_deref())? else {
         return Ok(());
     };
+    // Group role reads and writes are bound to current roster metadata. The
+    // caller may not supply the internal member list or an external identity.
+    if normal && chat.ends_with("@g.us") {
+        let words: Vec<_> = frame.text.split_whitespace().collect();
+        let role_family = matches!(words.as_slice(),
+            ["=/>roles", ..] | ["=/>role", ..] | ["=/>set", "role", ..]);
+        if role_family {
+            let command = match words.as_slice() {
+                ["=/>roles"] | ["=/>roles", _] => {
+                    let page = if words.len() == 1 { Some(1usize) } else { words[1].parse::<usize>().ok().filter(|n| (1..=1000).contains(n)) };
+                    if words.as_slice() == ["=/>roles", "--global"] {
+                        "=/>roles --global".to_owned()
+                    } else if let Some(page) = page {
+                        match timeout(Duration::from_secs(2), messages.socket.group_metadata(&chat)).await {
+                            Ok(Ok(metadata)) if metadata.id == chat => {
+                                let mut members: Vec<String> = metadata.participants.iter()
+                                    .filter_map(|p| matter_baileys_rust::admission::canonical_user(p.lid.as_deref().unwrap_or(p.id.as_str())))
+                                    .collect();
+                                members.sort();
+                                members.dedup();
+                                let pages = members.len().div_ceil(20).max(1);
+                                if page > pages { "=/>roles --invalid-page".to_owned() } else {
+                                    let ids = members.iter().skip((page - 1) * 20).take(20).cloned().collect::<Vec<_>>().join(" ");
+                                    format!("=/>roles --members {page} {pages} {ids}")
+                                }
+                            }
+                            _ => "=/>roles --unverified".to_owned(),
+                        }
+                    } else { "=/>roles --invalid-page".to_owned() }
+                }
+                ["=/>role", target] | ["=/>set", "role", target, _] => {
+                    match timeout(Duration::from_secs(2), messages.socket.group_metadata(&chat)).await {
+                        Ok(Ok(metadata)) if metadata.id == chat => {
+                            let mut matches = metadata.participants.iter().filter(|p| {
+                                [Some(p.id.as_str()), p.phone_number.as_deref(), p.lid.as_deref()]
+                                    .into_iter().flatten().any(|id| matter_baileys_rust::admission::canonical_user(id).as_deref() == Some(*target))
+                            });
+                            match (matches.next(), matches.next()) {
+                                (Some(p), None) => {
+                                    if let Some(id) = matter_baileys_rust::admission::canonical_user(p.lid.as_deref().unwrap_or(p.id.as_str())) {
+                                        if words.len() == 2 { format!("=/>role {id}") } else { format!("=/>set role {id} {}", words[3]) }
+                                    } else { "=/>role --unverified".to_owned() }
+                                }
+                                _ => "=/>role --unverified".to_owned(),
+                            }
+                        }
+                        _ => "=/>role --unverified".to_owned(),
+                    }
+                }
+                ["=/>role"] | ["=/>set", "role"] => frame.text.clone(),
+                _ => "=/>roles --invalid-page".to_owned(),
+            };
+            frame.text = command;
+            frame.signature = matter_baileys_rust::control::sign_frame(&frame, &config.bridge_key)?;
+        }
+    } else if frame.text.split_whitespace().take(2).eq(["=/>roles", "--members"]) {
+        return Ok(());
+    }
     if direct_power || paused_status {
         let action = if paused_status { "status" } else if raw_text.trim() == "=/>stop" { "stop" } else { "start" };
         frame.text = format!("\u{001f}matter-runtime-power:{action}");
