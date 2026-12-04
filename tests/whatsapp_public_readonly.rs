@@ -260,13 +260,21 @@ fn incoming_private_chat_can_read_but_cannot_change_any_policy() {
         WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension { command, output })
             if command == "roles" && output.contains("user, co-owner")
     ));
-    for (index, text) in ["=/>role", "=/>role 123456789012@lid"].iter().enumerate() {
-        assert!(matches!(
-            bridge.ingest(&frame(&format!("public-role-{index}"), text, READER, READER, false)).unwrap(),
-            WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension { output, .. })
-                if output.contains("No verificado")
-        ));
-    }
+    assert!(matches!(
+        bridge.ingest(&frame("public-role-self", "=/>role", READER, READER, false)).unwrap(),
+        WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension { output, .. })
+            if output.contains("No verificado")
+    ));
+    assert!(matches!(
+        bridge.ingest(&frame("public-role-external", "=/>role 123456789012@lid", READER, READER, false)).unwrap(),
+        WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension { output, .. })
+            if output.contains("participantes de esta conversación")
+    ));
+    assert!(matches!(
+        bridge.ingest(&frame("public-roles-global", "=/>roles --global", READER, READER, false)).unwrap(),
+        WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension { output, .. })
+            if output.contains("Acceso restringido")
+    ));
     let wrong_chat = frame("wrong-1", "=/>menu", READER, OWNER_JID, false);
     assert!(bridge.ingest(&wrong_chat).is_err());
     let mut forged = frame("wrong-2", "=/>menu", READER, GROUP, false);
