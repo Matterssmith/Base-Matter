@@ -686,6 +686,16 @@ impl WhatsAppControlBridge {
             } else {
                 "socket actual"
             };
+            // Preserve the original owner-only management boundary. A public
+            // sender can query their own role, but cannot administer roles.
+            if role_words.first() == Some(&"=/>set")
+                || (role_words.first() == Some(&"=/>roles") && !is_owner)
+            {
+                self.global_vault
+                    .as_ref()
+                    .ok_or_else(|| anyhow!("Vault role authority unavailable"))?
+                    .require_global_owner(principal)?;
+            }
             let catalog =
                 "user, co-owner, admin, moderator, operator, trusted, member, restricted, banned";
             let reply = |output: String| {
@@ -703,15 +713,16 @@ impl WhatsAppControlBridge {
                 ["=/>set", "role", target, value] if valid_user_jid(target) => (*target, Some(*value)),
                 _ => return reply(format!("Usa =/>roles o responde a un mensaje con =/>role.\nPara asignar: =/>set role <rango>.\nRangos: {catalog}.\nNo se realizó ningún cambio.")),
             };
-            let Some(vault) = self.global_vault.as_ref() else {
-                return reply("Vault-Matter no disponible; ningún rol confirmado.".into());
-            };
+            let vault = self
+                .global_vault
+                .as_ref()
+                .ok_or_else(|| anyhow!("Vault role authority unavailable"))?;
             let result = match vault.role_config(&frame.chat_jid, principal, target, value) {
                 Ok(role) => {
                     let label = if role == "owner-global" { "Owner global" } else { role.as_str() };
                     format!("Rol: {label}\nÁmbito: {scope}\n{}", if value.is_some() { "Guardado en Vault-Matter." } else { "Consulta autenticada de Vault-Matter." })
                 }
-                Err(_) => "Vault-Matter denegó la solicitud o no está disponible. No se confirmó ningún cambio.".into(),
+                Err(error) => return Err(error),
             };
             return reply(result);
         }
