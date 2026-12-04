@@ -662,18 +662,40 @@ impl WhatsAppControlBridge {
         // Role commands are scoped by the authenticated chat. Never substitute
         // a quoted participant for the actual caller; Vault checks every write.
         let role_words: Vec<_> = frame.text.split_whitespace().collect();
-        let role_request = matches!(role_words.as_slice(),
-            ["=/>roles", ..] | ["=/>role", ..] | ["=/>set", "role", ..])
-            && !matches!(role_words.as_slice(), ["=/>set", "role", "owner", "--global", ..]);
+        let role_request = matches!(
+            role_words.as_slice(),
+            ["=/>roles", ..] | ["=/>role", ..] | ["=/>set", "role", ..]
+        ) && !matches!(
+            role_words.as_slice(),
+            ["=/>set", "role", "owner", "--global", ..]
+        );
         if role_request {
-            if !self.replay.claim("whatsapp", &self.config.socket_id, &frame.message_id)? {
+            if !self
+                .replay
+                .claim("whatsapp", &self.config.socket_id, &frame.message_id)?
+            {
                 return Ok(WhatsAppBridgeOutcome::Duplicate);
             }
-            let principal = if is_owner { self.config.owner_jid.as_str() } else { frame.actor_id.as_str() };
-            let scope = if group_id.is_some() { "grupo actual" } else { "socket actual" };
-            let catalog = "user, co-owner, admin, moderator, operator, trusted, member, restricted, banned";
-            let reply = |output: String| Ok(WhatsAppBridgeOutcome::Dispatched(
-                DispatchResult::Extension { command: "roles".into(), output }));
+            let principal = if is_owner {
+                self.config.owner_jid.as_str()
+            } else {
+                frame.actor_id.as_str()
+            };
+            let scope = if group_id.is_some() {
+                "grupo actual"
+            } else {
+                "socket actual"
+            };
+            let catalog =
+                "user, co-owner, admin, moderator, operator, trusted, member, restricted, banned";
+            let reply = |output: String| {
+                Ok(WhatsAppBridgeOutcome::Dispatched(
+                    DispatchResult::Extension {
+                        command: "roles".into(),
+                        output,
+                    },
+                ))
+            };
             let (target, value) = match role_words.as_slice() {
                 ["=/>roles"] => return reply(format!("Roles disponibles: {catalog}.\nÁmbito: {scope}.\nConsulta: responde con =/>role.\nAsignación: responde con =/>set role <rango>. Solo Owner global.")),
                 ["=/>role"] => (principal, None),
