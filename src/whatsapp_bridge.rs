@@ -696,6 +696,44 @@ impl WhatsAppControlBridge {
                     },
                 ))
             };
+            match role_words.as_slice() {
+                ["=/>roles", "--members", page, pages, members @ ..]
+                    if group_id.is_some() && members.len() <= 20
+                        && members.iter().all(|id| valid_user_jid(id))
+                        && page.parse::<usize>().is_ok_and(|n| n > 0)
+                        && pages.parse::<usize>().is_ok_and(|n| n > 0) =>
+                {
+                    let list = self.global_vault.as_ref().and_then(|vault| {
+                        vault.role_list(&frame.chat_jid, principal, members).ok()
+                    });
+                    return reply(match list {
+                        Some(rows) => format!("Roles del grupo · página {page}/{pages}\\n{rows}\\nConsulta: =/>roles <página>"),
+                        None => "Roles del grupo: no verificados. Vault-Matter no admite la consulta o no está disponible.".into(),
+                    });
+                }
+                ["=/>roles", "--global"] => {
+                    let privileged = self.global_vault.as_ref().is_some_and(|vault| {
+                        vault.require_global_owner(principal).is_ok()
+                            || vault.role_config(&frame.chat_jid, principal, principal, None)
+                                .is_ok_and(|rank| rank == "co-owner")
+                    });
+                    return reply(if privileged {
+                        format!("Rangos globales de autoridad: Owner global principal y Owner global secundario.\\nRangos configurables: {catalog}.\\nNo se divulgan identidades privadas de owners.")
+                    } else {
+                        "Acceso restringido: Owner o co-owner verificado.".into()
+                    });
+                }
+                ["=/>roles", "--unverified"] | ["=/>role", "--unverified"] | ["=/>role", "--invalid-quote"] => {
+                    return reply("No se pudo verificar al participante o la lista actual del grupo. No se consultó ningún rango externo.".into());
+                }
+                ["=/>roles", "--invalid-page"] => {
+                    return reply("Página inválida. Usa =/>roles o =/>roles <página>.".into());
+                }
+                ["=/>role", target] if group_id.is_none() && *target != principal && *target != frame.chat_jid => {
+                    return reply("Solo se pueden consultar los participantes de esta conversación.".into());
+                }
+                _ => {}
+            }
             if matches!(role_words.as_slice(), ["=/>set", "role", _, _, ..]) {
                 self.global_vault
                     .as_ref()
