@@ -332,6 +332,7 @@ impl VaultClient {
                     | "global_style_get"
                     | "global_style_set"
                     | "presentation_config"
+                    | "role_config"
             )
             || value.is_some_and(|bytes| bytes.len() > MAX_VALUE)
         {
@@ -602,6 +603,15 @@ impl VaultClient {
         .value
         .map(|value| Ok(std::str::from_utf8(&value)?.to_owned()))
         .transpose()
+    }
+
+    pub(crate) fn role_config(&self, chat: &str, actor: &str, target: &str, value: Option<&str>) -> Result<String> {
+        let payload = serde_json::to_vec(&serde_json::json!({
+            "chat": chat, "actor": actor, "target": target, "value": value,
+        }))?;
+        let result = self.invoke("role_config", "role-v1", None, Some(&payload))?;
+        let data = result.value.ok_or_else(|| anyhow::anyhow!("missing_role_response"))?;
+        Ok(std::str::from_utf8(&data)?.to_owned())
     }
 
     pub fn config_get_with_source(&self, record: &str) -> Result<(Option<String>, bool)> {
