@@ -708,8 +708,27 @@ impl WhatsAppControlBridge {
                         vault.role_list(&frame.chat_jid, principal, members).ok()
                     });
                     return reply(match list {
-                        Some(rows) => format!("Roles del grupo · página {page}/{pages}\n{rows}\nConsulta: =/>roles <página>"),
-                        None => "Roles del grupo: no verificados. Vault-Matter no admite la consulta o no está disponible.".into(),
+                        Some(rows) => {
+                            let assigned = rows.lines().filter(|line| {
+                                line.rsplit_once(": ").is_some_and(|(_, rank)| rank != "user")
+                            }).collect::<Vec<_>>().join("\n");
+                            let body = if assigned.is_empty() {
+                                "No hay rangos distintos de user en esta página.".to_owned()
+                            } else {
+                                assigned
+                            };
+                            format!("Roles del grupo · página {page}/{pages}\n{body}\nPredeterminado: user (sin asignación).\nConsulta: =/>roles <página>")
+                        }
+                        None => {
+                            let known = if members.contains(&principal)
+                                && self.global_vault.as_ref().is_some_and(|vault| vault.require_global_owner(principal).is_ok())
+                            {
+                                format!("{principal}: Owner global\n")
+                            } else {
+                                String::new()
+                            };
+                            format!("Roles del grupo · consulta parcial\n{known}Predeterminado operativo: user.\nNo se pudieron verificar las demás asignaciones de Vault-Matter; actualiza el servicio.")
+                        }
                     });
                 }
                 ["=/>roles", "--global"] => {
@@ -771,9 +790,16 @@ impl WhatsAppControlBridge {
             }) {
                 Some(Ok(role)) => {
                     let label = if role == "owner-global" { "Owner global" } else { role.as_str() };
-                    format!("Rol: {label}\nÁmbito: {scope}\n{}", if value.is_some() { "Guardado en Vault-Matter." } else { "Consulta autenticada de rango; no enumera owners globales." })
+                    let source = if value.is_some() {
+                        "Guardado en Vault-Matter."
+                    } else if role == "user" {
+                        "Rango predeterminado: sin privilegios adicionales."
+                    } else {
+                        "Consulta autenticada de Vault-Matter."
+                    };
+                    format!("Rol: {label}\nÁmbito: {scope}\n{source}")
                 }
-                _ if value.is_none() => "Rol: No verificado\nVault-Matter no respondió a la consulta de rangos. Comprueba que el servicio esté actualizado.".into(),
+                _ if value.is_none() => "Rol efectivo: user (predeterminado)\nAsignación en Vault-Matter: No verificado.\nSin privilegios adicionales mientras la consulta no pueda confirmarse.".into(),
                 Some(Err(error)) => return Err(error),
                 None => bail!("Vault role authority unavailable"),
             };
