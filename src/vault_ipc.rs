@@ -605,12 +605,20 @@ impl VaultClient {
         .transpose()
     }
 
-    pub(crate) fn role_config(&self, chat: &str, actor: &str, target: &str, value: Option<&str>) -> Result<String> {
+    pub(crate) fn role_config(
+        &self,
+        chat: &str,
+        actor: &str,
+        target: &str,
+        value: Option<&str>,
+    ) -> Result<String> {
         let payload = serde_json::to_vec(&serde_json::json!({
             "chat": chat, "actor": actor, "target": target, "value": value,
         }))?;
         let result = self.invoke("role_config", "role-v1", None, Some(&payload))?;
-        let data = result.value.ok_or_else(|| anyhow::anyhow!("missing_role_response"))?;
+        let data = result
+            .value
+            .ok_or_else(|| anyhow::anyhow!("missing_role_response"))?;
         Ok(std::str::from_utf8(&data)?.to_owned())
     }
 
