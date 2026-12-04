@@ -659,6 +659,40 @@ impl WhatsAppControlBridge {
                 },
             ));
         }
+        // Role commands are scoped by the authenticated chat. Never substitute
+        // a quoted participant for the actual caller; Vault checks every write.
+        let role_words: Vec<_> = frame.text.split_whitespace().collect();
+        let role_request = matches!(role_words.as_slice(),
+            ["=/>roles", ..] | ["=/>role" | "=/>rol", ..] | ["=/>set", "role" | "rol", ..])
+            && !matches!(role_words.as_slice(), ["=/>set", "role", "owner", "--global", ..]);
+        if role_request {
+            if !self.replay.claim("whatsapp", &self.config.socket_id, &frame.message_id)? {
+                return Ok(WhatsAppBridgeOutcome::Duplicate);
+            }
+            let principal = if is_owner { self.config.owner_jid.as_str() } else { frame.actor_id.as_str() };
+            let scope = if group_id.is_some() { "grupo actual" } else { "socket actual" };
+            let catalog = "user, co-owner, admin, moderator, operator, trusted, member, restricted, banned";
+            let reply = |output: String| Ok(WhatsAppBridgeOutcome::Dispatched(
+                DispatchResult::Extension { command: "roles".into(), output }));
+            let (target, value) = match role_words.as_slice() {
+                ["=/>roles"] => return reply(format!("Roles disponibles: {catalog}.\nÁmbito: {scope}.\nConsulta: responde con =/>rol.\nAsignación: responde con =/>set rol <rango>. Solo Owner global.")),
+                ["=/>role" | "=/>rol"] => (principal, None),
+                ["=/>role" | "=/>rol", target] if valid_user_jid(target) => (*target, None),
+                ["=/>set", "role" | "rol", target, value] if valid_user_jid(target) => (*target, Some(*value)),
+                _ => return reply(format!("Usa =/>roles o responde a un mensaje con =/>rol.\nPara asignar: =/>set rol <rango>.\nRangos: {catalog}.\nNo se realizó ningún cambio.")),
+            };
+            let Some(vault) = self.global_vault.as_ref() else {
+                return reply("Vault-Matter no disponible; ningún rol confirmado.".into());
+            };
+            let result = match vault.role_config(&frame.chat_jid, principal, target, value) {
+                Ok(role) => {
+                    let label = if role == "owner-global" { "Owner global" } else { role.as_str() };
+                    format!("Rol: {label}\nÁmbito: {scope}\n{}", if value.is_some() { "Guardado en Vault-Matter." } else { "Consulta autenticada de Vault-Matter." })
+                }
+                Err(_) => "Vault-Matter denegó la solicitud o no está disponible. No se confirmó ningún cambio.".into(),
+            };
+            return reply(result);
+        }
         // Root settings in a group default to the authenticated chat.
         // The provider turns a verified quote of its own message into --mod.
         let settings_words: Vec<_> = frame.text.split_whitespace().collect();
