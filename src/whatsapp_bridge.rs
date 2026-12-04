@@ -663,7 +663,7 @@ impl WhatsAppControlBridge {
         // a quoted participant for the actual caller; Vault checks every write.
         let role_words: Vec<_> = frame.text.split_whitespace().collect();
         let role_request = matches!(role_words.as_slice(),
-            ["=/>roles", ..] | ["=/>role" | "=/>rol", ..] | ["=/>set", "role" | "rol", ..])
+            ["=/>roles", ..] | ["=/>role", ..] | ["=/>set", "role", ..])
             && !matches!(role_words.as_slice(), ["=/>set", "role", "owner", "--global", ..]);
         if role_request {
             if !self.replay.claim("whatsapp", &self.config.socket_id, &frame.message_id)? {
@@ -675,11 +675,11 @@ impl WhatsAppControlBridge {
             let reply = |output: String| Ok(WhatsAppBridgeOutcome::Dispatched(
                 DispatchResult::Extension { command: "roles".into(), output }));
             let (target, value) = match role_words.as_slice() {
-                ["=/>roles"] => return reply(format!("Roles disponibles: {catalog}.\nÁmbito: {scope}.\nConsulta: responde con =/>rol.\nAsignación: responde con =/>set rol <rango>. Solo Owner global.")),
-                ["=/>role" | "=/>rol"] => (principal, None),
-                ["=/>role" | "=/>rol", target] if valid_user_jid(target) => (*target, None),
-                ["=/>set", "role" | "rol", target, value] if valid_user_jid(target) => (*target, Some(*value)),
-                _ => return reply(format!("Usa =/>roles o responde a un mensaje con =/>rol.\nPara asignar: =/>set rol <rango>.\nRangos: {catalog}.\nNo se realizó ningún cambio.")),
+                ["=/>roles"] => return reply(format!("Roles disponibles: {catalog}.\nÁmbito: {scope}.\nConsulta: responde con =/>role.\nAsignación: responde con =/>set role <rango>. Solo Owner global.")),
+                ["=/>role"] => (principal, None),
+                ["=/>role", target] if valid_user_jid(target) => (*target, None),
+                ["=/>set", "role", target, value] if valid_user_jid(target) => (*target, Some(*value)),
+                _ => return reply(format!("Usa =/>roles o responde a un mensaje con =/>role.\nPara asignar: =/>set role <rango>.\nRangos: {catalog}.\nNo se realizó ningún cambio.")),
             };
             let Some(vault) = self.global_vault.as_ref() else {
                 return reply("Vault-Matter no disponible; ningún rol confirmado.".into());
