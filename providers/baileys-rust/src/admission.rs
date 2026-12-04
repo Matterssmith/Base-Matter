@@ -41,6 +41,39 @@ pub fn message_text(message: &WaMessage) -> Option<&str> {
     })
 }
 
+/// The quoted participant selects the subject, never the caller or permissions.
+pub fn role_reply_command(message: &WaMessage, text: &str, chat: &str) -> Option<String> {
+    let words: Vec<_> = text.split_whitespace().collect();
+    let (query, value) = match words.as_slice() {
+        ["=/>rol" | "=/>role"] => (true, None),
+        ["=/>set", "rol" | "role", rank] => (false, Some(*rank)),
+        ["=/>set", "rol", rest @ ..] => return Some(format!("=/>set role {}", rest.join(" ")).trim_end().to_owned()),
+        _ => return None,
+    };
+    let Some(info) = message.message.as_ref()
+        .and_then(|proto| proto.extended_text_message.as_ref())
+        .and_then(|ext| ext.context_info.as_ref()) else {
+        return Some(if query { "=/>role".into() } else { "=/>set role".into() });
+    };
+    if info.quoted_message.is_none() && info.stanza_id.is_none() && info.participant.is_none() {
+        return Some(if query { "=/>role".into() } else { "=/>set role".into() });
+    }
+    let invalid = || Some("=/>role --invalid-quote".to_owned());
+    if info.remote_jid.as_deref().is_some_and(|jid| jid != chat)
+        || info.quoted_message.is_none()
+        || !info.stanza_id.as_deref().is_some_and(|id| !id.is_empty() && id.len() <= 256 && !id.chars().any(char::is_control)) {
+        return invalid();
+    }
+    let Some(target) = info.participant.as_deref().and_then(canonical_user) else {
+        return invalid();
+    };
+    if query {
+        Some(format!("=/>role {target}"))
+    } else {
+        Some(format!("=/>set role {target} {}", value?))
+    }
+}
+
 /// Explicit Eval replies use quoted code, never quoted identity or authority.
 /// A command with inline code always wins; bare commands without a quote are help.
 pub fn eval_reply_command(message: &WaMessage, text: &str, chat: &str) -> Result<Option<String>> {
@@ -318,6 +351,8 @@ pub fn admit_effective_text(
     } else {
         help.as_deref().unwrap_or(text)
     };
+    let role = if replay.is_none() { role_reply_command(message, text, &chat) } else { None };
+    let text = role.as_deref().unwrap_or(text);
     let event = Event {
         chat_jid: &chat,
         sender_jid: &sender,
@@ -372,6 +407,33 @@ mod tests {
         assert!(group_bot_command("=/>bot on"));
         assert!(!group_bot_command("=/>bot on extra"));
         assert!(!group_bot_command("=/>status"));
+    }
+
+    #[test]
+    fn role_reply_targets_quote_without_changing_sender() {
+        use baileys_rs::proto::{ContextInfo, message::ExtendedTextMessage, Message};
+        let chat = "123456789012@g.us";
+        let mut message = WaMessage {
+            message: Some(Message {
+                extended_text_message: Some(ExtendedTextMessage {
+                    context_info: Some(ContextInfo {
+                        participant: Some("123456789012:3@lid".into()),
+                        remote_jid: Some(chat.into()),
+                        stanza_id: Some("quoted".into()),
+                        quoted_message: Some(Message { conversation: Some("hola".into()), ..Default::default() }.into()),
+                        ..Default::default()
+                    }.into()),
+                    ..Default::default()
+                }.into()),
+                ..Default::default()
+            }.into()),
+            ..Default::default()
+        };
+        assert_eq!(role_reply_command(&message, "=/>rol", chat).as_deref(), Some("=/>role 123456789012@lid"));
+        assert_eq!(role_reply_command(&message, "=/>set rol admin", chat).as_deref(), Some("=/>set role 123456789012@lid admin"));
+        assert_eq!(role_reply_command(&message, "=/>rol", "999999999999@g.us").as_deref(), Some("=/>role --invalid-quote"));
+        message.message = None;
+        assert_eq!(role_reply_command(&message, "=/>set rol admin", chat).as_deref(), Some("=/>set role"));
     }
 
     #[test]
