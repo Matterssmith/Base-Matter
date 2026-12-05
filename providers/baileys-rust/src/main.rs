@@ -982,7 +982,10 @@ async fn handle(
     restart: &mut u8,
 ) -> Result<()> {
     let received_at = Instant::now();
+    let status_probe = message_text(&message)
+        .is_some_and(|text| matches!(text.trim(), "=/>status" | "=/>estado" | "=/>start"));
     if is_offline {
+        if status_probe { eprintln!("MATTER_BAILEYS_STATUS_ADMISSION=OFFLINE_HISTORY"); }
         return Ok(());
     }
     let creds = messages.socket.creds().await;
@@ -999,6 +1002,7 @@ async fn handle(
         pilot_destination(chat, from_me, &pn, lid.as_deref(), test_group)
     };
     let Some(chat) = destination else {
+        if status_probe { eprintln!("MATTER_BAILEYS_STATUS_ADMISSION=DESTINATION_REJECTED"); }
         return Ok(());
     };
     let sender = if chat.ends_with("@g.us") {
@@ -1034,6 +1038,7 @@ async fn handle(
     let contextual_help = if replay.is_none() { response_help::lookup(&message, text, &chat) } else { None };
     let Some(mut frame) = admit_effective_text(config, &message, false, &pn, lid.as_deref(),
         contextual_help.as_ref().map(|context| context.family), ui_probe_active, replay.as_deref())? else {
+        if status_probe { eprintln!("MATTER_BAILEYS_STATUS_ADMISSION=FRAME_NOT_ADMITTED"); }
         return Ok(());
     };
     // Group role reads and writes are bound to current roster metadata. The
@@ -1618,6 +1623,10 @@ async fn run() -> Result<u8> {
     let mut opened = false;
     let mut update_job: Option<UpdateJob> = None;
     let mut developer_job: Option<DeveloperJob> = None;
+    let mut health_tick = tokio::time::interval_at(
+        tokio::time::Instant::now() + Duration::from_secs(30), Duration::from_secs(30));
+    health_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut health_failures = 0u8;
     let mut progress_tick = tokio::time::interval(Duration::from_secs(4));
     progress_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut pending_activation: Option<PendingActivation> = None;
@@ -1629,8 +1638,13 @@ async fn run() -> Result<u8> {
     let processor = Arc::clone(&recv);
     let mut worker = tokio::spawn(async move {
         while let Some(node) = node_rx.recv().await {
-            if processor.process_node(&node).await.is_err() {
-                return Err(anyhow!("Baileys node processing failed"));
+            match timeout(Duration::from_secs(30), processor.process_node(&node)).await {
+                Ok(Ok(())) => {}
+                Ok(Err(_)) => return Err(anyhow!("Baileys node processing failed")),
+                Err(_) => {
+                    eprintln!("MATTER_BAILEYS_EXIT_REASON=NODE_PROCESSING_TIMEOUT");
+                    return Err(anyhow!("Baileys node processing timed out"));
+                }
             }
         }
         Ok::<(), anyhow::Error>(())
@@ -1638,7 +1652,25 @@ async fn run() -> Result<u8> {
     let result: Result<()> = async {
         loop {
             tokio::select! {
-                _ = &mut deadline, if !opened => bail!("No authenticated Open event"),
+                _ = &mut deadline, if !opened => {
+                    eprintln!("MATTER_BAILEYS_EXIT_REASON=AUTH_OPEN_TIMEOUT");
+                    restart_code = 79;
+                    break Ok(());
+                },
+                _ = health_tick.tick(), if opened => {
+                    // Server round-trip, not absence of user traffic. The SDK
+                    // owns query cleanup; let its internal timeout finish.
+                    let healthy = messages.socket.ping_ms(Some(3000)).await.is_ok();
+                    health_failures = health_failure_count(health_failures, healthy);
+                    if health_failures != 0 {
+                        eprintln!("MATTER_BAILEYS_HEALTH=PING_FAILED; CONSECUTIVE={health_failures}");
+                    }
+                    if health_failures >= 3 {
+                        eprintln!("MATTER_BAILEYS_EXIT_REASON=HEALTH_PING_TIMEOUT");
+                        restart_code = 79;
+                        break Ok(());
+                    }
+                },
                 _ = progress_tick.tick(), if opened && (update_job.is_some() || developer_job.is_some()) => {
                     if let Some(job) = developer_job.as_mut() { job.tick(&messages).await; }
                     if let Some(job) = update_job.as_mut() {
@@ -1737,7 +1769,7 @@ async fn run() -> Result<u8> {
                                         }
                                     }
                                     if env::var("MATTER_WA_BAILEYS_MAINTENANCE").as_deref() == Ok("1") {
-                                        if report_restart(&messages, &config).await.is_err() {
+                                        if !matches!(timeout(Duration::from_secs(20), report_restart(&messages, &config)).await, Ok(Ok(()))) {
                                             eprintln!("MATTER_BAILEYS_MAINTENANCE=REPORT_UNCONFIRMED");
                                         }
                                     }
@@ -1843,8 +1875,14 @@ async fn run() -> Result<u8> {
                                 else { matter_baileys_rust::admission::canonical_user(raw) };
                             chat.and_then(|chat| reaction_target(&message, &chat).map(|key| (chat, key)))
                         } else { None };
-                        if handle(&messages, &config, message, is_offline, html, buttons, test_group.as_deref(), normal, &mut diagnostics, &mut update_job, &mut developer_job, pending_activation.is_some(), &mut restart_code).await.is_err() {
-                            eprintln!("MATTER_BAILEYS_COMMAND=REJECTED_OR_UNCERTAIN");
+                        match timeout(Duration::from_secs(60), handle(&messages, &config, message, is_offline, html, buttons, test_group.as_deref(), normal, &mut diagnostics, &mut update_job, &mut developer_job, pending_activation.is_some(), &mut restart_code)).await {
+                            Ok(Ok(())) => {}
+                            Ok(Err(_)) => eprintln!("MATTER_BAILEYS_COMMAND=REJECTED_OR_UNCERTAIN"),
+                            Err(_) => {
+                                eprintln!("MATTER_BAILEYS_EXIT_REASON=COMMAND_PROCESSING_TIMEOUT; NO_COMMAND_REPLAY");
+                                restart_code = 79;
+                                break Ok(());
+                            }
                         }
                         if let Some((chat, key)) = target.filter(|_| !runtime_pause::paused(&config.session_db)) {
                             recent.observe(&chat, &key, unix_ms());
@@ -1859,10 +1897,14 @@ async fn run() -> Result<u8> {
         }
     }.await;
     worker.abort();
-    messages.socket.end(None, None).await;
+    let _ = timeout(Duration::from_secs(10), messages.socket.end(None, None)).await;
     if let Some(job) = update_job { let _ = job.task.await; }
     if let Some(job) = developer_job { job.task.abort(); }
     result.map(|_| restart_code)
+}
+
+fn health_failure_count(previous: u8, healthy: bool) -> u8 {
+    if healthy { 0 } else { previous.saturating_add(1) }
 }
 
 // Recover with the existing authenticated session; never clear credentials
@@ -1926,6 +1968,14 @@ fn main() -> std::process::ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn health_failure_budget_resets_on_success() {
+        assert_eq!(health_failure_count(0, false), 1);
+        assert_eq!(health_failure_count(2, false), 3);
+        assert_eq!(health_failure_count(2, true), 0);
+        assert_eq!(health_failure_count(u8::MAX, false), u8::MAX);
+    }
 
     #[test]
     fn disconnect_recovery_preserves_session_and_retries_server_500() {
