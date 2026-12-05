@@ -623,6 +623,19 @@ impl VaultClient {
         Ok(std::str::from_utf8(&data)?.to_owned())
     }
 
+    /// Co-owner grants are scoped to the authenticated receiving chat.
+    /// Never use an offline snapshot or the role of a quoted participant.
+    pub(crate) fn require_eval_authority(&self, chat: &str, actor: &str) -> Result<()> {
+        if self.require_global_owner(actor).is_ok() {
+            return Ok(());
+        }
+        let role = self.role_config(chat, actor, actor, None)?;
+        if role == "co-owner" || role == "owner-global" {
+            return Ok(());
+        }
+        bail!("eval_authority_denied");
+    }
+
     pub(crate) fn role_list(&self, chat: &str, actor: &str, members: &[&str]) -> Result<String> {
         let payload = serde_json::to_vec(&serde_json::json!({
             "chat": chat, "actor": actor, "members": members,
@@ -927,6 +940,10 @@ mod cache_tests {
                 .err()
                 .expect("unknown owner check must fail");
             assert_eq!(invalid.to_string(), "invalid_vault_operation_arguments");
+            // Missing Vault must not authorize either developer capability.
+            assert!(client
+                .require_eval_authority("123456789012@g.us", "12345678@lid")
+                .is_err());
             // Valid role payloads must reach live IPC, even with no Vault socket.
             assert_eq!(
                 client
