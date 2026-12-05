@@ -617,7 +617,8 @@ impl WhatsAppControlBridge {
             }
             return Ok(WhatsAppBridgeOutcome::Dispatched(DispatchResult::Inactive));
         }
-        // Eval requires a global owner; Exec requires Vault's primary slot.
+        // Eval accepts a global owner or an authenticated co-owner in this
+        // chat's role scope. Exec still requires Vault's primary owner slot.
         // Chat admins and local socket ownership alone confer no authority.
         if matches!(
             frame.text.split_whitespace().next(),
@@ -636,7 +637,7 @@ impl WhatsAppControlBridge {
             if terminal {
                 vault.require_primary_owner(principal)?;
             } else {
-                vault.require_global_owner(principal)?;
+                vault.require_eval_authority(&frame.chat_jid, principal)?;
             }
             if frame.text.len() > 4096 {
                 bail!("Eval request exceeds limit");
