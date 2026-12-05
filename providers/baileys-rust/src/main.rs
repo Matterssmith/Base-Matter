@@ -1182,7 +1182,7 @@ async fn handle(
                 let exec = frame.text.split_whitespace().next() == Some("=/>exec");
                 let title = if exec { "Exec" } else { "Eval" };
                 let body = if exec {
-                    "Estado: Bloqueado\nMotivo: autorización del Owner principal o controlador no disponible.\nNo se ejecutó ninguna orden."
+                    "Estado: Bloqueado\nMotivo: autorización de Owner global o controlador no disponible.\nNo se ejecutó ninguna orden."
                 } else {
                     "Estado: Bloqueado\nMotivo: autorización de Owner global o co-owner del ámbito actual, o controlador no disponible.\nNo se ejecutó código."
                 };
@@ -1270,11 +1270,11 @@ async fn handle(
         let exec = terminal::is_exec(frame.text.split_whitespace().next());
         let engine = eval::command_engine(&frame.text);
         let (title, command, token) = if exec {
-            ("Exec", "=/>exec", "MATTER_EXEC_PRIMARY_AUTHORIZED_V2")
+            ("Exec", "=/>exec", "MATTER_EXEC_GLOBAL_AUTHORIZED_V3")
         } else { ("Eval", "=/>eval", "MATTER_EVAL_AUTHORIZED_V1") };
         if !matches!(&ack, ControlAck::AppliedWithMessage(value) if value == token) {
             let body = if exec {
-                "Estado: Bloqueado\nMotivo: falta autorización verificada del Owner principal.\nNo se ejecutó ninguna orden."
+                "Estado: Bloqueado\nMotivo: falta autorización verificada de Owner global.\nNo se ejecutó ninguna orden."
             } else {
                 "Estado: Bloqueado\nMotivo: falta autorización verificada de Owner global o co-owner del ámbito actual.\nNo se ejecutó código."
             };
