@@ -960,7 +960,12 @@ mod cache_tests {
                 "vault_unavailable"
             );
             for (operation, record, revision, payload) in [
-                ("role_config", "wrong-role-record", None, Some(b"{}".as_slice())),
+                (
+                    "role_config",
+                    "wrong-role-record",
+                    None,
+                    Some(b"{}".as_slice()),
+                ),
                 ("role_list", "role-list-v1", Some(1), Some(b"{}".as_slice())),
                 ("role_list", "role-list-v1", None, None),
             ] {
