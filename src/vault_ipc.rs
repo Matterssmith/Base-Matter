@@ -714,6 +714,8 @@ impl VaultClient {
             && operation != "owner_grant_secondary"
             && operation != "global_style_set"
             && operation != "presentation_config"
+            && operation != "role_config"
+            && operation != "role_list"
             && (expected_revision.is_some() || value.is_some()))
             || (operation == "put" && value.is_none())
             || (operation == "owner_check"
@@ -726,6 +728,14 @@ impl VaultClient {
                 && (record != "presentation-v1"
                     || expected_revision.is_some()
                     || value.is_none_or(|payload| payload.len() > 1024)))
+            || (operation == "role_config"
+                && (record != "role-v1"
+                    || expected_revision.is_some()
+                    || value.is_none_or(|payload| payload.is_empty() || payload.len() > 1536)))
+            || (operation == "role_list"
+                && (record != "role-list-v1"
+                    || expected_revision.is_some()
+                    || value.is_none_or(|payload| payload.is_empty() || payload.len() > 3072)))
             || (operation == "global_style_set"
                 && (record != "global-menu-style-v1"
                     || expected_revision.is_some()
