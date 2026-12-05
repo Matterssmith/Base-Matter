@@ -709,9 +709,14 @@ impl WhatsAppControlBridge {
                     });
                     return reply(match list {
                         Some(rows) => {
-                            let assigned = rows.lines().filter(|line| {
-                                line.rsplit_once(": ").is_some_and(|(_, rank)| rank != "user")
-                            }).collect::<Vec<_>>().join("\n");
+                            let assigned = rows
+                                .lines()
+                                .filter(|line| {
+                                    line.rsplit_once(": ")
+                                        .is_some_and(|(_, rank)| rank != "user")
+                                })
+                                .collect::<Vec<_>>()
+                                .join("\n");
                             let body = if assigned.is_empty() {
                                 "No hay rangos distintos de user en esta página.".to_owned()
                             } else {
@@ -721,8 +726,9 @@ impl WhatsAppControlBridge {
                         }
                         None => {
                             let known = if members.contains(&principal)
-                                && self.global_vault.as_ref().is_some_and(|vault| vault.require_global_owner(principal).is_ok())
-                            {
+                                && self.global_vault.as_ref().is_some_and(|vault| {
+                                    vault.require_global_owner(principal).is_ok()
+                                }) {
                                 format!("{principal}: Owner global\n")
                             } else {
                                 String::new()
