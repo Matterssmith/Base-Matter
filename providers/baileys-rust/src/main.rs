@@ -1750,11 +1750,7 @@ async fn run() -> Result<u8> {
                             Some(ConnectionState::Close) => {
                                 let code = update.last_disconnect.as_ref().and_then(|reason| reason.status_code);
                                 eprintln!("MATTER_BAILEYS_EXIT_REASON=CONNECTION_CLOSE; CODE={}", code.map_or_else(|| "UNKNOWN".to_owned(), |v| v.to_string()));
-                                if matches!(code, Some(401 | 403 | 411 | 440 | 500)) {
-                                    restart_code = 78;
-                                    break Ok(());
-                                }
-                                restart_code = if matches!(code, Some(408 | 428 | 503 | 515)) { 79 } else { 1 };
+                                restart_code = disconnect_exit_code(code);
                                 break Ok(());
                             },
                             _ => {}
@@ -1869,6 +1865,17 @@ async fn run() -> Result<u8> {
     result.map(|_| restart_code)
 }
 
+// Recover with the existing authenticated session; never clear credentials
+// or request pairing on a server/transport failure. Explicit logout,
+// forbidden, multi-device mismatch and replaced connections stay terminal.
+fn disconnect_exit_code(code: Option<u16>) -> u8 {
+    match code {
+        Some(401 | 403 | 411 | 440) => 78,
+        Some(408 | 428 | 500 | 502 | 503 | 504 | 515) => 79,
+        _ => 1,
+    }
+}
+
 // Lost protocol events require a controlled restart, not silent skipping.
 fn event_receive_error(stream: &str, error: tokio::sync::broadcast::error::RecvError) -> anyhow::Error {
     use tokio::sync::broadcast::error::RecvError;
@@ -1919,6 +1926,17 @@ fn main() -> std::process::ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disconnect_recovery_preserves_session_and_retries_server_500() {
+        for code in [408, 428, 500, 502, 503, 504, 515] {
+            assert_eq!(disconnect_exit_code(Some(code)), 79);
+        }
+        for code in [401, 403, 411, 440] {
+            assert_eq!(disconnect_exit_code(Some(code)), 78);
+        }
+        assert_eq!(disconnect_exit_code(None), 1);
+    }
 
     #[test]
     fn tokio_workers_use_all_available_parallelism_without_a_fixed_cap() {
