@@ -22,7 +22,7 @@ fn operation(args: &[String]) -> Option<&'static str> {
 
 pub fn run(args: &[String], progress: tokio::sync::mpsc::Sender<String>) -> Result<String> {
     if args.is_empty() {
-        return Ok("Uso: =/>exec cargo <fetch|test|check|build|clippy|tree>\nFormato: =/>exec cargo fmt --check\nDependencias: solo las fijadas en Cargo.lock\nÁmbito: copia aislada de Base-Matter; solo Owner principal".into());
+        return Ok("Uso: =/>exec cargo <fetch|test|check|build|clippy|tree>\nFormato: =/>exec cargo fmt --check\nDependencias: solo las fijadas en Cargo.lock\nÁmbito: copia aislada de Base-Matter; solo owners globales".into());
     }
     let op = operation(args).ok_or_else(|| anyhow!("Orden no permitida; consulta =/>exec"))?;
     isolated(op, progress)
