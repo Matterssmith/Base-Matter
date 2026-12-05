@@ -927,6 +927,35 @@ mod cache_tests {
                 .err()
                 .expect("unknown owner check must fail");
             assert_eq!(invalid.to_string(), "invalid_vault_operation_arguments");
+            // Valid role payloads must reach live IPC, even with no Vault socket.
+            assert_eq!(
+                client
+                    .role_config("123456789012@g.us", "12345678@lid", "12345679@lid", None)
+                    .unwrap_err()
+                    .to_string(),
+                "vault_unavailable"
+            );
+            assert_eq!(
+                client
+                    .role_list("123456789012@g.us", "12345678@lid", &["12345679@lid"])
+                    .unwrap_err()
+                    .to_string(),
+                "vault_unavailable"
+            );
+            for (operation, record, revision, payload) in [
+                ("role_config", "wrong-role-record", None, Some(b"{}".as_slice())),
+                ("role_list", "role-list-v1", Some(1), Some(b"{}".as_slice())),
+                ("role_list", "role-list-v1", None, None),
+            ] {
+                assert_eq!(
+                    client
+                        .invoke(operation, record, revision, payload)
+                        .err()
+                        .expect("invalid role IPC must fail")
+                        .to_string(),
+                    "invalid_vault_operation_arguments"
+                );
+            }
             let material = || client.cache_material_in(directory.clone(), "get", "menu-style-v1");
             let path = material()?.path;
             VaultClient::write_snapshot(material()?, Some("none"))?;
