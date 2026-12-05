@@ -1184,7 +1184,7 @@ async fn handle(
                 let body = if exec {
                     "Estado: Bloqueado\nMotivo: autorización del Owner principal o controlador no disponible.\nNo se ejecutó ninguna orden."
                 } else {
-                    "Estado: Bloqueado\nMotivo: autorización de Owner global o controlador no disponible.\nNo se ejecutó código."
+                    "Estado: Bloqueado\nMotivo: autorización de Owner global o co-owner del ámbito actual, o controlador no disponible.\nNo se ejecutó código."
                 };
                 let body = eval::report_with_engine(eval::command_engine(&frame.text), body);
                 if report_text(messages, &chat, title, &body, plain).await.is_err() {
@@ -1276,7 +1276,7 @@ async fn handle(
             let body = if exec {
                 "Estado: Bloqueado\nMotivo: falta autorización verificada del Owner principal.\nNo se ejecutó ninguna orden."
             } else {
-                "Estado: Bloqueado\nMotivo: falta autorización verificada de Owner global.\nNo se ejecutó código."
+                "Estado: Bloqueado\nMotivo: falta autorización verificada de Owner global o co-owner del ámbito actual.\nNo se ejecutó código."
             };
             let body = eval::report_with_engine(engine, body);
             if report_text(messages, &chat, title, &body, plain).await.is_err() {
