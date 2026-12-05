@@ -1,3 +1,7 @@
+## 2026-12-05 — Recuperación automática Baileys ante desconexión 500
+
+El operador informó CONNECTION_CLOSE CODE=500 y salida 78 (OPERATOR_REQUIRED) tras conexión autenticada. El proveedor clasifica 500 (BadSession), 502 y 504 junto a 408, 428, 503 y 515 como salida recuperable 79. El supervisor existente reutiliza el último runtime autenticado con espera incremental de 5 a 60 segundos; si la revisión no está verificada conserva el presupuesto limitado y rollback. 401, 403, 411, 440 y QR inesperado siguen terminales. No se borra auth, no se vincula automáticamente, no se modifica Vault ni se reejecutan comandos recibidos. Regresión de clasificación añadida. CI y prueba real en idkbot pendientes; un BadSession persistente puede requerir diagnóstico del operador. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-02 — Motor de Eval visible en cada informe
 
 El propietario informa error de Node.js ausente en /usr/bin/node. La selección confiable Rust o JavaScript se conserva desde el comando autenticado (incluidas citas resueltas) hasta el aviso inicial, progreso, resultado, error, denegación y bloqueo por otra operación. Se elimina duplicación de la ayuda y se mantiene Exec sin etiqueta de motor. El informe de engines enumera motores en lugar de afirmar ejecución. Se añade regresión de etiquetas. Node.js debe ser instalado explícitamente por el administrador del host; no se instala ni se amplía el sandbox automáticamente. CI y activación en idkbot pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
