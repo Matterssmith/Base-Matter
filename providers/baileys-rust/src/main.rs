@@ -1627,9 +1627,6 @@ async fn run() -> Result<u8> {
         tokio::time::Instant::now() + Duration::from_secs(30), Duration::from_secs(30));
     health_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut health_failures = 0u8;
-    let mut inbound_nodes = 0u64;
-    let mut inbound_upserts = 0u64;
-    let mut inbound_live_text = 0u64;
     let mut progress_tick = tokio::time::interval(Duration::from_secs(4));
     progress_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut pending_activation: Option<PendingActivation> = None;
@@ -1664,7 +1661,6 @@ async fn run() -> Result<u8> {
                     // Server round-trip, not absence of user traffic. The SDK
                     // owns query cleanup; let its internal timeout finish.
                     let healthy = messages.socket.ping_ms(Some(3000)).await.is_ok();
-                    println!("MATTER_BAILEYS_RX_HEALTH=PING_{}; MESSAGE_NODES={inbound_nodes}; UPSERTS={inbound_upserts}; LIVE_TEXT={inbound_live_text}", if healthy { "OK" } else { "FAILED" });
                     health_failures = health_failure_count(health_failures, healthy);
                     if health_failures != 0 {
                         eprintln!("MATTER_BAILEYS_HEALTH=PING_FAILED; CONSECUTIVE={health_failures}");
@@ -1805,9 +1801,6 @@ async fn run() -> Result<u8> {
                         auth.write_creds(&creds).await?;
                     }
                     SocketEvent::Node(node) => {
-                        if node.tag == "message" {
-                            inbound_nodes = inbound_nodes.saturating_add(1);
-                        }
                         if node.tag == "ack" && node.attrs.get("class").map(String::as_str) == Some("message") {
                             let from = node.attrs.get("from").map(String::as_str);
                             let id = node.attrs.get("id").map(String::as_str);
@@ -1881,10 +1874,6 @@ async fn run() -> Result<u8> {
                         ).await;
                     }
                     if let RecvEvent::MessageUpsert { message, is_offline } = event {
-                        inbound_upserts = inbound_upserts.saturating_add(1);
-                        if !is_offline && message_text(&message).is_some() {
-                            inbound_live_text = inbound_live_text.saturating_add(1);
-                        }
                         if message_text(&message).is_some_and(|text| matches!(text.trim(), "=/>status" | "=/>estado" | "=/>start")) {
                             println!("MATTER_BAILEYS_STATUS_RECEIVED={}", if is_offline { "OFFLINE" } else { "LIVE" });
                         }
