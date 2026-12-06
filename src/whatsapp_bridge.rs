@@ -671,7 +671,7 @@ impl WhatsAppControlBridge {
                 },
             ));
         }
-        // Role commands are scoped by the authenticated chat. Never substitute
+        // Roles are global; participant queries retain authenticated chat boundaries. Never substitute
         // a quoted participant for the actual caller; Vault checks every write.
         let role_words: Vec<_> = frame.text.split_whitespace().collect();
         let role_request = matches!(
@@ -693,11 +693,7 @@ impl WhatsAppControlBridge {
             } else {
                 frame.actor_id.as_str()
             };
-            let scope = if group_id.is_some() {
-                "grupo actual"
-            } else {
-                "socket actual"
-            };
+            let scope = "global";
             let catalog =
                 "user, co-owner, admin, moderator, operator, trusted, member, restricted, banned";
             let reply = |output: String| {
@@ -734,7 +730,7 @@ impl WhatsAppControlBridge {
                             } else {
                                 assigned
                             };
-                            format!("Roles del grupo · página {page}/{pages}\n{body}\nPredeterminado: user (sin asignación).\nConsulta: =/>roles <página>")
+                            format!("Rangos globales de miembros del grupo · página {page}/{pages}\n{body}\nPredeterminado: user (sin asignación).\nConsulta: =/>roles <página>")
                         }
                         None => {
                             let known = if members.contains(&principal)
@@ -745,7 +741,7 @@ impl WhatsAppControlBridge {
                             } else {
                                 String::new()
                             };
-                            format!("Roles del grupo · consulta parcial\n{known}Predeterminado operativo: user.\nNo se pudieron verificar las demás asignaciones de Vault-Matter; actualiza el servicio.")
+                            format!("Rangos globales de miembros del grupo · consulta parcial\n{known}Predeterminado operativo: user.\nNo se pudieron verificar las demás asignaciones de Vault-Matter; actualiza el servicio.")
                         }
                     });
                 }
@@ -800,7 +796,7 @@ impl WhatsAppControlBridge {
                 && vault.is_some_and(|client| client.require_global_owner(principal).is_ok())
             {
                 return reply(
-                    "Rol: Owner global\nOrigen: autoridad autenticada de Vault-Matter.".into(),
+                    "Rol: Owner global\nÁmbito: global\nOrigen: autoridad autenticada de Vault-Matter.".into(),
                 );
             }
             let result = match vault.map(|client| {
