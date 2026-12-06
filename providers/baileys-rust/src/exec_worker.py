@@ -16,6 +16,7 @@ import tomllib
 MIB = 1024 * 1024
 LIMIT = 512 * MIB
 OPS = {"fetch", "test", "check", "build", "clippy", "tree", "fmt"}
+COMPILE_OPS = {"test", "check", "build", "clippy"}
 GIT_ENV = {
     "PATH": "/usr/bin:/bin", "HOME": "/nonexistent", "LANG": "C",
     "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": "/dev/null",
@@ -40,7 +41,9 @@ work = Path("/work")
 cargo = "/toolchain/bin/cargo"
 
 def call(args, cwd, output=None):
-    subprocess.run(args, cwd=cwd, stdout=output, check=True)
+    result = subprocess.run(args, cwd=cwd, stdout=output)
+    if result.returncode:
+        sys.exit(result.returncode if 0 < result.returncode <= 125 else 1)
 
 if op == "fetch":
     # No project code or project Cargo config participates in networked fetch.
@@ -147,7 +150,17 @@ def git(root, args, **kwargs):
                           env=GIT_ENV, check=True, stderr=subprocess.DEVNULL, **kwargs)
 
 
-def sandbox(op, archive, toolchain, vendor=None):
+def system_binary(name):
+    # Resolve Debian alternatives on the host, without mounting /etc.
+    binary = (Path("/usr/bin") / name).resolve(strict=True)
+    if (not binary.is_relative_to("/usr/bin") or not binary.is_file()
+            or not os.access(binary, os.X_OK)
+            or not re.fullmatch(r"/usr/bin/[A-Za-z0-9_.+-]+", str(binary))):
+        raise ValueError("system binary outside permitted tree")
+    return str(binary)
+
+
+def sandbox(op, archive, toolchain, vendor=None, linker=None, archiver=None):
     args = [
         "/usr/bin/bwrap", "--unshare-all", "--unshare-user", "--disable-userns",
         "--die-with-parent", "--new-session", "--clearenv", "--cap-drop", "ALL",
@@ -162,6 +175,7 @@ def sandbox(op, archive, toolchain, vendor=None):
         "--ro-bind", "/usr/bin", "/usr/bin",
         "--ro-bind", "/usr/lib", "/usr/lib",
         "--ro-bind-try", "/usr/lib64", "/usr/lib64",
+        "--ro-bind-try", "/usr/libexec", "/usr/libexec",
         "--ro-bind-try", "/usr/include", "/usr/include",
         "--symlink", "usr/bin", "/bin", "--symlink", "usr/lib", "/lib",
         "--symlink", "usr/lib64", "/lib64",
@@ -184,6 +198,11 @@ def sandbox(op, archive, toolchain, vendor=None):
         "--setenv", "SSL_CERT_FILE", "/etc/ssl/certs/ca-certificates.crt",
         "--setenv", "TMPDIR", "/work", "--setenv", "LANG", "C",
     ]
+    if linker is not None:
+        args += ["--setenv", "CC", linker,
+                 "--setenv", "RUSTFLAGS", "-C linker=" + linker]
+    if archiver is not None:
+        args += ["--setenv", "AR", archiver]
     if vendor is not None:
         args += ["--ro-bind", str(vendor), "/vendor.tar"]
     args += ["--remount-ro", "/", "--chdir", "/work", "--",
@@ -193,6 +212,27 @@ def sandbox(op, archive, toolchain, vendor=None):
 
 def event(message):
     print("MATTER_EXEC_EVENT=" + message, flush=True)
+
+
+# Fixed categories only; raw compiler output stays in the private log.
+def cargo_diagnostic(line):
+    if re.search(r"linker .+ not found", line):
+        return 76, "Error: enlazador C no encontrado"
+    if re.search(r"linking with .+ failed|cannot find -l|undefined reference|collect2: error|cannot find crt", line):
+        return 77, "Error: fallo del enlazador o biblioteca de sistema"
+    if "No space left on device" in line:
+        return 78, "Error: espacio de trabajo aislado agotado"
+    if re.match(r"error\[E[0-9]{4}\]:", line):
+        return 79, "Error Rust " + line[6:11]
+    if re.match(r"test result: FAILED\.|error: test failed", line):
+        return 80, "Error: pruebas fallidas"
+    if re.search(r"failed to (download|get|load source for)|no matching package named|failed to verify the checksum|checksum.*(failed|changed)", line):
+        return 81, "Error: dependencia no disponible o integridad fallida"
+    if re.match(r"error: could not compile ", line):
+        return 69, "Error: compilacion Cargo fallida"
+    if re.match(r"error:", line):
+        return 69, "Error: Cargo; detalle en registro privado"
+    return None
 
 
 def progress_line(raw):
@@ -210,8 +250,11 @@ def progress_line(raw):
     match = re.match(r"test result: (ok|FAILED)\. ([0-9]{1,7}) passed; ([0-9]{1,7}) failed; ([0-9]{1,7}) ignored;", line)
     if match:
         return "Resultado: %s aprobadas; %s fallidas; %s omitidas" % match.groups()[1:]
-    if re.match(r"^(warning|error)(?:\[[A-Z0-9]+\])?:", line):
-        return "Diagnostico Cargo: " + ("error" if line.startswith("error") else "warning")
+    diagnostic = cargo_diagnostic(line)
+    if diagnostic:
+        return diagnostic[1]
+    if re.match(r"^warning(?:\[[A-Z0-9]+\])?:", line):
+        return "Diagnostico Cargo: warning"
     if re.match(r"^Finished [a-z]+ profile", line):
         return "Compilacion terminada"
     return None
@@ -226,19 +269,23 @@ def execute(args, log, output=None):
         stream = proc.stderr if output is not None else proc.stdout
         remaining = MIB
         test_index = 0
+        failure = 69
         for chunk in iter(lambda: stream.readline(4096), b""):
             if remaining:
                 size = min(remaining, len(chunk))
                 log.write(chunk[:size])
                 remaining -= size
             if chunk.endswith(b"\n"):
+                diagnostic = cargo_diagnostic(chunk.decode("utf-8", "replace").strip())
+                if diagnostic and failure == 69:
+                    failure = diagnostic[0]
                 status = progress_line(chunk)
                 if status:
                     if status.startswith("Prueba: "):
                         test_index += 1
                         status = f"Prueba #{test_index}: " + status[8:]
                     event(status)
-        return proc.wait()
+        return proc.wait(), failure
 
 
 def main(root, revision, snapshot, op):
@@ -246,30 +293,35 @@ def main(root, revision, snapshot, op):
     if op not in OPS or not isolation_ready():
         return 65
     event("Limites y privilegios verificados")
+    stage = 70
     try:
         if not re.fullmatch(r"[0-9a-f]{40}", revision):
-            return 66
+            return stage
         root = Path(root)
         snapshot = Path(snapshot)
         if not root.is_absolute() or root.resolve(strict=True) != root:
-            return 66
+            return stage
         if snapshot.resolve(strict=True) != snapshot or snapshot.name != revision:
-            return 66
+            return stage
         if (snapshot / "revision").read_text().strip() != revision:
-            return 66
+            return stage
         bundle = snapshot / "eval"
         if (bundle / "BASE_SHA").read_text().strip() != revision:
-            return 66
+            return stage
+        event("Snapshot y revision verificados")
+        stage = 71
         toolchain = Path(json.loads((bundle / "EVAL_CORE.json").read_text())["sysroot"])
         if (not toolchain.is_absolute() or toolchain.resolve(strict=True) != toolchain
                 or toolchain.parent.name != "toolchains"
                 or not (toolchain / "bin/cargo").is_file()
                 or not (toolchain / "bin/rustc").is_file()):
-            return 66
+            return stage
+        event("Toolchain Rust verificado")
+        stage = 72
         target = root / "target"
         info = target.lstat()
         if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o022:
-            return 66
+            return stage
         private = private_dir(target / "matter-exec-private", create=True)
         fd = os.open(private / "lock", os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
         with os.fdopen(fd, "r+b") as lock:
@@ -278,15 +330,17 @@ def main(root, revision, snapshot, op):
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError:
                 return 68
+            stage = 73
             data = git(root, ["show", revision + ":Cargo.lock"], stdout=subprocess.PIPE).stdout
             if len(data) > MIB:
-                return 66
+                return stage
             key = locked_registry(data)
+            stage = 72
             vendor = private / ("vendor-" + key + ".tar")
             cached = vendor.exists() or vendor.is_symlink()
             if cached:
                 if private_file(vendor).st_size == 0:
-                    return 66
+                    return stage
             if op == "fetch" and cached:
                 event("Dependencias fijadas ya disponibles")
                 return 0
@@ -296,40 +350,68 @@ def main(root, revision, snapshot, op):
             if op == "fetch":
                 existing = sum(private_file(item).st_size for item in private.glob("vendor-*.tar"))
                 if existing + LIMIT > 1024 * MIB:
-                    return 66
+                    return stage
+            event("Cache y Cargo.lock verificados")
+            linker = archiver = None
+            if op in COMPILE_OPS:
+                stage = 75
+                linker = system_binary("cc")
+                archiver = system_binary("ar")
+            stage = 74
             with tempfile.TemporaryDirectory(prefix="job-", dir=private) as tmp:
                 temporary = Path(tmp)
                 archive = temporary / "source.tar"
                 with archive.open("xb") as output:
                     git(root, ["archive", "--format=tar", revision], stdout=output)
                 if archive.stat().st_size > 64 * MIB:
-                    return 66
+                    return stage
                 command = sandbox(op, archive, toolchain,
-                                  vendor if cached and op != "fmt" else None)
+                                  vendor if cached and op != "fmt" else None,
+                                  linker, archiver)
                 # Test namespace creation before Cargo; never fallback.
                 probe = command[:-5] + ["/usr/bin/true"]
                 if subprocess.run(probe, env={"PATH": "/usr/bin:/bin"},
                                   stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                   stderr=subprocess.DEVNULL).returncode != 0:
                     return 65
-                event("Sandbox verificado; iniciando Cargo")
+                event("Sandbox verificado")
                 log_path = temporary / "log"
-                with log_path.open("xb") as log:
+                if linker is not None:
+                    # Compile and link a fixed C program inside the same policy.
+                    stage = 75
+                    probe = command[:-5] + [
+                        "/usr/bin/python3", "-I", "-c",
+                        "import os, pathlib, subprocess; "
+                        "p=pathlib.Path('/work/linker-probe.c'); "
+                        "p.write_text('int main(void) { return 0; }'); "
+                        "subprocess.run([os.environ['CC'], str(p), '-o', '/work/linker-probe'], check=True)",
+                    ]
+                    with log_path.open("xb") as log:
+                        checked, _ = execute(probe, log)
+                    if checked != 0:
+                        os.replace(log_path, private / "last.log")
+                        return stage
+                    event("Enlazador C verificado dentro del sandbox")
+                event("Iniciando Cargo")
+                stage = 69
+                with log_path.open("ab" if linker is not None else "xb") as log:
                     if op == "fetch":
                         pending = temporary / "vendor.tar"
                         with pending.open("xb") as output:
-                            code = execute(command, log, output)
+                            code, failure = execute(command, log, output)
                         if code == 0 and 0 < pending.stat().st_size <= LIMIT:
                             os.link(pending, vendor)
                             pending.unlink()
                         elif code == 0:
                             code = 1
                     else:
-                        code = execute(command, log)
+                        code, failure = execute(command, log)
                 os.replace(log_path, private / "last.log")
-                return 0 if code == 0 else 69
-    except (OSError, ValueError, KeyError, subprocess.SubprocessError):
-        return 66
+                if code:
+                    print("MATTER_EXEC_CARGO_EXIT=" + str(code), flush=True)
+                return 0 if code == 0 else failure
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        return stage
 
 
 def self_test():
@@ -372,7 +454,22 @@ def self_test():
             self.assertEqual(progress_line(b"running 42 tests\n"), "Pruebas iniciadas: 42")
             self.assertEqual(progress_line(b"test a::b ... ok\n"), "Prueba: ok")
             self.assertIsNone(progress_line(b"secret=/home/other/token\n"))
-            self.assertEqual(progress_line(b"error: /private/path\n"), "Diagnostico Cargo: error")
+            self.assertEqual(progress_line(b"error: /private/path\n"), "Error: Cargo; detalle en registro privado")
+            self.assertEqual(cargo_diagnostic("error: linker cc not found")[0], 76)
+            self.assertEqual(cargo_diagnostic("error: linking with cc failed: exit status: 1")[0], 77)
+            self.assertEqual(cargo_diagnostic("error[E0308]: private value"), (79, "Error Rust E0308"))
+            self.assertEqual(cargo_diagnostic("error: No space left on device")[0], 78)
+            self.assertEqual(cargo_diagnostic("test result: FAILED. 1 passed; 1 failed; 0 ignored;")[0], 80)
+            self.assertNotIn("/private/path", progress_line(b"error: /private/path\n"))
+            linked = sandbox("test", "/fixture/source", "/fixture/toolchain", "/fixture/vendor",
+                             "/usr/bin/x86_64-linux-gnu-gcc", "/usr/bin/x86_64-linux-gnu-ar")
+            self.assertIn("-C linker=/usr/bin/x86_64-linux-gnu-gcc", linked)
+            self.assertIn("CC", linked)
+            self.assertIn("AR", linked)
+            self.assertIn("/usr/libexec", linked)
+            self.assertNotIn("/etc/alternatives", linked)
+            self.assertNotIn("--share-net", linked)
+            self.assertNotIn("--bind", linked)
 
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(SecurityTests)
     return 0 if unittest.TextTestRunner().run(suite).wasSuccessful() else 1

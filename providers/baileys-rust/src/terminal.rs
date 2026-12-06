@@ -79,9 +79,12 @@ fn isolated(op: &'static str, progress: tokio::sync::mpsc::Sender<String>) -> Re
         .stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null())
         .spawn().map_err(|_| anyhow!("Aislamiento Exec no disponible; no se ejecutó"))?;
     let mut omitted = 0usize;
+    let mut cargo_exit: Option<i32> = None;
     if let Some(stdout) = child.stdout.take() {
         for line in BufReader::new(stdout).lines().map_while(std::result::Result::ok) {
-            if let Some(event) = line.strip_prefix("MATTER_EXEC_EVENT=") {
+            if let Some(value) = line.strip_prefix("MATTER_EXEC_CARGO_EXIT=") {
+                cargo_exit = value.parse::<i32>().ok().filter(|code| *code != 0 && (-255..=255).contains(code));
+            } else if let Some(event) = line.strip_prefix("MATTER_EXEC_EVENT=") {
                 if event.len() <= 160 && event.chars().all(|c| c.is_ascii() && !c.is_control()) {
                     if progress.try_send(event.to_owned()).is_err() {
                         omitted += 1;
@@ -95,6 +98,7 @@ fn isolated(op: &'static str, progress: tokio::sync::mpsc::Sender<String>) -> Re
     let summary = if omitted == 0 { String::new() } else {
         format!("\nEventos adicionales no transmitidos: {omitted}")
     };
+    let cargo_detail = cargo_exit.map(|code| format!("\nCódigo de salida Cargo/sandbox: {code}")).unwrap_or_default();
     match status.code() {
         Some(0) => Ok(format!(
             "Estado: Completado\nComando: cargo {label}\nÁmbito: aislado; sin privilegios\nRegistro privado: target/matter-exec-private/last.log{summary}"
@@ -103,7 +107,24 @@ fn isolated(op: &'static str, progress: tokio::sync::mpsc::Sender<String>) -> Re
         Some(66) => bail!("Exec bloqueado: snapshot, cache o revisión no verificados"),
         Some(67) => bail!("Faltan dependencias fijadas; usa =/>exec cargo fetch"),
         Some(68) => bail!("Exec ocupado; no se inició otro trabajo"),
-        Some(69) => bail!("Cargo o descarga no completados; registro privado: target/matter-exec-private/last.log{summary}"),
+        Some(70) => bail!("Snapshot o revisión activa no coinciden"),
+        Some(71) => bail!("Toolchain Rust del snapshot no verificado"),
+        Some(72) => bail!("Cache privada o permisos de target no verificados; target no debe permitir escritura de grupo u otros"),
+        Some(73) => bail!("Cargo.lock ausente, inválido o dependencias no fijadas"),
+        Some(74) => bail!("Archivo de la revisión no disponible o supera el límite de 64 MiB"),
+        Some(75) => bail!("Enlazador C o archivador no disponible o no funciona dentro del sandbox; consulta el registro privado: target/matter-exec-private/last.log"),
+        Some(code @ (69 | 76 | 77 | 78 | 79 | 80 | 81)) => {
+            let cause = match code {
+                76 => "Enlazador C no encontrado",
+                77 => "Fallo del enlazador o biblioteca de sistema",
+                78 => "Espacio de trabajo aislado agotado",
+                79 => "Error de compilación Rust",
+                80 => "Pruebas fallidas",
+                81 => "Dependencia no disponible o integridad fallida",
+                _ => "Cargo no completado",
+            };
+            bail!("{cause}{cargo_detail}\nRegistro privado: target/matter-exec-private/last.log{summary}")
+        }
         _ => bail!("Exec no completado: aislamiento no disponible, error o límite alcanzado; sin ejecución alternativa"),
     }
 }
