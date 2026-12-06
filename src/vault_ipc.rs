@@ -616,14 +616,14 @@ impl VaultClient {
         let payload = serde_json::to_vec(&serde_json::json!({
             "chat": chat, "actor": actor, "target": target, "value": value,
         }))?;
-        let result = self.invoke("role_config", "role-v1", None, Some(&payload))?;
+        let result = self.invoke("role_config", "role-v2", None, Some(&payload))?;
         let data = result
             .value
             .ok_or_else(|| anyhow::anyhow!("missing_role_response"))?;
         Ok(std::str::from_utf8(&data)?.to_owned())
     }
 
-    /// Co-owner grants are scoped to the authenticated receiving chat.
+    /// Co-owner grants are tenant-global; the receiving chat is authenticated context.
     /// Never use an offline snapshot or the role of a quoted participant.
     pub(crate) fn require_eval_authority(&self, chat: &str, actor: &str) -> Result<()> {
         if self.require_global_owner(actor).is_ok() {
@@ -640,7 +640,7 @@ impl VaultClient {
         let payload = serde_json::to_vec(&serde_json::json!({
             "chat": chat, "actor": actor, "members": members,
         }))?;
-        let result = self.invoke("role_list", "role-list-v1", None, Some(&payload))?;
+        let result = self.invoke("role_list", "role-list-v2", None, Some(&payload))?;
         let data = result
             .value
             .ok_or_else(|| anyhow::anyhow!("missing_role_list_response"))?;
@@ -742,11 +742,11 @@ impl VaultClient {
                     || expected_revision.is_some()
                     || value.is_none_or(|payload| payload.len() > 1024)))
             || (operation == "role_config"
-                && (record != "role-v1"
+                && (record != "role-v2"
                     || expected_revision.is_some()
                     || value.is_none_or(|payload| payload.is_empty() || payload.len() > 1536)))
             || (operation == "role_list"
-                && (record != "role-list-v1"
+                && (record != "role-list-v2"
                     || expected_revision.is_some()
                     || value.is_none_or(|payload| payload.is_empty() || payload.len() > 3072)))
             || (operation == "global_style_set"
@@ -966,8 +966,8 @@ mod cache_tests {
                     None,
                     Some(b"{}".as_slice()),
                 ),
-                ("role_list", "role-list-v1", Some(1), Some(b"{}".as_slice())),
-                ("role_list", "role-list-v1", None, None),
+                ("role_list", "role-list-v2", Some(1), Some(b"{}".as_slice())),
+                ("role_list", "role-list-v2", None, None),
             ] {
                 assert_eq!(
                     client
