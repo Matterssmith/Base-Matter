@@ -1,3 +1,11 @@
+## 2026-12-06 — Global Matter ranks (role protocol v2)
+
+This decision supersedes earlier descriptions of delegated Matter ranks scoped by bot, socket or group. The authoritative encrypted role record is keyed by tenant and authenticated target identity, independently of the receiving bot, socket and chat. Tenant isolation, verified identity, global-owner-only mutation, root-owner protection, and fail-closed authorization remain mandatory. Native platform group roles, socket ownership and chat settings remain separate.
+
+Group rosters only query verified current participants and do not disclose the global owner directory. Co-owner evaluation authorization uses the global grant; exec remains global-owner-only. The v2 role RPC rejects legacy v1 requests, and v2 clients cannot interpret legacy scoped results as global. Both Base and Vault must be upgraded together.
+
+Legacy scoped records remain encrypted and inactive; do not automatically promote a scoped grant to global. An authenticated global owner must explicitly reassign the intended global ranks. Absent a global grant the default is user. Deploy and verify both services before claiming live success.
+
 # Vault-Matter as the single role authority
 
 **Status:** approved architecture direction; authenticated Vault runtime is not yet
