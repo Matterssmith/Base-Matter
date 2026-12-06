@@ -1498,7 +1498,7 @@ async fn handle(
                 if !rich_metadata::within_budget(&builder) { bail!("Rich budget exceeded"); }
                 response_help::send(
                     &trace, &chat, text, "HTML TEST", Duration::from_secs(20),
-                    messages.send_ai_rich(&chat, &builder, options),
+                    messages.send_message(&chat, AnyMessageContent::Raw(rich_metadata::aura_presentation_message(&builder).ok_or_else(|| anyhow!("Invalid Aura presentation payload"))?), options),
                 ).await
             }
             Some(HtmlProbe::Native) => {
@@ -1511,7 +1511,7 @@ async fn handle(
                 if !rich_metadata::within_budget(&builder) { bail!("Rich budget exceeded"); }
                 response_help::send(
                     &trace, &chat, text, "HTML NATIVO", Duration::from_secs(20),
-                    messages.send_ai_rich(&chat, &builder, options),
+                    messages.send_message(&chat, AnyMessageContent::Raw(rich_metadata::aura_presentation_message(&builder).ok_or_else(|| anyhow!("Invalid Aura presentation payload"))?), options),
                 ).await
             }
             None => {
@@ -1523,7 +1523,7 @@ async fn handle(
                     .wrap_bot_forwarded(true);
                 response_help::send(
                     &trace, &chat, text, "HTML MENU", Duration::from_secs(20),
-                    messages.send_ai_rich(&chat, &builder, options),
+                    messages.send_message(&chat, AnyMessageContent::Raw(rich_metadata::aura_presentation_message(&builder).ok_or_else(|| anyhow!("Invalid Aura presentation payload"))?), options),
                 ).await
             }
         };

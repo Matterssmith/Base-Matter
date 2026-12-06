@@ -507,7 +507,7 @@ pub async fn run(messages: &MessagesSocket, chat: &str, original: &WaMessage, co
                 .bot_jid(opts.user_jid.clone().ok_or_else(|| anyhow!("Identidad del bot no disponible"))?);
             if !rich_metadata::within_budget(&builder) { bail!("Presupuesto Rich excedido"); }
             let sent = tokio::time::timeout(Duration::from_secs(20),
-                messages.send_ai_rich(chat,&builder,opts)).await?
+                messages.send_message(chat, AnyMessageContent::Raw(rich_metadata::aura_presentation_message(&builder).ok_or_else(|| anyhow!("Invalid Aura presentation payload"))?), opts)).await?
                 .map_err(|_| anyhow!("SDK Rust rechazó AIRich"))?;
             js_return = Some(result);
             (sent, "HTML_TEST")
@@ -520,7 +520,7 @@ pub async fn run(messages: &MessagesSocket, chat: &str, original: &WaMessage, co
                 .bot_jid(opts.user_jid.clone().ok_or_else(|| anyhow!("Identidad del bot no disponible"))?);
             if !rich_metadata::within_budget(&builder) { bail!("Presupuesto Rich excedido"); }
             let sent = tokio::time::timeout(Duration::from_secs(20),
-                messages.send_ai_rich(chat,&builder,opts)).await?
+                messages.send_message(chat, AnyMessageContent::Raw(rich_metadata::aura_presentation_message(&builder).ok_or_else(|| anyhow!("Invalid Aura presentation payload"))?), opts)).await?
                 .map_err(|_| anyhow!("SDK rechazó HTML"))?;
             (sent, "HTML_TEST")
         }
@@ -535,7 +535,7 @@ pub async fn run(messages: &MessagesSocket, chat: &str, original: &WaMessage, co
                 .bot_jid(opts.user_jid.clone().ok_or_else(|| anyhow!("Identidad del bot no disponible"))?);
             if !rich_metadata::within_budget(&builder) { bail!("Presupuesto Rich excedido"); }
             let sent = tokio::time::timeout(Duration::from_secs(20),
-                messages.send_ai_rich(chat,&builder,opts)).await?
+                messages.send_message(chat, AnyMessageContent::Raw(rich_metadata::aura_presentation_message(&builder).ok_or_else(|| anyhow!("Invalid Aura presentation payload"))?), opts)).await?
                 .map_err(|_| anyhow!("SDK rechazó HTML nativo"))?;
             (sent, "HTML_NATIVE")
         }

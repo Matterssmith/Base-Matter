@@ -1,3 +1,9 @@
+## 2026-12-06 — Experimental Aura presentation profile
+
+Active for live menu HTML, HTML probes and Rust/JS Eval HTML. Reference: Aura-Bot-2.0 master `02dbf272b27fc89fbf6055ec072658fe81aae740`, cmd/games/ajedrez.ts; Bail master `81d6760aa11cd19ec429fbf084003d450adaf393`, src/Builders/ai-rich.ts (MIT). Original Matter profile: `backup/rich-metadata-before-aura-20261206` (`6987aaf72afde548883dcf9aa6cb9572d598a3cc`).
+
+The experimental serializer matches the observed inline HTML section and root key set, moves footer into a metadata-text section, maps title to disclaimer when no explicit disclaimer is provided, and generates independent fresh response IDs. The native HTML primitive and authenticated transport, size budgets, genuine quoting and permissions are retained. This is not an exact wire clone: no fabricated verification proofs, certificates, Meta AI forwarding identity, or automatic download bypass is copied. The SDK's own secrets are kept. No unrelated message types are changed. Compilation and client rendering must be verified.
+
 # Matter Rich: metadatos de presentación y compatibilidad
 
 Referencia técnica: **IdkDev — colaborador técnico del proyecto Matterssmith**. Guía del 2 de diciembre de 2026, conservada íntegramente (salvo crédito solicitado por el propietario) en Vault-Matter privado. No se redistribuye el documento original públicamente sin licencia.

@@ -24,5 +24,15 @@
     "client_render": "unverified",
     "automatic_download": "unverified",
     "client_to_bot": "unverified"
+  },
+  "experimental_profile": {
+    "name": "aura-presentation",
+    "source": "jbeckforddev/Aura-Bot-2.0@02dbf272b27fc89fbf6055ec072658fe81aae740",
+    "builder": "jbeckforddev/Bail@81d6760aa11cd19ec429fbf084003d450adaf393",
+    "root": "response_id,sections",
+    "footer": "GenAIMetadataTextPrimitive",
+    "identity": "authenticated Matter only",
+    "verification": "not fabricated",
+    "native_html": "existing Matter primitive retained"
   }
 }

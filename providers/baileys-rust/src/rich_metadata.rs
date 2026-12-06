@@ -113,9 +113,73 @@ pub fn within_budget(builder: &AiRichBuilder) -> bool {
             .is_ok_and(|bytes| bytes.len() <= profile().limits.serialized_json_bytes)
 }
 
+
+/// Experimental Aura presentation profile. The authenticated transport and
+/// fresh SDK secrets remain unchanged.
+pub fn aura_presentation_message(builder: &AiRichBuilder) -> Option<baileys_rs::proto::Message> {
+    let mut message = builder.build_message();
+    let rich = message.bot_forwarded_message.as_mut()?.message.as_mut()?.rich_response_message.as_mut()?;
+    let unified = rich.unified_response.as_mut()?;
+    let mut payload: Value = serde_json::from_slice(unified.data.as_ref()?).ok()?;
+    let root = payload.as_object_mut()?;
+    if root.contains_key("embedded_screens") {
+        return None;
+    }
+    let title = root.remove("title").and_then(|v| v.as_str().map(str::to_owned));
+    let footer = root.remove("footer").and_then(|v| v.as_str().map(str::to_owned));
+    root.remove("__typename");
+    let sections = root.get_mut("sections")?.as_array_mut()?;
+    for section in sections.iter_mut() {
+        if section.pointer("/view_model/primitive/__typename").and_then(Value::as_str)
+            == Some(profile().types.inline_html.as_str()) {
+            section.as_object_mut()?.remove("__typename");
+        }
+    }
+    if let Some(footer) = footer.filter(|s| !s.is_empty()) {
+        sections.push(json!({
+            "view_model": {
+                "__typename": &profile().types.layout,
+                "primitive": {"__typename": "GenAIMetadataTextPrimitive", "text": footer}
+            }
+        }));
+    }
+    let data = serde_json::to_vec(&payload).ok()?;
+    if data.len() > profile().limits.serialized_json_bytes {
+        return None;
+    }
+    unified.data = Some(data);
+    if let Some(meta) = message.message_context_info.as_mut().and_then(|c| c.bot_metadata.as_mut()) {
+        if meta.message_disclaimer_text.as_deref().unwrap_or_default().is_empty() {
+            meta.message_disclaimer_text = title;
+        }
+        meta.bot_response_id = builder.build_payload_value()["response_id"].as_str().map(str::to_owned);
+    }
+    Some(message)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aura_presentation_matches_observed_inline_shape() {
+        let builder = html_builder("Matter title", "Matter footer", "<p>Control</p>", None);
+        let message = aura_presentation_message(&builder).unwrap();
+        let context = message.message_context_info.as_ref().unwrap();
+        assert_eq!(context.device_list_metadata_version, Some(2));
+        let meta = context.bot_metadata.as_ref().unwrap();
+        assert_eq!(meta.message_disclaimer_text.as_deref(), Some("Matter title"));
+        assert!(meta.invoker_jid.is_none());
+        let rich = message.bot_forwarded_message.as_ref().unwrap().message.as_ref().unwrap().rich_response_message.as_ref().unwrap();
+        let payload: Value = serde_json::from_slice(rich.unified_response.as_ref().unwrap().data.as_ref().unwrap()).unwrap();
+        assert_eq!(payload.as_object().unwrap().len(), 2);
+        assert_eq!(payload["sections"][0], json!({"view_model": {
+            "__typename": "GenAISingleLayoutViewModel",
+            "primitive": {"__typename": "FOAHtmlPrimitiveDemoDONOTUSE", "trusted_sources": [], "payload": "<p>Control</p>"}
+        }}));
+        assert_eq!(payload["sections"][1]["view_model"]["primitive"]["__typename"], "GenAIMetadataTextPrimitive");
+        assert_ne!(meta.bot_response_id.as_deref(), payload["response_id"].as_str());
+    }
 
     #[test]
     fn embedded_sheet_control_is_offline_and_bounded() {
