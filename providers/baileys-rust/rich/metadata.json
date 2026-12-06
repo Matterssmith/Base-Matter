@@ -33,6 +33,7 @@
     "footer": "GenAIMetadataTextPrimitive",
     "identity": "authenticated Matter only",
     "verification": "not fabricated",
-    "native_html": "existing Matter primitive retained"
+    "native_html": "empty URL switches to Aura inline; explicit URL retains Matter native",
+    "serialization": "ordered JSON.stringify shape; ASCII with UTF-16 escapes"
   }
 }

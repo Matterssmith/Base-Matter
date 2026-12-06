@@ -2,7 +2,8 @@
 //! Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 //! Referencia técnica: IdkDev, colaborador de Matterssmith.
 use baileys_rs::utils::AiRichBuilder;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
+use std::fmt::Write as _;
 use serde_json::{json, Value};
 use std::sync::OnceLock;
 
@@ -114,43 +115,139 @@ pub fn within_budget(builder: &AiRichBuilder) -> bool {
 }
 
 
+// Field order follows the upstream JS presentation object. This is a
+// serialization contract, not an assertion of platform verification.
+#[derive(Serialize)]
+struct AuraPayload<'a> {
+    response_id: &'a str,
+    sections: Vec<AuraSection<'a>>,
+}
+
+#[derive(Serialize)]
+struct AuraSection<'a> {
+    view_model: AuraLayout<'a>,
+}
+
+#[derive(Serialize)]
+struct AuraLayout<'a> {
+    #[serde(rename = "__typename")]
+    kind: &'a str,
+    primitive: AuraPrimitive<'a>,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum AuraPrimitive<'a> {
+    Html {
+        #[serde(rename = "__typename")]
+        kind: &'a str,
+        trusted_sources: [(); 0],
+        payload: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        url: Option<&'a str>,
+    },
+    Footer {
+        text: &'a str,
+        #[serde(rename = "__typename")]
+        kind: &'a str,
+    },
+}
+
+// Match the reference's JSON.stringify followed by UTF-16 escaping, including
+// DEL and surrogate pairs. Do not escape ordinary printable ASCII twice.
+fn aura_ascii_json(value: &AuraPayload<'_>) -> Option<Vec<u8>> {
+    let json = serde_json::to_string(value).ok()?;
+    let mut output = String::with_capacity(json.len());
+    for c in json.chars() {
+        if c < '\u{7f}' {
+            output.push(c);
+        } else {
+            let mut buf = [0u16; 2];
+            for unit in c.encode_utf16(&mut buf) {
+                write!(&mut output, "\\u{:04x}", unit).ok()?;
+            }
+        }
+        if output.len() > profile().limits.serialized_json_bytes {
+            return None;
+        }
+    }
+    Some(output.into_bytes())
+}
+
+fn aura_presentation_json(payload: &Value) -> Option<Vec<u8>> {
+    let root = payload.as_object()?;
+    if root.contains_key("embedded_screens") {
+        return None;
+    }
+    let types = &profile().types;
+    let layout = types.layout.as_str();
+    let mut sections = Vec::new();
+    for section in root.get("sections")?.as_array()? {
+        let view = section.get("view_model")?;
+        if view.get("__typename")?.as_str()? != layout {
+            return None;
+        }
+        let primitive = view.get("primitive")?;
+        let kind = primitive.get("__typename")?.as_str()?;
+        if !primitive.get("trusted_sources")?.as_array()?.is_empty() {
+            return None;
+        }
+        let html = primitive.get("payload")?.as_str()?;
+        let (kind, url) = if kind == types.inline_html.as_str() {
+            (types.inline_html.as_str(), None)
+        } else if kind == types.native_html.as_str() {
+            let url = primitive.get("url")?.as_str()?;
+            if url.is_empty() {
+                // Matter's default menu had a native primitive with no URL;
+                // use the exact inline presentation shape observed in Aura.
+                (types.inline_html.as_str(), None)
+            } else {
+                // Explicit native tests retain their distinct existing format.
+                (types.native_html.as_str(), Some(url))
+            }
+        } else {
+            return None;
+        };
+        sections.push(AuraSection {
+            view_model: AuraLayout {
+                kind: layout,
+                primitive: AuraPrimitive::Html {
+                    kind,
+                    trusted_sources: [],
+                    payload: html,
+                    url,
+                },
+            },
+        });
+    }
+    if let Some(footer) = root.get("footer").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+        sections.push(AuraSection {
+            view_model: AuraLayout {
+                kind: layout,
+                primitive: AuraPrimitive::Footer {
+                    text: footer,
+                    kind: "GenAIMetadataTextPrimitive",
+                },
+            },
+        });
+    }
+    aura_ascii_json(&AuraPayload {
+        response_id: root.get("response_id")?.as_str()?,
+        sections,
+    })
+}
+
 /// Experimental Aura presentation profile. The authenticated transport and
 /// fresh SDK secrets remain unchanged.
 pub fn aura_presentation_message(builder: &AiRichBuilder) -> Option<baileys_rs::proto::Message> {
     let mut message = builder.build_message();
     let rich = message.bot_forwarded_message.as_mut()?.message.as_mut()?.rich_response_message.as_mut()?;
     let unified = rich.unified_response.as_mut()?;
-    let mut payload: Value = serde_json::from_slice(unified.data.as_ref()?).ok()?;
-    let root = payload.as_object_mut()?;
-    if root.contains_key("embedded_screens") {
-        return None;
-    }
-    let title = root.remove("title").and_then(|v| v.as_str().map(str::to_owned));
-    let footer = root.remove("footer").and_then(|v| v.as_str().map(str::to_owned));
-    root.remove("__typename");
-    let sections = root.get_mut("sections")?.as_array_mut()?;
-    for section in sections.iter_mut() {
-        if section.pointer("/view_model/primitive/__typename").and_then(Value::as_str)
-            == Some(profile().types.inline_html.as_str()) {
-            section.as_object_mut()?.remove("__typename");
-        }
-    }
-    if let Some(footer) = footer.filter(|s| !s.is_empty()) {
-        sections.push(json!({
-            "view_model": {
-                "__typename": &profile().types.layout,
-                "primitive": {"__typename": "GenAIMetadataTextPrimitive", "text": footer}
-            }
-        }));
-    }
-    let data = serde_json::to_vec(&payload).ok()?;
-    if data.len() > profile().limits.serialized_json_bytes {
-        return None;
-    }
-    unified.data = Some(data);
+    let payload: Value = serde_json::from_slice(unified.data.as_ref()?).ok()?;
+    unified.data = Some(aura_presentation_json(&payload)?);
     if let Some(meta) = message.message_context_info.as_mut().and_then(|c| c.bot_metadata.as_mut()) {
         if meta.message_disclaimer_text.as_deref().unwrap_or_default().is_empty() {
-            meta.message_disclaimer_text = title;
+            meta.message_disclaimer_text = payload.get("title").and_then(Value::as_str).map(str::to_owned);
         }
         meta.bot_response_id = builder.build_payload_value()["response_id"].as_str().map(str::to_owned);
     }
@@ -160,6 +257,22 @@ pub fn aura_presentation_message(builder: &AiRichBuilder) -> Option<baileys_rs::
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn aura_presentation_exact_json_order_and_utf16_escape() {
+        let expected = r#"{"response_id":"fixture","sections":[{"view_model":{"__typename":"GenAISingleLayoutViewModel","primitive":{"__typename":"FOAHtmlPrimitiveDemoDONOTUSE","trusted_sources":[],"payload":"<p>M\u00e9xico \ud83c\udf38</p>"}}},{"view_model":{"__typename":"GenAISingleLayoutViewModel","primitive":{"text":"Pie \u007f","__typename":"GenAIMetadataTextPrimitive"}}}]}"#;
+        for url in [None, Some("")] {
+            let builder = html_builder("Matter", "Pie \u{7f}", "<p>México 🌸</p>", url);
+            let payload = builder.build_payload_value_with_id("fixture");
+            let encoded = aura_presentation_json(&payload).unwrap();
+            assert_eq!(encoded, expected.as_bytes());
+            let decoded: Value = serde_json::from_slice(&encoded).unwrap();
+            assert_eq!(decoded["sections"][0]["view_model"]["primitive"]["payload"], "<p>México 🌸</p>");
+        }
+        let native = html_builder("Matter", "", "<p>Control</p>", Some("https://example.com"));
+        let decoded: Value = serde_json::from_slice(&aura_presentation_json(&native.build_payload_value()).unwrap()).unwrap();
+        assert_eq!(decoded["sections"][0]["view_model"]["primitive"]["url"], "https://example.com");
+    }
 
     #[test]
     fn aura_presentation_matches_observed_inline_shape() {
