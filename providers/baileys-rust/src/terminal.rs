@@ -2,6 +2,8 @@
 //! Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 use anyhow::{anyhow, bail, Result};
 
+pub const EXEC_EVENT_LIMIT: usize = 4096;
+
 pub fn is_exec(command: Option<&str>) -> bool {
     command == Some("=/>exec")
 }
@@ -80,14 +82,25 @@ fn isolated(op: &'static str, progress: tokio::sync::mpsc::Sender<String>) -> Re
         .spawn().map_err(|_| anyhow!("Aislamiento Exec no disponible; no se ejecutó"))?;
     let mut omitted = 0usize;
     let mut cargo_exit: Option<i32> = None;
+    let mut test_totals: Option<[u64; 6]> = None;
+    let mut accepted_events = 0usize;
     if let Some(stdout) = child.stdout.take() {
         for line in BufReader::new(stdout).lines().map_while(std::result::Result::ok) {
             if let Some(value) = line.strip_prefix("MATTER_EXEC_CARGO_EXIT=") {
                 cargo_exit = value.parse::<i32>().ok().filter(|code| *code != 0 && (-255..=255).contains(code));
+            } else if let Some(value) = line.strip_prefix("MATTER_EXEC_TEST_TOTALS=") {
+                if op == "test" {
+                    test_totals = value.split(',').map(str::parse::<u64>)
+                        .collect::<std::result::Result<Vec<_>, _>>().ok()
+                        .and_then(|values| <[u64; 6]>::try_from(values).ok())
+                        .filter(|values| values.iter().all(|n| *n <= 100_000_000));
+                }
             } else if let Some(event) = line.strip_prefix("MATTER_EXEC_EVENT=") {
                 if event.len() <= 160 && event.chars().all(|c| c.is_ascii() && !c.is_control()) {
-                    if progress.try_send(event.to_owned()).is_err() {
+                    if accepted_events >= EXEC_EVENT_LIMIT || progress.try_send(event.to_owned()).is_err() {
                         omitted += 1;
+                    } else {
+                        accepted_events += 1;
                     }
                 }
             }
@@ -98,10 +111,17 @@ fn isolated(op: &'static str, progress: tokio::sync::mpsc::Sender<String>) -> Re
     let summary = if omitted == 0 { String::new() } else {
         format!("\nEventos adicionales no transmitidos: {omitted}")
     };
+    let test_detail = if op == "test" {
+        match test_totals {
+            Some([suites, passed, failed, ignored, measured, filtered]) =>
+                format!("\nSuites finalizadas: {suites}\nPruebas aprobadas: {passed}\nPruebas fallidas: {failed}\nPruebas ignoradas: {ignored}\nPruebas medidas: {measured}\nPruebas filtradas: {filtered}"),
+            None => "\nResumen de pruebas: no disponible".to_owned(),
+        }
+    } else { String::new() };
     let cargo_detail = cargo_exit.map(|code| format!("\nCódigo de salida Cargo/sandbox: {code}")).unwrap_or_default();
     match status.code() {
         Some(0) => Ok(format!(
-            "Estado: Completado\nComando: cargo {label}\nÁmbito: aislado; sin privilegios\nRegistro privado: target/matter-exec-private/last.log{summary}"
+            "Estado: Completado\nComando: cargo {label}\nÁmbito: aislado; sin privilegios\nRegistro privado: target/matter-exec-private/last.log{test_detail}{summary}"
         )),
         Some(65) => bail!("Exec bloqueado: límites cgroup o sandbox no verificados"),
         Some(66) => bail!("Exec bloqueado: snapshot, cache o revisión no verificados"),
@@ -123,9 +143,9 @@ fn isolated(op: &'static str, progress: tokio::sync::mpsc::Sender<String>) -> Re
                 81 => "Dependencia no disponible o integridad fallida",
                 _ => "Cargo no completado",
             };
-            bail!("{cause}{cargo_detail}\nRegistro privado: target/matter-exec-private/last.log{summary}")
+            bail!("{cause}{cargo_detail}{test_detail}\nRegistro privado: target/matter-exec-private/last.log{summary}")
         }
-        _ => bail!("Exec no completado: aislamiento no disponible, error o límite alcanzado; sin ejecución alternativa"),
+        _ => bail!("Exec no completado: aislamiento no disponible, error o límite alcanzado; sin ejecución alternativa{test_detail}{summary}"),
     }
 }
 

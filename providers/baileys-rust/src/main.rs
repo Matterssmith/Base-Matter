@@ -424,14 +424,25 @@ struct DeveloperJob {
     full_page: bool,
     pages: usize,
     omitted: usize,
+    roll_pending: bool,
+    published_lines: usize,
+    send_failures: u8,
+    progress_failed: bool,
+    completed: Option<(Result<eval::Outcome>, u64)>,
 }
 
 impl DeveloperJob {
+    fn line_limit(&self) -> usize {
+        if self.command == "=/>exec" { 16 } else { 10 }
+    }
+
+    fn page_limit(&self) -> usize {
+        if self.command == "=/>exec" { 256 } else { 20 }
+    }
+
     fn collect(&mut self) {
-        if self.full_page && self.pages < 20 && !self.progress.is_empty() {
-            self.lines.clear();
-        }
-        while self.lines.len() < 10 {
+        let limit = self.line_limit();
+        while self.lines.len() < limit {
             match self.progress.try_recv() {
                 Ok(line) => self.lines.push(line),
                 Err(_) => break,
@@ -439,9 +450,15 @@ impl DeveloperJob {
         }
     }
 
+    fn ready_to_finish(&self) -> bool {
+        self.completed.is_some() && self.progress.is_empty()
+            && (self.progress_failed || (!self.roll_pending && self.published_lines == self.lines.len()))
+    }
+
     fn body(&self, state: &str) -> String {
-        let mut body = format!("Estado: {state}\nDuración: {:.1}s",
-            unix_ms().saturating_sub(self.target.started_ms) as f64 / 1000.0);
+        let elapsed = self.completed.as_ref().map(|(_, elapsed)| *elapsed)
+            .unwrap_or_else(|| unix_ms().saturating_sub(self.target.started_ms));
+        let mut body = format!("Estado: {state}\nDuración: {:.1}s", elapsed as f64 / 1000.0);
         body = eval::report_with_engine(self.engine, &body);
         if !self.lines.is_empty() {
             body.push_str("\nProgreso:");
@@ -451,27 +468,46 @@ impl DeveloperJob {
     }
 
     async fn tick(&mut self, messages: &MessagesSocket) {
-        let roll = self.full_page && self.pages < 20 && !self.progress.is_empty();
-        self.collect();
-        if self.pages >= 20 {
-            // Keep bounded chat traffic; the complete permitted transcript is local.
+        if self.progress_failed || (self.full_page && self.pages >= self.page_limit()) {
             while self.progress.try_recv().is_ok() { self.omitted += 1; }
+            return;
         }
-        if let Ok(body) = maintenance_report::styled(self.title, &self.body("Ejecutando"), false) {
-            if self.notice.publish(messages, &self.target.chat, &body, self.command, roll).await.is_ok() {
-                if roll { self.pages += 1; }
-                self.full_page = self.lines.len() >= 10;
+        if self.full_page && !self.progress.is_empty() {
+            self.lines.clear();
+            self.published_lines = 0;
+            self.full_page = false;
+            self.roll_pending = true;
+        }
+        self.collect();
+        if !self.roll_pending && self.published_lines == self.lines.len() {
+            return;
+        }
+        let state = if self.completed.is_some() { "Enviando resultados" } else { "Ejecutando" };
+        let sent = match maintenance_report::styled(self.title, &self.body(state), false) {
+            Ok(body) => self.notice.publish(messages, &self.target.chat, &body, self.command, self.roll_pending).await.is_ok(),
+            Err(_) => false,
+        };
+        if sent {
+            if self.roll_pending { self.pages += 1; }
+            self.roll_pending = false;
+            self.published_lines = self.lines.len();
+            self.full_page = self.lines.len() >= self.line_limit();
+            self.send_failures = 0;
+        } else {
+            self.send_failures = self.send_failures.saturating_add(1);
+            if self.send_failures >= 3 {
+                self.omitted += self.lines.len().saturating_sub(self.published_lines);
+                self.progress_failed = true;
+                self.roll_pending = false;
             }
         }
     }
 }
 
 async fn finish_developer(messages: &MessagesSocket, config: &Config,
-    diagnostics: &mut RichDiagnostics, mut job: DeveloperJob, outcome: Result<eval::Outcome>) {
-    // Preserve pages already published; keep the last page and final result
-    // together, or roll over if the transport limit would be exceeded.
-    if !job.progress.is_empty() { job.tick(messages).await; }
-    while job.progress.try_recv().is_ok() { job.omitted += 1; }
+    diagnostics: &mut RichDiagnostics, mut job: DeveloperJob, outcome: Result<eval::Outcome>, elapsed_ms: u64) {
+    // Completion is called only after the queued progress has been sent or
+    // explicitly counted as omitted. Keep the real worker duration.
     let (result, mut kind) = match outcome {
         Ok(outcome) => {
             let kind = if let Some((sent, family)) = outcome.sent {
@@ -486,16 +522,18 @@ async fn finish_developer(messages: &MessagesSocket, config: &Config,
         Err(error) => (format!("Estado: Error\nResultado: {}", eval::bounded(&error.to_string())), AlertKind::Error),
     };
     let mut body = format!("{}\nDuración: {:.2}s",
-        eval::report_with_engine(job.engine, &result), unix_ms().saturating_sub(job.target.started_ms) as f64 / 1000.0);
+        eval::report_with_engine(job.engine, &result), elapsed_ms as f64 / 1000.0);
     if job.omitted > 0 {
         body.push_str(&format!("\nEventos adicionales no mostrados: {} (registro privado)", job.omitted));
     }
     let mut with_progress = body.clone();
-    if !job.lines.is_empty() {
+    if job.command != "=/>exec" && !job.lines.is_empty() {
         with_progress.push_str("\nProgreso de esta página:");
         for line in &job.lines { with_progress.push('\n'); with_progress.push_str(line); }
     }
     let sent = match maintenance_report::styled(job.title, &with_progress, false) {
+        Ok(report) if job.command == "=/>exec" && !job.lines.is_empty() =>
+            job.notice.publish(messages, &job.target.chat, &report, job.command, true).await.is_ok(),
         Ok(report) => job.notice.finish(messages, &job.target.chat, &report, job.command).await.is_ok(),
         Err(_) => match maintenance_report::styled(job.title, &body, false) {
             Ok(report) => job.notice.publish(messages, &job.target.chat, &report, job.command, true).await.is_ok(),
@@ -1307,7 +1345,7 @@ async fn handle(
         let body = maintenance_report::styled(title, &initial, false)?;
         let notice = live_progress::Notice::start(messages, &chat, body, command).await?;
         command_alert(messages, config, &chat, &key, AlertKind::Processing, &mut processing, Some(&trace)).await;
-        let (tx, rx) = tokio::sync::mpsc::channel(256);
+        let (tx, rx) = tokio::sync::mpsc::channel(if exec { terminal::EXEC_EVENT_LIMIT + 1 } else { 256 });
         let task = if exec {
             let arguments = frame.text.split_whitespace().skip(1).map(str::to_owned).collect::<Vec<_>>();
             tokio::task::spawn_blocking(move || terminal::run(&arguments, tx)
@@ -1327,6 +1365,8 @@ async fn handle(
             target: MaintenanceTarget { chat: chat.clone(), key, processing, plain, operation: command.into(), previous: active_revision(), started_ms: unix_ms() },
             sender: sender.clone(), notice, title, command, task, progress: rx, engine,
             lines: Vec::new(), full_page: false, pages: 1, omitted: 0,
+            roll_pending: false, published_lines: 0, send_failures: 0,
+            progress_failed: false, completed: None,
         });
         trace.finish(&messages.socket, &message, text, &chat, &sender, global_owner, frame.from_me, &ipc, "EN CURSO", false).await;
         return Ok(());
@@ -1633,6 +1673,8 @@ async fn run() -> Result<u8> {
     let mut health_failures = 0u8;
     let mut progress_tick = tokio::time::interval(Duration::from_secs(4));
     progress_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let mut developer_tick = tokio::time::interval(Duration::from_secs(1));
+    developer_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut pending_activation: Option<PendingActivation> = None;
     let mut restart_code = 0u8;
     let mut diagnostics = RichDiagnostics::default();
@@ -1675,8 +1717,17 @@ async fn run() -> Result<u8> {
                         break Ok(());
                     }
                 },
-                _ = progress_tick.tick(), if opened && (update_job.is_some() || developer_job.is_some()) => {
+                _ = developer_tick.tick(), if opened && developer_job.is_some() => {
                     if let Some(job) = developer_job.as_mut() { job.tick(&messages).await; }
+                    if developer_job.as_ref().is_some_and(DeveloperJob::ready_to_finish) {
+                        if let Some(mut job) = developer_job.take() {
+                            if let Some((outcome, elapsed)) = job.completed.take() {
+                                finish_developer(&messages, &config, &mut diagnostics, job, outcome, elapsed).await;
+                            }
+                        }
+                    }
+                },
+                _ = progress_tick.tick(), if opened && update_job.is_some() => {
                     if let Some(job) = update_job.as_mut() {
                         let phase = std::fs::symlink_metadata(&job.phase).ok()
                             .filter(|m| m.is_file() && m.len() <= 32)
@@ -1691,13 +1742,14 @@ async fn run() -> Result<u8> {
                 }
                 finished = async {
                     match developer_job.as_mut() {
-                        Some(job) => (&mut job.task).await,
-                        None => std::future::pending().await,
+                        Some(job) if job.completed.is_none() => (&mut job.task).await,
+                        _ => std::future::pending().await,
                     }
                 } => {
-                    if let Some(job) = developer_job.take() {
+                    if let Some(job) = developer_job.as_mut() {
                         let outcome = finished.unwrap_or_else(|_| Err(anyhow!("Developer worker failed")));
-                        finish_developer(&messages, &config, &mut diagnostics, job, outcome).await;
+                        let elapsed = unix_ms().saturating_sub(job.target.started_ms);
+                        job.completed = Some((outcome, elapsed));
                     }
                 }
                 finished = async {

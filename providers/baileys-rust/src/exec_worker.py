@@ -81,9 +81,12 @@ else:
     else:
         (work / "vendor").mkdir()
         call(["/usr/bin/tar", "-xf", "/vendor.tar", "-C", "/work/vendor"], work)
-        call([cargo, "--config", 'source.crates-io.replace-with="matter-vendor"',
-              "--config", 'source.matter-vendor.directory="/work/vendor"',
-              op, "--locked", "--offline"], project)
+        args = [cargo, "--config", 'source.crates-io.replace-with="matter-vendor"',
+                "--config", 'source.matter-vendor.directory="/work/vendor"',
+                op, "--locked", "--offline"]
+        if op == "test":
+            args.append("--no-fail-fast")
+        call(args, project)
 '''
 
 def resource_limits_ok(cgroup, status, uid):
@@ -257,21 +260,48 @@ def cargo_diagnostic(line):
     return None
 
 
+# Recognize Cargo/libtest metadata, not arbitrary diagnostics or host paths.
+TEST_RESULT = re.compile(
+    r"test result: (ok|FAILED)\. ([0-9]{1,7}) passed; ([0-9]{1,7}) failed; "
+    r"([0-9]{1,7}) ignored;(?: ([0-9]{1,7}) measured;)?"
+    r"(?: ([0-9]{1,7}) filtered out;)?"
+)
+RELATIVE_TEST_FILE = r"(?:src|tests|examples|benches)/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_.-]+\.rs"
+TEST_NAME = r"[A-Za-z0-9_]+(?:::[A-Za-z0-9_]+)*"
+TEST_CASE = re.compile(
+    r"test (" + TEST_NAME + r"|" + RELATIVE_TEST_FILE + r" - "
+    + TEST_NAME + r" \(line [0-9]{1,7}\)) \.\.\. (ok|FAILED|ignored)"
+    r"(?:, [^\r\n]*)?"
+)
+
+
+def public_test_name(name):
+    return name if len(name) <= 132 else name[:129] + "..."
+
+
 def progress_line(raw):
     # Never forward raw diagnostics, paths, arbitrary test stdout or environment.
     line = raw.decode("utf-8", "replace").strip()
     match = re.fullmatch(r"(Compiling|Checking|Downloading|Downloaded) ([a-zA-Z0-9_-]{1,60}) v([0-9][a-zA-Z0-9.+-]{0,30})", line)
     if match:
         return " ".join(match.groups())
+    match = re.fullmatch(r"Running (?:unittests )?(" + RELATIVE_TEST_FILE + r") \([^()\r\n]+\)", line)
+    if match:
+        return "Suite: " + public_test_name(match.group(1))
+    match = re.fullmatch(r"Doc-tests ([A-Za-z0-9_-]{1,100})", line)
+    if match:
+        return "Suite doc-tests: " + match.group(1)
     match = re.fullmatch(r"running ([0-9]{1,7}) tests?", line)
     if match:
         return "Pruebas iniciadas: " + match.group(1)
-    match = re.fullmatch(r"test [a-zA-Z0-9_:]{1,100} \.\.\. (ok|FAILED|ignored)", line)
+    match = TEST_CASE.fullmatch(line)
     if match:
-        return "Prueba: " + match.group(1)
-    match = re.match(r"test result: (ok|FAILED)\. ([0-9]{1,7}) passed; ([0-9]{1,7}) failed; ([0-9]{1,7}) ignored;", line)
+        return "Prueba: " + public_test_name(match.group(1)) + " ... " + match.group(2)
+    match = TEST_RESULT.match(line)
     if match:
-        return "Resultado: %s aprobadas; %s fallidas; %s omitidas" % match.groups()[1:]
+        passed, failed, ignored, measured, filtered = [int(n or 0) for n in match.groups()[1:]]
+        return (f"Suite: {passed} aprobadas; {failed} fallidas; {ignored} ignoradas; "
+                f"{measured} medidas; {filtered} filtradas")
     diagnostic = cargo_diagnostic(line)
     if diagnostic:
         return diagnostic[1]
@@ -282,7 +312,7 @@ def progress_line(raw):
     return None
 
 
-def execute(args, log, output=None):
+def execute(args, log, output=None, test_report=False):
     # Drain all output but retain at most one MiB. Emit only typed public events.
     with subprocess.Popen(args, env={"PATH": "/usr/bin:/bin"},
                           stdin=subprocess.DEVNULL,
@@ -290,7 +320,7 @@ def execute(args, log, output=None):
                           stderr=subprocess.PIPE if output is not None else subprocess.STDOUT) as proc:
         stream = proc.stderr if output is not None else proc.stdout
         remaining = MIB
-        test_index = 0
+        totals = [0] * 6  # completed suites, passed, failed, ignored, measured, filtered
         failure = 69
         for chunk in iter(lambda: stream.readline(4096), b""):
             if remaining:
@@ -298,16 +328,23 @@ def execute(args, log, output=None):
                 log.write(chunk[:size])
                 remaining -= size
             if chunk.endswith(b"\n"):
-                diagnostic = cargo_diagnostic(chunk.decode("utf-8", "replace").strip())
+                line = chunk.decode("utf-8", "replace").strip()
+                diagnostic = cargo_diagnostic(line)
                 if diagnostic and failure == 69:
                     failure = diagnostic[0]
+                if test_report:
+                    result = TEST_RESULT.match(line)
+                    if result:
+                        totals[0] += 1
+                        for index, value in enumerate(result.groups()[1:], 1):
+                            totals[index] += int(value or 0)
                 status = progress_line(chunk)
                 if status:
-                    if status.startswith("Prueba: "):
-                        test_index += 1
-                        status = f"Prueba #{test_index}: " + status[8:]
                     event(status)
-        return proc.wait(), failure
+        code = proc.wait()
+        if test_report:
+            print("MATTER_EXEC_TEST_TOTALS=" + ",".join(map(str, totals)), flush=True)
+        return code, failure
 
 
 def main(root, revision, snapshot, op):
@@ -427,7 +464,7 @@ def main(root, revision, snapshot, op):
                         elif code == 0:
                             code = 1
                     else:
-                        code, failure = execute(command, log)
+                        code, failure = execute(command, log, test_report=(op == "test"))
                 os.replace(log_path, private / "last.log")
                 if code:
                     print("MATTER_EXEC_CARGO_EXIT=" + str(code), flush=True)
@@ -474,7 +511,15 @@ def self_test():
             self.assertEqual(offline[:-5][-1], "--")
             compile(INNER, "<sandbox>", "exec")
             self.assertEqual(progress_line(b"running 42 tests\n"), "Pruebas iniciadas: 42")
-            self.assertEqual(progress_line(b"test a::b ... ok\n"), "Prueba: ok")
+            self.assertEqual(progress_line(b"test a::b ... ok\n"), "Prueba: a::b ... ok")
+            self.assertEqual(progress_line(b"test a::b ... ignored, private reason\n"), "Prueba: a::b ... ignored")
+            self.assertEqual(progress_line(b"test a::c ... FAILED\n"), "Prueba: a::c ... FAILED")
+            self.assertEqual(progress_line(b"Running tests/control_ipc.rs (/work/target/debug/deps/control_ipc-123)\n"), "Suite: tests/control_ipc.rs")
+            self.assertEqual(progress_line(b"Doc-tests matter_base\n"), "Suite doc-tests: matter_base")
+            self.assertEqual(progress_line(b"test src/lib.rs - api::example (line 10) ... ok\n"), "Prueba: src/lib.rs - api::example (line 10) ... ok")
+            self.assertEqual(progress_line(b"test result: ok. 2 passed; 0 failed; 1 ignored; 0 measured; 3 filtered out;\n"), "Suite: 2 aprobadas; 0 fallidas; 1 ignoradas; 0 medidas; 3 filtradas")
+            self.assertIsNone(progress_line(b"Running /home/secret.rs (anything)\n"))
+            self.assertIsNone(progress_line(b"test /home/secret ... ok\n"))
             self.assertIsNone(progress_line(b"secret=/home/other/token\n"))
             self.assertEqual(progress_line(b"error: /private/path\n"), "Error: Cargo; detalle en registro privado")
             self.assertEqual(cargo_diagnostic("error: linker cc not found")[0], 76)
