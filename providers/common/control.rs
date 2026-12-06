@@ -549,7 +549,7 @@ impl Config {
             ["=/>help" | "=/>h" | "=/>ayuda", category, page] => {
                 (public_category(category)
                     && page.parse::<usize>().is_ok_and(|v| (1..=8).contains(&v)))
-                    || (*category == "set" && matches!(*page, "role" | "ping"))
+                    || (*category == "set" && matches!(*page, "role" | "ping" | "eval"))
                     || (*category == "anti" && *page == "audit")
             }
             ["=/>help" | "=/>h" | "=/>ayuda", "set", "anti", "link"] => true,

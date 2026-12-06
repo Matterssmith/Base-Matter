@@ -128,7 +128,10 @@ impl WhatsAppControlIpc {
                 output,
             })) if command == "eval"
                 && frame.text.split_whitespace().next() == Some("=/>eval")
-                && output == "MATTER_EVAL_AUTHORIZED_V1"
+                && matches!(
+                    output.as_str(),
+                    "MATTER_EVAL_AUTHORIZED_V2_RUST" | "MATTER_EVAL_AUTHORIZED_V2_JS"
+                )
                 || command == "exec"
                     && frame.text.split_whitespace().next() == Some("=/>exec")
                     && output == "MATTER_EXEC_GLOBAL_AUTHORIZED_V3"

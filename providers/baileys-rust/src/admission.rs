@@ -78,7 +78,8 @@ pub fn role_reply_command(message: &WaMessage, text: &str, chat: &str) -> Option
 pub fn eval_reply_command(message: &WaMessage, text: &str, chat: &str) -> Result<Option<String>> {
     let words: Vec<_> = text.split_whitespace().collect();
     let engine = match words.as_slice() {
-        ["=/>eval"] | ["=/>eval", "rust"] => "rust",
+        ["=/>eval"] => "--default",
+        ["=/>eval", "rust"] => "rust",
         ["=/>eval", "js" | "javascript"] => "js",
         _ => return Ok(None),
     };
@@ -474,7 +475,7 @@ mod tests {
             ..Default::default()
         };
         let original = message("let x = 2;\nx + 2", chat, "code-1");
-        assert_eq!(eval_reply_command(&original, "=/>eval", chat).unwrap().as_deref(), Some("=/>eval rust let x = 2;\nx + 2"));
+        assert_eq!(eval_reply_command(&original, "=/>eval", chat).unwrap().as_deref(), Some("=/>eval --default let x = 2;\nx + 2"));
         assert_eq!(eval_reply_command(&original, "=/>eval rust", chat).unwrap().as_deref(), Some("=/>eval rust let x = 2;\nx + 2"));
         assert_eq!(eval_reply_command(&original, "=/>eval js", chat).unwrap().as_deref(), Some("=/>eval js let x = 2;\nx + 2"));
         assert_eq!(eval_reply_command(&original, "=/>eval javascript", chat).unwrap().as_deref(), Some("=/>eval js let x = 2;\nx + 2"));

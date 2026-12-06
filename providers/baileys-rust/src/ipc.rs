@@ -57,6 +57,8 @@ pub async fn deliver(
         // Both owner-linked and external verified-owner private messages
         // require a private Vault authority check before any command.
         Duration::from_secs(12)
+    } else if frame.text.split_whitespace().next() == Some("=/>eval") {
+        Duration::from_secs(30)
     } else if frame.text == "=/>set"
         || frame.text.starts_with("=/>set ")
         || frame.text.starts_with("\u{001f}matter-group-style:")

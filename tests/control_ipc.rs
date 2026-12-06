@@ -369,3 +369,20 @@ fn eval_without_vault_is_denied_at_ipc_even_for_socket_owner() {
         ControlIpcOutcome::Denied
     );
 }
+
+#[test]
+fn set_eval_without_vault_is_denied_even_for_socket_owner() {
+    let (service, activation) = make();
+    activation
+        .set_live_bot_policy("socket-a", "alice", Some("kind:self"), Some(true))
+        .unwrap();
+    for (index, command) in ["=/>set eval", "=/>set eval rust", "=/>set eval js"]
+        .into_iter()
+        .enumerate()
+    {
+        assert_eq!(
+            service.dispatch(&signed(&format!("set-eval-no-vault-{index}"), command)),
+            ControlIpcOutcome::Denied
+        );
+    }
+}

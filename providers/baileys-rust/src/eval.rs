@@ -141,12 +141,14 @@ exec /usr/bin/node --max-old-space-size=96 --jitless --no-warnings /work/worker.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Engine { Rust, JavaScript }
 
-fn engine_command(code: &str) -> (Engine, &str) {
+fn engine_command(code: &str, default_js: bool) -> (Engine, &str) {
+    let default = if default_js { Engine::JavaScript } else { Engine::Rust };
     let mut parts = code.splitn(2, char::is_whitespace);
     match parts.next() {
         Some("js" | "javascript") => (Engine::JavaScript, parts.next().unwrap_or("").trim()),
         Some("rust") => (Engine::Rust, parts.next().unwrap_or("").trim()),
-        _ => (Engine::Rust, code),
+        Some("--default") => (default, parts.next().unwrap_or("").trim()),
+        _ => (default, code),
     }
 }
 
@@ -161,7 +163,7 @@ impl Engine {
 }
 
 /// Report the requested engine even when authorization or startup fails.
-pub fn command_engine(command: &str) -> Option<&'static str> {
+pub fn command_engine(command: &str, default_js: bool) -> Option<&'static str> {
     if command.split_whitespace().next() != Some("=/>eval") {
         return None;
     }
@@ -169,7 +171,7 @@ pub fn command_engine(command: &str) -> Option<&'static str> {
     if code == "engines" {
         return None;
     }
-    Some(engine_command(code).0.label())
+    Some(engine_command(code, default_js).0.label())
 }
 
 /// The engine is trusted routing metadata, not supplied by the evaluated code.
@@ -455,12 +457,13 @@ fn evaluate(code: &str, group: bool, progress: tokio::sync::mpsc::Sender<String>
 }
 
 pub async fn run(messages: &MessagesSocket, chat: &str, original: &WaMessage, code: &str,
-    html_enabled: bool, buttons_enabled: bool, progress: tokio::sync::mpsc::Sender<String>) -> Result<Outcome> {
+    html_enabled: bool, buttons_enabled: bool, progress: tokio::sync::mpsc::Sender<String>, default_js: bool) -> Result<Outcome> {
     if code == "engines" {
         let js = if Path::new("/usr/bin/node").is_file() { "Node.js presente; aislamiento por comprobar" } else { "Node.js no instalado en /usr/bin/node" };
-        return Ok(Outcome { report: format!("Motor predeterminado: Rust nativo\nJavaScript: {js}\nUso: =/>eval rust <código> | =/>eval js <código>\nAIRich: adaptador local limitado; no SDK JS completo"), sent: None });
+        let default = if default_js { Engine::JavaScript } else { Engine::Rust }.label();
+        return Ok(Outcome { report: format!("Motor predeterminado: {default}\nJavaScript: {js}\nUso: =/>eval rust <código> | =/>eval js <código>\nAIRich: adaptador local limitado; no SDK JS completo"), sent: None });
     }
-    let (engine, code) = engine_command(code);
+    let (engine, code) = engine_command(code, default_js);
     if code.is_empty() {
         let report = match engine {
             Engine::Rust => "Uso: =/>eval <Rust>\nEjemplo: =/>eval api::help()\nAlternativa: =/>eval js <JavaScript>\nMotores: =/>eval engines\nResponde a un mensaje con código usando =/>eval, =/>eval rust o =/>eval js\nÁmbito: chat actual; aislamiento requerido",
@@ -572,12 +575,12 @@ mod tests {
 
     #[test]
     fn report_engine_is_selected_from_command_not_result() {
-        assert_eq!(command_engine("=/>eval"), Some("Rust nativo"));
-        assert_eq!(command_engine("=/>eval rust 2+2"), Some("Rust nativo"));
-        assert_eq!(command_engine("=/>eval js\nreturn 4;"), Some("JavaScript (Node.js)"));
-        assert_eq!(command_engine("=/>eval javascript"), Some("JavaScript (Node.js)"));
-        assert_eq!(command_engine("=/>eval engines"), None);
-        assert_eq!(command_engine("=/>exec cargo tree"), None);
+        assert_eq!(command_engine("=/>eval", false), Some("Rust nativo"));
+        assert_eq!(command_engine("=/>eval rust 2+2", false), Some("Rust nativo"));
+        assert_eq!(command_engine("=/>eval js\nreturn 4;", false), Some("JavaScript (Node.js)"));
+        assert_eq!(command_engine("=/>eval javascript", false), Some("JavaScript (Node.js)"));
+        assert_eq!(command_engine("=/>eval engines", false), None);
+        assert_eq!(command_engine("=/>exec cargo tree", false), None);
         assert_eq!(report_with_engine(Some("JavaScript (Node.js)"), "Estado: Error"),
             "Motor: JavaScript (Node.js)\nEstado: Error");
         assert_eq!(report_with_engine(None, "Estado: Error"), "Estado: Error");
@@ -585,10 +588,14 @@ mod tests {
 
     #[test]
     fn javascript_engine_and_exact_section_are_bounded() {
-        assert_eq!(engine_command("2+2"), (Engine::Rust, "2+2"));
-        assert_eq!(engine_command("rust 2+2"), (Engine::Rust, "2+2"));
-        assert_eq!(engine_command("js\nreturn 4;"), (Engine::JavaScript, "return 4;"));
-        assert_eq!(engine_command("javascript 2+2"), (Engine::JavaScript, "2+2"));
+        assert_eq!(engine_command("2+2", false), (Engine::Rust, "2+2"));
+        assert_eq!(engine_command("2+2", true), (Engine::JavaScript, "2+2"));
+        assert_eq!(engine_command("rust 2+2", true), (Engine::Rust, "2+2"));
+        assert_eq!(engine_command("--default rust value", true), (Engine::JavaScript, "rust value"));
+        assert_eq!(command_engine("=/>eval", true), Some("JavaScript (Node.js)"));
+        assert_eq!(engine_command("rust 2+2", false), (Engine::Rust, "2+2"));
+        assert_eq!(engine_command("js\nreturn 4;", false), (Engine::JavaScript, "return 4;"));
+        assert_eq!(engine_command("javascript 2+2", false), (Engine::JavaScript, "2+2"));
         let section = json!({"view_model":{"__typename":"GenAISingleLayoutViewModel",
             "primitive":{"__typename":"FOAHtmlPrimitiveDemoDONOTUSE","trusted_sources":[],"payload":"<p>Hola</p>"}}});
         assert!(valid_airich_section(&section));

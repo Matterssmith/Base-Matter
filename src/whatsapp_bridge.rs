@@ -19,6 +19,7 @@ use zeroize::Zeroizing;
 
 const VERSION: u8 = 1;
 const PING_LEVEL_RECORD: &str = "ping-level-v1";
+const EVAL_ENGINE_RECORD: &str = "eval-engine-v1";
 const DEFAULT_PING_LEVEL: u8 = 2;
 const MAX_FRAME_BYTES: usize = 16 * 1024;
 const MAX_TEXT_BYTES: usize = 4096;
@@ -105,6 +106,14 @@ impl WhatsAppControlBridge {
         }
         self.global_vault = client;
         Ok(self)
+    }
+
+    fn read_eval_engine(vault: &VaultClient) -> Result<&'static str> {
+        match vault.config_get(EVAL_ENGINE_RECORD)?.as_deref() {
+            None | Some("rust") => Ok("rust"),
+            Some("js") => Ok("js"),
+            _ => bail!("Motor Eval inválido en Vault-Matter"),
+        }
     }
 
     fn read_ping_level(vault: &VaultClient) -> Result<u8> {
@@ -639,6 +648,13 @@ impl WhatsAppControlBridge {
             } else {
                 vault.require_eval_authority(&frame.chat_jid, principal)?;
             }
+            let eval_token = if terminal {
+                "MATTER_EXEC_GLOBAL_AUTHORIZED_V3"
+            } else if Self::read_eval_engine(vault)? == "js" {
+                "MATTER_EVAL_AUTHORIZED_V2_JS"
+            } else {
+                "MATTER_EVAL_AUTHORIZED_V2_RUST"
+            };
             if frame.text.len() > 4096 {
                 bail!("Eval request exceeds limit");
             }
@@ -651,12 +667,7 @@ impl WhatsAppControlBridge {
             return Ok(WhatsAppBridgeOutcome::Dispatched(
                 DispatchResult::Extension {
                     command: if terminal { "exec" } else { "eval" }.into(),
-                    output: if terminal {
-                        "MATTER_EXEC_GLOBAL_AUTHORIZED_V3"
-                    } else {
-                        "MATTER_EVAL_AUTHORIZED_V1"
-                    }
-                    .into(),
+                    output: eval_token.into(),
                 },
             ));
         }
@@ -923,6 +934,55 @@ impl WhatsAppControlBridge {
                 DispatchResult::Extension {
                     command: "ping".to_owned(),
                     output: "Pong · Latencia IPC: pendiente".to_owned(),
+                },
+            ));
+        }
+        // Only a fresh global-owner decision permits reading or writing this
+        // socket preference. It never grants Eval execution authority.
+        if frame.text.split_whitespace().take(2).eq(["=/>set", "eval"]) {
+            let words: Vec<_> = frame.text.split_whitespace().collect();
+            let requested = match words.as_slice() {
+                ["=/>set", "eval"] => None,
+                ["=/>set", "eval", "rust"] => Some("rust"),
+                ["=/>set", "eval", "js" | "javascript"] => Some("js"),
+                _ => bail!("Uso: =/>set eval [rust|js]"),
+            };
+            let principal = if is_owner {
+                self.config.owner_jid.as_str()
+            } else {
+                frame.actor_id.as_str()
+            };
+            let vault = self
+                .global_vault
+                .as_ref()
+                .ok_or_else(|| anyhow!("Vault-Matter no disponible"))?;
+            vault.require_global_owner(principal)?;
+            if !self
+                .replay
+                .claim("whatsapp", &self.config.socket_id, &frame.message_id)?
+            {
+                return Ok(WhatsAppBridgeOutcome::Duplicate);
+            }
+            let engine = if let Some(value) = requested {
+                vault.config_set(EVAL_ENGINE_RECORD, value)?;
+                value
+            } else {
+                Self::read_eval_engine(vault)?
+            };
+            let label = if engine == "js" {
+                "JavaScript (Node.js)"
+            } else {
+                "Rust nativo"
+            };
+            let output = if requested.is_some() {
+                format!("Motor Eval predeterminado: {label}. Guardado en Vault-Matter para este socket.")
+            } else {
+                format!("Motor Eval predeterminado: {label}. Uso: =/>set eval [rust|js].")
+            };
+            return Ok(WhatsAppBridgeOutcome::Dispatched(
+                DispatchResult::Extension {
+                    command: "set eval".into(),
+                    output,
                 },
             ));
         }

@@ -1191,7 +1191,7 @@ async fn handle(
                 } else {
                     "Estado: Bloqueado\nMotivo: autorización de Owner global o co-owner del ámbito actual, o controlador no disponible.\nNo se ejecutó código."
                 };
-                let body = eval::report_with_engine(eval::command_engine(&frame.text), body);
+                let body = eval::report_with_engine(eval::command_engine(&frame.text, false), body);
                 if report_text(messages, &chat, title, &body, plain).await.is_err() {
                     eprintln!("MATTER_DEVELOPER_DENIAL_REPORT=SDK_FAILED");
                 } else {
@@ -1273,11 +1273,15 @@ async fn handle(
     }
     if is_developer {
         let exec = terminal::is_exec(frame.text.split_whitespace().next());
-        let engine = eval::command_engine(&frame.text);
-        let (title, command, token) = if exec {
-            ("Exec", "=/>exec", "MATTER_EXEC_GLOBAL_AUTHORIZED_V3")
-        } else { ("Eval", "=/>eval", "MATTER_EVAL_AUTHORIZED_V1") };
-        if !matches!(&ack, ControlAck::AppliedWithMessage(value) if value == token) {
+        let default_js = matches!(&ack, ControlAck::AppliedWithMessage(value) if value == "MATTER_EVAL_AUTHORIZED_V2_JS");
+        let engine = eval::command_engine(&frame.text, default_js);
+        let (title, command) = if exec { ("Exec", "=/>exec") } else { ("Eval", "=/>eval") };
+        let authorized = if exec {
+            matches!(&ack, ControlAck::AppliedWithMessage(value) if value == "MATTER_EXEC_GLOBAL_AUTHORIZED_V3")
+        } else {
+            matches!(&ack, ControlAck::AppliedWithMessage(value) if matches!(value.as_str(), "MATTER_EVAL_AUTHORIZED_V2_RUST" | "MATTER_EVAL_AUTHORIZED_V2_JS"))
+        };
+        if !authorized {
             let body = if exec {
                 "Estado: Bloqueado\nMotivo: falta autorización verificada de Owner global.\nNo se ejecutó ninguna orden."
             } else {
@@ -1316,7 +1320,7 @@ async fn handle(
             tokio::spawn(async move {
                 // Do not fall back to help or execute another message when the quote is invalid.
                 eval_reply?;
-                eval::run(&messages, &chat, &message, &code, html, buttons, tx).await
+                eval::run(&messages, &chat, &message, &code, html, buttons, tx, default_js).await
             })
         };
         *developer = Some(DeveloperJob {
