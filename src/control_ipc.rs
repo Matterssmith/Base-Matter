@@ -131,7 +131,7 @@ impl WhatsAppControlIpc {
                 && output == "MATTER_EVAL_AUTHORIZED_V1"
                 || command == "exec"
                     && frame.text.split_whitespace().next() == Some("=/>exec")
-                    && output == "MATTER_EXEC_PRIMARY_AUTHORIZED_V2"
+                    && output == "MATTER_EXEC_GLOBAL_AUTHORIZED_V3"
                 || command == "stop"
                     && frame.text == "\u{001f}matter-runtime-power:stop"
                     && output == "MATTER_RUNTIME_STOP_AUTHORIZED_V1"
