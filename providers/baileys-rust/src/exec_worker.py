@@ -150,14 +150,36 @@ def git(root, args, **kwargs):
                           env=GIT_ENV, check=True, stderr=subprocess.DEVNULL, **kwargs)
 
 
+def allowed_system_binary(name, binary):
+    path = str(binary)
+    if name == "gcc":
+        return bool(re.fullmatch(r"/usr/bin/(?:[A-Za-z0-9_.+-]+-)?gcc(?:-[0-9]+(?:\.[0-9]+)*)?", path))
+    if name == "clang":
+        return bool(re.fullmatch(r"/usr/(?:bin|lib/llvm-[0-9]+/bin)/clang(?:-[0-9]+(?:\.[0-9]+)*)?", path))
+    if name == "ar":
+        return bool(re.fullmatch(r"/usr/bin/(?:[A-Za-z0-9_.+-]+-)?ar", path))
+    return False
+
+
 def system_binary(name):
-    # Resolve Debian alternatives on the host, without mounting /etc.
+    # Fixed system paths; never interpret cc, shell aliases or user PATH.
     binary = (Path("/usr/bin") / name).resolve(strict=True)
-    if (not binary.is_relative_to("/usr/bin") or not binary.is_file()
-            or not os.access(binary, os.X_OK)
-            or not re.fullmatch(r"/usr/bin/[A-Za-z0-9_.+-]+", str(binary))):
-        raise ValueError("system binary outside permitted tree")
+    if not allowed_system_binary(name, binary):
+        raise ValueError("system binary outside permitted compiler tree")
+    info = binary.stat()
+    if (not stat.S_ISREG(info.st_mode) or info.st_uid != 0
+            or info.st_mode & 0o022 or not os.access(binary, os.X_OK)):
+        raise ValueError("system binary not trusted")
     return str(binary)
+
+
+def select_linker():
+    for name in ("gcc", "clang"):
+        try:
+            return system_binary(name)
+        except (OSError, ValueError, RuntimeError):
+            continue
+    raise ValueError("no trusted GCC or Clang installed")
 
 
 def sandbox(op, archive, toolchain, vendor=None, linker=None, archiver=None):
@@ -355,7 +377,7 @@ def main(root, revision, snapshot, op):
             linker = archiver = None
             if op in COMPILE_OPS:
                 stage = 75
-                linker = system_binary("cc")
+                linker = select_linker()
                 archiver = system_binary("ar")
             stage = 74
             with tempfile.TemporaryDirectory(prefix="job-", dir=private) as tmp:
@@ -468,6 +490,16 @@ def self_test():
             self.assertIn("AR", linked)
             self.assertIn("/usr/libexec", linked)
             self.assertNotIn("/etc/alternatives", linked)
+            self.assertTrue(allowed_system_binary("gcc", Path("/usr/bin/x86_64-linux-gnu-gcc-14")))
+            self.assertTrue(allowed_system_binary("clang", Path("/usr/lib/llvm-19/bin/clang")))
+            self.assertTrue(allowed_system_binary("ar", Path("/usr/bin/x86_64-linux-gnu-ar")))
+            for invalid in ("/usr/bin/claude", "/usr/bin/cc", "/home/user/.local/bin/gcc"):
+                self.assertFalse(allowed_system_binary("gcc", Path(invalid)))
+            self.assertFalse(allowed_system_binary("clang", Path("/usr/bin/claude")))
+            from unittest.mock import patch
+            with patch(__name__ + ".system_binary", side_effect=[FileNotFoundError(), "/usr/lib/llvm-19/bin/clang"]) as resolve:
+                self.assertEqual(select_linker(), "/usr/lib/llvm-19/bin/clang")
+                self.assertEqual([call.args[0] for call in resolve.call_args_list], ["gcc", "clang"])
             self.assertNotIn("--share-net", linked)
             self.assertNotIn("--bind", linked)
 
