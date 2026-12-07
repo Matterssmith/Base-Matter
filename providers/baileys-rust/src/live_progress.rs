@@ -37,8 +37,14 @@ pub async fn new_page(
 ) -> Result<(WaMessage, WaMessageKey)> {
     // The initial text is visually blank, not an empty wire payload.
     // Edits and metadata remain observable to WhatsApp and other clients.
+    let mut initial_options = options.clone();
+    // The blank placeholder must not mention anyone; only the edited text does.
+    initial_options.mentions.clear();
+    if let Some(context) = initial_options.context_info.as_mut() {
+        context.mentioned_jid.clear();
+    }
     let sent = timeout(SEND_LIMIT,
-        messages.send_message(chat, AnyMessageContent::Text("\u{2800}".into()), options.clone())).await?
+        messages.send_message(chat, AnyMessageContent::Text("\u{2800}".into()), initial_options)).await?
         .map_err(|_| anyhow!("SDK rejected initial text page"))?;
     let wire = edit(messages, chat, &sent.key, body, options).await?;
     Ok((sent, wire))

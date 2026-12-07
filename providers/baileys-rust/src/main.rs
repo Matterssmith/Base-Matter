@@ -10,6 +10,7 @@ mod eval;
 mod terminal;
 mod live_progress;
 mod reconnect_targets;
+mod role_mentions;
 use live_progress::send_text;
 
 use anyhow::{anyhow, bail, Result};
@@ -1565,7 +1566,14 @@ async fn handle(
         buttons_sent = true;
         return Ok(AlertKind::Success);
     }
-    response_help::send(&trace, &chat, text, "TEXTO", Duration::from_secs(20), send_text(messages, &chat, AnyMessageContent::Text(body), MessageGenerationOptions::default())).await?.map_err(|_| anyhow!("Baileys send rejected"))?;
+    // Only the signed, roster-bound roles page can create these mentions.
+    let (body, mentions) = if normal && chat.ends_with("@g.us") {
+        role_mentions::render(body, &frame.text)
+    } else {
+        (body, Vec::new())
+    };
+    let options = MessageGenerationOptions { mentions, ..Default::default() };
+    response_help::send(&trace, &chat, text, "TEXTO", Duration::from_secs(20), send_text(messages, &chat, AnyMessageContent::Text(body), options)).await?.map_err(|_| anyhow!("Baileys send rejected"))?;
     Ok(AlertKind::Success)
     }.await;
     if let Some(key) = &key {
