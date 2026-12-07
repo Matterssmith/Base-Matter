@@ -334,6 +334,7 @@ impl Config {
                     | "=/>hibernate"
                     | "=/>tasks"
                     | "=/>device"
+                    | "=/>link"
                     | "=/>add"
                     | "=/>add++"
                     | "=/>anti"
@@ -365,6 +366,7 @@ impl Config {
                     | "=/>hibernate"
                     | "=/>tasks"
                     | "=/>device"
+                    | "=/>link"
                     | "=/>menu"
                     | "=/>menú"
                     | "=/>help"
@@ -514,6 +516,8 @@ impl Config {
                 | "=/>hibernate" | "=/>device",
             ] => true,
             ["=/>stop", "full"] | ["=/>tasks"] | ["=/>tasks", "bot" | "server"] => true,
+            ["=/>link"] | ["=/>link", "oficial"] => true,
+            ["=/>link", "oficial", name] => safe_help_name(name),
             // Signed request only. The controller checks the explicit Eval grant.
             ["=/>eval" | "=/>exec" | "=/>capture", ..] => true,
             // Sign the real private sender, not an owner claim. Vault must

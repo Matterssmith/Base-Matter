@@ -162,6 +162,15 @@ impl WhatsAppControlIpc {
                 || command == "tasks-server"
                     && frame.text == "\u{001f}matter-runtime-power:tasks-server"
                     && output == "MATTER_RUNTIME_TASKS_SERVER_AUTHORIZED_V1"
+                || command == "link"
+                    && frame.text == "=/>link"
+                    && output == "MATTER_LINK_CURRENT_V1"
+                || command == "official-register"
+                    && frame.text.starts_with("=/>set oficial ")
+                    && output == "MATTER_LINK_REGISTER_V1"
+                || command == "link"
+                    && frame.text.starts_with("\u{001f}matter-official:")
+                    && output == "MATTER_OFFICIAL_SAVED_V1"
                 || command == "device"
                     && frame.text == "=/>device"
                     && output == "MATTER_DEVICE_AUTHORIZED_V1"
@@ -491,7 +500,11 @@ impl WhatsAppControlIpc {
             response_frame
                 .as_ref()
                 .filter(|frame| matches!(frame.text.as_str(), "=/>menu" | "=/>menú"))
-                .and_then(|_| self.themes.current_menu_mode().ok())
+                .and_then(|frame| {
+                    self.bridge
+                        .device_menu_mode(frame)
+                        .or_else(|| self.themes.current_menu_mode().ok())
+                })
         } else {
             None
         };

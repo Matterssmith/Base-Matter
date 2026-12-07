@@ -1401,6 +1401,11 @@ async fn handle(
                 }
                 return Err(error);
             }
+            if normal && (frame.text.split_whitespace().next() == Some("=/>link") || frame.text.split_whitespace().take(2).eq(["=/>set", "oficial"])) {
+                let options = MessageGenerationOptions { quoted: Some(Box::new(message.clone())), user_jid: creds.me.as_ref().map(|m| m.id.clone()), ..Default::default() };
+                let _ = timeout(Duration::from_secs(10), messages.send_message(&chat, AnyMessageContent::Text("Link\nConsulta no autorizada o Vault-Matter no disponible. No se mostró ningún enlace privado.".into()), options)).await;
+                return Ok(());
+            }
             if normal && matches!(frame.text.trim(), "=/>update" | "=/>restart" | "=/>reload") {
                 let title = match frame.text.trim() { "=/>update" => "Update", "=/>reload" => "Reload", _ => "Restart" };
                 let (category, reason) = maintenance_ipc_reason(&error);
@@ -1432,6 +1437,44 @@ async fn handle(
             return Err(error);
         }
     };
+    if normal && replay.is_none() && matches!(&ack, ControlAck::AppliedWithMessage(token) if matches!(token.as_str(), "MATTER_LINK_CURRENT_V1" | "MATTER_LINK_REGISTER_V1")) {
+        let register = matches!(&ack, ControlAck::AppliedWithMessage(token) if token == "MATTER_LINK_REGISTER_V1");
+        let body = if chat.ends_with("@g.us") {
+            match timeout(Duration::from_secs(5), messages.socket.group_invite_code(&chat)).await {
+                Ok(Ok(Some(code))) if (6..=100).contains(&code.len()) && code.bytes().all(|b| b.is_ascii_alphanumeric() || b"_-".contains(&b)) => {
+                    let url = format!("https://chat.whatsapp.com/{code}");
+                    let name = if register { frame.text.split_whitespace().nth(2).unwrap_or("-") } else { "-" };
+                    // Distinct replay key; this internal request binds a fresh SDK
+                    // result to the original authenticated group and owner.
+                    let mut save = frame.clone();
+                    save.text = format!("\u{001f}matter-official:{name}:{url}");
+                    save.message_id = format!("{}:official", frame.message_id);
+                    let saved = if save.message_id.len() <= 256 {
+                        save.signature = matter_baileys_rust::control::sign_frame(&save, &config.bridge_key)?;
+                        matches!(deliver(config.bridge_addr, &save, None, None, None).await, Ok(ControlAck::AppliedWithMessage(token)) if token == "MATTER_OFFICIAL_SAVED_V1")
+                    } else { false };
+                    if register && !saved { "Link\nNo se confirmó el registro en Vault-Matter.".into() }
+                    else if register { format!("Link · Oficial\nNombre: {name}\n{url}\nGuardado en Vault-Matter.") }
+                    else { format!("Link · Grupo actual\n{url}{}", if saved { "" } else { "\nSin confirmación de sincronización del directorio." }) }
+                }
+                _ => "Link\nInvitación no disponible. El bot necesita acceso y permiso para consultar el enlace.".into(),
+            }
+        } else if register {
+            "Link\nPara Business o canales, registra un enlace corto oficial explícito.".into()
+        } else {
+            match timeout(Duration::from_secs(5), messages.socket.get_business_profile(&chat)).await {
+                Ok(Ok(Some(_))) => "Link · Business\nEnlace corto no disponible. No se mostrará el número. Registra el enlace oficial https://wa.me/message/… con =/>set oficial NOMBRE URL.".into(),
+                Ok(Ok(None)) => match chat.strip_suffix("@s.whatsapp.net").filter(|value| (8..=20).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_digit())) {
+                    Some(phone) => format!("Link · Chat privado\nhttps://wa.me/{phone}"),
+                    None => "Link\nNo hay enlace público verificable para esta identidad.".into(),
+                },
+                _ => "Link\nTipo de cuenta no verificable. No se mostrará un número ni se inventará un enlace.".into(),
+            }
+        };
+        let options = MessageGenerationOptions { quoted: Some(Box::new(message.clone())), user_jid: creds.me.as_ref().map(|m| m.id.clone()), ..Default::default() };
+        let _ = timeout(Duration::from_secs(10), messages.send_message(&chat, AnyMessageContent::Text(body), options)).await;
+        return Ok(());
+    }
     if normal && replay.is_none() && frame.text == "=/>device" {
         if !matches!(&ack, ControlAck::AppliedWithMessage(token) if token == "MATTER_DEVICE_AUTHORIZED_V1") { return Ok(()); }
         let (device, scope) = match matter_baileys_rust::admission::status_quote(&message, &chat) {
@@ -1836,7 +1879,8 @@ async fn handle(
         return Ok(kind);
     }
     let explicit_classic = matches!(text.trim(), "=/>menu classic" | "=/>menú classic");
-    if buttons && !explicit_classic && matches!(mode.as_deref(), Some("classic" | "matter" | "buttons")) {
+    let explicit_buttons = matches!(text.trim(), "=/>menu buttons" | "=/>menú buttons");
+    if buttons && !explicit_classic && (explicit_buttons || mode.as_deref() == Some("buttons")) {
         let cards = matter_baileys_rust::ui::navigation_cards(&body, mode.as_deref().unwrap_or("classic"), &items)?;
         for (index, card) in cards.into_iter().enumerate() {
             let sent = response_help::send(&trace, &chat, text, 

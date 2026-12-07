@@ -3,6 +3,7 @@ use crate::menu::Category;
 pub mod codex;
 pub mod device;
 pub mod hibernate;
+pub mod link;
 #[path = "system.rs"]
 pub mod main_command;
 pub mod reload;
@@ -28,6 +29,7 @@ pub const CATEGORY: Category = Category {
         hibernate::COMMAND,
         tasks::COMMAND,
         device::COMMAND,
+        link::COMMAND,
         start::COMMAND,
         reload::COMMAND,
         vault::COMMAND,

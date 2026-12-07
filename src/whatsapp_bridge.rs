@@ -20,6 +20,94 @@ use zeroize::Zeroizing;
 const VERSION: u8 = 1;
 const PING_LEVEL_RECORD: &str = "ping-level-v1";
 const EVAL_ENGINE_RECORD: &str = "eval-engine-v1";
+const OFFICIAL_LINKS_RECORD: &str = "official-links-v1";
+const DEVICE_MENU_RECORD: &str = "device-menu-v1";
+
+fn device_from_message_id(id: &str) -> &'static str {
+    if id.starts_with("3A") && id.len() == 20 {
+        "ios"
+    } else if id.starts_with("3E") && id.len() == 22 {
+        "web"
+    } else if matches!(id.len(), 21 | 32) {
+        "android"
+    } else if id.starts_with("3F") || id.len() == 18 {
+        "desktop"
+    } else {
+        "unknown"
+    }
+}
+
+fn valid_device_rule(device: &str) -> bool {
+    matches!(device, "android" | "ios" | "web" | "desktop" | "unknown" | "default")
+}
+
+fn device_menu_rules(vault: &VaultClient) -> Result<std::collections::BTreeMap<String, String>> {
+    let rules: std::collections::BTreeMap<String, String> =
+        match vault.config_get(DEVICE_MENU_RECORD)? {
+            Some(value) => serde_json::from_str(&value)?,
+            None => Default::default(),
+        };
+    if rules.iter().any(|(device, mode)| {
+        !valid_device_rule(device) || !matches!(mode.as_str(), "classic" | "web" | "buttons")
+    }) {
+        bail!("Invalid device menu rules");
+    }
+    Ok(rules)
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct OfficialLink {
+    url: String,
+    chat: Option<String>,
+}
+
+fn official_name(name: &str) -> bool {
+    !name.is_empty()
+        && name.len() <= 40
+        && name
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
+}
+
+fn official_url(url: &str) -> bool {
+    [
+        "https://chat.whatsapp.com/",
+        "https://whatsapp.com/channel/",
+        "https://www.whatsapp.com/channel/",
+        "https://wa.me/message/",
+    ]
+    .iter()
+    .any(|prefix| {
+        url.strip_prefix(*prefix).is_some_and(|token| {
+            (6..=100).contains(&token.len())
+                && token
+                    .bytes()
+                    .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
+        })
+    })
+}
+
+fn official_links(vault: &VaultClient) -> Result<std::collections::BTreeMap<String, OfficialLink>> {
+    let records: std::collections::BTreeMap<String, OfficialLink> =
+        match vault.config_get(OFFICIAL_LINKS_RECORD)? {
+            Some(value) => serde_json::from_str(&value)?,
+            None => Default::default(),
+        };
+    if records.len() > 12
+        || records.iter().any(|(name, item)| {
+            !official_name(name)
+                || !official_url(&item.url)
+                || item.chat.as_ref().is_some_and(|chat| {
+                    !valid_group_jid(chat) && !valid_user_jid(chat)
+                })
+        })
+    {
+        bail!("Invalid official links record");
+    }
+    Ok(records)
+}
+
 const DEFAULT_PING_LEVEL: u8 = 2;
 const MAX_FRAME_BYTES: usize = 16 * 1024;
 const MAX_TEXT_BYTES: usize = 4096;
@@ -142,6 +230,13 @@ impl WhatsAppControlBridge {
             return level;
         }
         DEFAULT_PING_LEVEL
+    }
+
+    pub(crate) fn device_menu_mode(&self, frame: &WhatsAppControlFrame) -> Option<crate::menu::MenuMode> {
+        let rules = device_menu_rules(self.global_vault.as_ref()?).ok()?;
+        let device = device_from_message_id(&frame.message_id);
+        let mode = rules.get(device).or_else(|| rules.get("default"))?;
+        crate::menu::MenuMode::parse(mode).ok()
     }
 
     pub fn ingest_json(&self, incoming: &str) -> Result<WhatsAppBridgeOutcome> {
@@ -313,6 +408,73 @@ impl WhatsAppControlBridge {
 
     pub fn ingest(&self, frame: &WhatsAppControlFrame) -> Result<WhatsAppBridgeOutcome> {
         let (is_owner, is_public_reader) = self.verify_frame(frame)?;
+
+        // Provider-resolved links are separately signed after initial admission.
+        // A user-supplied command cannot select this internal namespace.
+        if let Some(body) = frame.text.strip_prefix("\u{001f}matter-official:") {
+            let principal = if is_owner {
+                self.config.owner_jid.as_str()
+            } else {
+                frame.actor_id.as_str()
+            };
+            let vault = self
+                .global_vault
+                .as_ref()
+                .ok_or_else(|| anyhow!("Vault-Matter unavailable"))?;
+            vault.require_global_owner(principal)?;
+            if !valid_group_jid(&frame.chat_jid) {
+                bail!("Official group link requires a group");
+            }
+            let (name, url) = body
+                .split_once(':')
+                .ok_or_else(|| anyhow!("Invalid official group link"))?;
+            if !official_url(url) || !url.starts_with("https://chat.whatsapp.com/") {
+                bail!("Invalid group invitation");
+            }
+            if !self
+                .replay
+                .claim("whatsapp", &self.config.socket_id, &frame.message_id)?
+            {
+                return Ok(WhatsAppBridgeOutcome::Duplicate);
+            }
+            if !self.control.chat_command_allowed(
+                &self.config.socket_id,
+                Some(&frame.chat_jid),
+                "group",
+                "=/>link",
+            )? {
+                return Ok(WhatsAppBridgeOutcome::Dispatched(DispatchResult::Inactive));
+            }
+            let mut records = official_links(vault)?;
+            if name == "-" {
+                for item in records.values_mut() {
+                    if item.chat.as_deref() == Some(frame.chat_jid.as_str()) {
+                        item.url = url.to_owned();
+                    }
+                }
+            } else if official_name(name) {
+                records.insert(
+                    name.to_ascii_lowercase(),
+                    OfficialLink {
+                        url: url.into(),
+                        chat: Some(frame.chat_jid.clone()),
+                    },
+                );
+            } else {
+                bail!("Invalid official name");
+            }
+            let value = serde_json::to_string(&records)?;
+            if records.len() > 12 || value.len() > 2048 {
+                bail!("Official directory capacity reached");
+            }
+            vault.config_set(OFFICIAL_LINKS_RECORD, &value)?;
+            return Ok(WhatsAppBridgeOutcome::Dispatched(
+                DispatchResult::Extension {
+                    command: "link".into(),
+                    output: "MATTER_OFFICIAL_SAVED_V1".into(),
+                },
+            ));
+        }
 
         // Internal runtime power requests originate only from the Baileys
         // adapter's exact direct commands, with fresh sender identity and HMAC.
@@ -758,6 +920,152 @@ impl WhatsAppControlBridge {
                 return Ok(WhatsAppBridgeOutcome::Duplicate);
             }
             return Ok(WhatsAppBridgeOutcome::Dispatched(DispatchResult::Inactive));
+        }
+        let link_words: Vec<_> = frame.text.split_whitespace().collect();
+        if matches!(link_words.first(), Some(&"=/>link"))
+            || link_words.starts_with(&["=/>set", "oficial"])
+        {
+            let principal = if is_owner {
+                self.config.owner_jid.as_str()
+            } else {
+                frame.actor_id.as_str()
+            };
+            let vault = self
+                .global_vault
+                .as_ref()
+                .ok_or_else(|| anyhow!("Vault-Matter unavailable"))?;
+            let modifying = link_words.starts_with(&["=/>set", "oficial"]);
+            if modifying || (group_id.is_some() && link_words.as_slice() == ["=/>link"]) {
+                vault.require_global_owner(principal)?;
+            }
+            if !self
+                .replay
+                .claim("whatsapp", &self.config.socket_id, &frame.message_id)?
+            {
+                return Ok(WhatsAppBridgeOutcome::Duplicate);
+            }
+            let mut records = official_links(vault)?;
+            let mut command = "link";
+            let output = match link_words.as_slice() {
+                ["=/>link"] => {
+                    if group_id.is_none() {
+                        if let Some(item) = records.values().find(|item| {
+                            item.chat.as_deref() == Some(frame.chat_jid.as_str())
+                                && item.url.starts_with("https://wa.me/message/")
+                        }) {
+                            format!("Enlace Business registrado:\n{}", item.url)
+                        } else {
+                            "MATTER_LINK_CURRENT_V1".into()
+                        }
+                    } else {
+                        "MATTER_LINK_CURRENT_V1".into()
+                    }
+                }
+                ["=/>link", "oficial"] => {
+                    if records.is_empty() {
+                        "Directorio oficial vacío.".into()
+                    } else {
+                        records
+                            .iter()
+                            .map(|(name, item)| format!("{name}: {}", item.url))
+                            .collect::<Vec<_>>()
+                            .join("\n")
+                    }
+                }
+                ["=/>link", "oficial", name] if official_name(name) => records
+                    .get(&name.to_ascii_lowercase())
+                    .map(|item| format!("{name}: {}", item.url))
+                    .unwrap_or_else(|| "Espacio oficial no registrado.".into()),
+                ["=/>set", "oficial"] => {
+                    "Uso: =/>set oficial NOMBRE [URL]\nEliminar: =/>set oficial delete NOMBRE"
+                        .into()
+                }
+                ["=/>set", "oficial", "delete", name] if official_name(name) => {
+                    if records.remove(&name.to_ascii_lowercase()).is_some() {
+                        vault.config_set(OFFICIAL_LINKS_RECORD, &serde_json::to_string(&records)?)?;
+                        "Espacio retirado del directorio oficial.".into()
+                    } else {
+                        "Espacio oficial no registrado.".into()
+                    }
+                }
+                ["=/>set", "oficial", name] if official_name(name) && group_id.is_some() => {
+                    command = "official-register";
+                    "MATTER_LINK_REGISTER_V1".into()
+                }
+                ["=/>set", "oficial", name, url] if official_name(name) && official_url(url) => {
+                    let binding = (group_id.is_none() && url.starts_with("https://wa.me/message/"))
+                        .then(|| frame.chat_jid.clone());
+                    records.insert(
+                        name.to_ascii_lowercase(),
+                        OfficialLink {
+                            url: (*url).into(),
+                            chat: binding,
+                        },
+                    );
+                    let value = serde_json::to_string(&records)?;
+                    if records.len() > 12 || value.len() > 2048 {
+                        bail!("Official directory capacity reached");
+                    }
+                    vault.config_set(OFFICIAL_LINKS_RECORD, &value)?;
+                    format!("Espacio oficial guardado: {name}\n{url}")
+                }
+                _ => "Uso: =/>link [oficial [NOMBRE]]; =/>set oficial NOMBRE [URL]".into(),
+            };
+            return Ok(WhatsAppBridgeOutcome::Dispatched(
+                DispatchResult::Extension {
+                    command: command.into(),
+                    output,
+                },
+            ));
+        }
+        if frame.text.split_whitespace().take(2).eq(["=/>set", "device"]) {
+            let principal = if is_owner {
+                self.config.owner_jid.as_str()
+            } else {
+                frame.actor_id.as_str()
+            };
+            let vault = self
+                .global_vault
+                .as_ref()
+                .ok_or_else(|| anyhow!("Vault-Matter unavailable"))?;
+            vault.require_global_owner(principal)?;
+            if !self
+                .replay
+                .claim("whatsapp", &self.config.socket_id, &frame.message_id)?
+            {
+                return Ok(WhatsAppBridgeOutcome::Duplicate);
+            }
+            let mut rules = device_menu_rules(vault)?;
+            let words: Vec<_> = frame.text.split_whitespace().collect();
+            let output = match words.as_slice() {
+                ["=/>set", "device"] => {
+                    if rules.is_empty() {
+                        "Sin reglas. Se usa el menú predeterminado.".into()
+                    } else {
+                        rules.iter().map(|(key, value)| format!("{key}: {value}"))
+                            .collect::<Vec<_>>().join("\n")
+                    }
+                }
+                ["=/>set", "device", device, "menu", mode]
+                    if valid_device_rule(device)
+                        && matches!(*mode, "classic" | "web" | "buttons" | "inherit") =>
+                {
+                    if *mode == "inherit" {
+                        rules.remove(*device);
+                    } else {
+                        rules.insert((*device).into(), (*mode).into());
+                    }
+                    vault.config_set(DEVICE_MENU_RECORD, &serde_json::to_string(&rules)?)?;
+                    format!("Regla de menú: {device} → {mode}. Guardada en Vault-Matter (socket).")
+                }
+                _ => "Uso: =/>set device [android|ios|web|desktop|unknown|default] menu [classic|web|buttons|inherit]".into(),
+            };
+            return Ok(WhatsAppBridgeOutcome::Dispatched(
+                DispatchResult::Extension {
+                    command: "set device".into(),
+                    output,
+                },
+            ));
         }
         if frame.text == "=/>device" {
             if !self
@@ -1679,5 +1987,22 @@ mod status_reply_grammar_tests {
         assert!(!full_status_text(
             "\u{001f}matter-status-reply:123456789012@g.us"
         ));
+    }
+}
+
+#[cfg(test)]
+mod official_link_tests {
+    use super::{official_name, official_url};
+
+    #[test]
+    fn official_links_accept_only_whatsapp_invites_and_short_links() {
+        assert!(official_name("canal-principal"));
+        assert!(!official_name("nombre con espacio"));
+        assert!(official_url("https://chat.whatsapp.com/ABCdef0123456789"));
+        assert!(official_url("https://wa.me/message/ABCdef0123456789"));
+        assert!(official_url("https://whatsapp.com/channel/ABCdef0123456789"));
+        assert!(!official_url("https://wa.me/5215551234567"));
+        assert!(!official_url("https://chat.whatsapp.com/ABCdef?x=1"));
+        assert!(!official_url("https://chat.whatsapp.com.evil.example/ABCdef"));
     }
 }
