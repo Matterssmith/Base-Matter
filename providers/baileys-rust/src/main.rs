@@ -1735,6 +1735,83 @@ async fn handle(
         _ => return Ok(AlertKind::Admission),
     };
 
+    if normal && matter_baileys_rust::admission::all_menus_request(text) && frame.text == "=/>menu buttons" {
+        // One admitted root menu snapshot, no settings changes or fabricated
+        // IPC requests. The first menu and terminal diagnostic quote the command.
+        let quote_options = || MessageGenerationOptions {
+            user_jid: creds.me.as_ref().map(|me| me.id.clone()),
+            quoted: Some(Box::new(message.clone())),
+            ..Default::default()
+        };
+        let mut report = Vec::new();
+        let mut failed = false;
+        let classic = response_help::send(&trace, &chat, text, "MENU CLASSIC", Duration::from_secs(5),
+            messages.send_message(&chat, AnyMessageContent::Text(body.clone()), quote_options())).await;
+        if matches!(classic, Ok(Ok(_))) {
+            report.push("Classic: envío aceptado por SDK");
+        } else {
+            failed = true;
+            report.push("Classic: envío no confirmado");
+        }
+        if html {
+            let rich = creds.me.as_ref().and_then(|me| native_menu_builder(&body)
+                .and_then(|builder| rich_metadata::aura_presentation_message(&builder.bot_jid(me.id.clone()).wrap_bot_forwarded(true))));
+            if let Some(payload) = rich {
+                match response_help::send(&trace, &chat, text, "MENU WEB", Duration::from_secs(5),
+                    messages.send_message(&chat, AnyMessageContent::Raw(payload), MessageGenerationOptions {
+                        user_jid: creds.me.as_ref().map(|me| me.id.clone()), ..Default::default()
+                    })).await {
+                    Ok(Ok(sent)) => {
+                        if sent.key.from_me == Some(true) && sent.key.remote_jid.as_deref() == Some(chat.as_str()) {
+                            if let Some(id) = sent.key.id.as_deref() { diagnostics.remember(&chat, id, "HTML_MENU"); }
+                        }
+                        report.push("Web: envío aceptado; visualización sin verificar");
+                    }
+                    _ => { failed = true; report.push("Web: envío no confirmado"); }
+                }
+            } else {
+                failed = true;
+                report.push("Web: construcción no disponible");
+            }
+        } else {
+            report.push("Web: desactivado en este socket");
+        }
+        let mut accepted_cards = 0usize;
+        let mut card_count = 0usize;
+        if buttons {
+            if let Ok(cards) = matter_baileys_rust::ui::navigation_cards(&body, "buttons", &items) {
+                card_count = cards.len();
+                for card in cards {
+                    match response_help::send(&trace, &chat, text, "MENU BUTTONS", Duration::from_secs(3),
+                        messages.send_message(&chat, AnyMessageContent::Raw(card), MessageGenerationOptions {
+                            user_jid: creds.me.as_ref().map(|me| me.id.clone()), ..Default::default()
+                        })).await {
+                        Ok(Ok(sent)) => {
+                            accepted_cards += 1;
+                            if sent.key.from_me == Some(true) && sent.key.remote_jid.as_deref() == Some(chat.as_str()) {
+                                if let Some(id) = sent.key.id.as_deref() { diagnostics.remember(&chat, id, "BUTTONS"); }
+                            }
+                        }
+                        _ => { failed = true; }
+                    }
+                }
+            }
+            if card_count == 0 || accepted_cards != card_count { failed = true; }
+        }
+        let buttons_report = if buttons {
+            format!("Buttons: {accepted_cards}/{card_count} tarjetas aceptadas; visualización sin verificar")
+        } else {
+            "Buttons: desactivado en este socket".into()
+        };
+        report.push(&buttons_report);
+        let summary = format!("Menús disponibles\n{}\nConfiguración predeterminada: sin cambios.", report.join("\n"));
+        response_help::send(&trace, &chat, text, "TEXTO", Duration::from_secs(5),
+            messages.send_message(&chat, AnyMessageContent::Text(summary), quote_options())).await?
+            .map_err(|_| anyhow!("All menus summary rejected"))?;
+        buttons_sent = accepted_cards > 0;
+        return Ok(if failed { AlertKind::Error } else if html { AlertKind::HtmlUnverified } else { AlertKind::Success });
+    }
+
     if let Some(context) = contextual_help {
         let report = context.render(&body);
         response_help::send(&trace, &chat, text, "TEXTO", Duration::from_secs(20), send_text(messages, &chat,

@@ -363,7 +363,9 @@ pub fn admit_effective_text(
     let help = response_family.filter(|_| matches!(text.trim(), "=/>help" | "=/>h" | "=/>ayuda"))
         .map(|family| format!("=/>help --quoted {}", URL_SAFE_NO_PAD.encode(family)))
         .or_else(|| if replay.is_none() { help_from_quote(message, text, &chat) } else { None });
-    let text = if ping_request(text).is_some() {
+    let text = if all_menus_request(text) {
+        "=/>menu buttons"
+    } else if ping_request(text).is_some() {
         "=/>ping"
     } else {
         help.as_deref().unwrap_or(text)
@@ -386,9 +388,26 @@ pub fn admit_effective_text(
     }
 }
 
+/// Both aliases share the existing read-only menu authorization and descriptors.
+/// Do not normalize any other all command or the existing menu all catalog.
+pub fn all_menus_request(text: &str) -> bool {
+    matches!(text.split_whitespace().collect::<Vec<_>>().as_slice(),
+        ["=/>all", "menu" | "menus"])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn all_menu_aliases_are_exact_and_distinct_from_catalog() {
+        assert!(all_menus_request("=/>all menu"));
+        assert!(all_menus_request("=/>all menus"));
+        assert!(!all_menus_request("=/>menu all"));
+        assert!(!all_menus_request("=/>all"));
+        assert!(!all_menus_request("=/>all menus extra"));
+        assert!(!all_menus_request("=/>all restart"));
+    }
 
     #[test]
     fn group_control_quote_is_bound_to_own_identity_and_chat() {

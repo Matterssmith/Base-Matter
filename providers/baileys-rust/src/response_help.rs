@@ -47,6 +47,7 @@ fn describe(text: &str) -> Option<HelpContext> {
         ["=/>ping"] => ("=/>ping", "Usa el nivel predeterminado del socket; puede consultarse con =/>set ping."),
         ["=/>set", "ping", "1" | "2" | "3" | "4"] => ("=/>set ping", "Cambia el nivel predeterminado de Ping del socket. Los niveles explícitos de =/>ping siguen teniendo prioridad. Requiere autoridad del socket u owner global."),
         ["=/>set", "ping"] => ("=/>set ping", "Consulta el nivel predeterminado de Ping del socket."),
+        ["=/>all", "menu" | "menus"] => ("=/>menu", "Muestra los formatos Classic, Web y Buttons habilitados en el socket, sin cambiar el menú predeterminado ni las reglas de dispositivo."),
         ["=/>menu" | "=/>menú", "web"] => ("=/>menu", "Solicita el menú web mediante Rich HTML; el retorno del SDK no prueba visualización."),
         ["=/>menu" | "=/>menú", "classic"] => ("=/>menu", "Solicita el menú clásico de texto de Matter."),
         ["=/>menu" | "=/>menú", "buttons"] => ("=/>menu", "Solicita el menú con botones nativos; el cliente debe admitir NativeFlow."),

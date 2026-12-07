@@ -10,6 +10,8 @@ pub const COMMAND: CommandSpec = CommandSpec {
         "menu web",
         "menu matter",
         "menu buttons",
+        "all menus",
+        "all menu",
         "menu <categoria>",
         "menu <categoria> <pagina>",
     ],
