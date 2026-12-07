@@ -2,12 +2,14 @@
 //! Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 use matter_baileys_rust::classic_template::{self, ReportBlock, ReportRow};
 
-// Same native WhatsApp markers as menu classic: bold and inline code.
+// Native WhatsApp formatting is selective: avoid competing highlights.
 // Never wrap multiline or already marked segments in another delimiter.
-fn marked(value: &str, marker: char) -> String {
+fn marked(value: &str, marker: &str) -> String {
     if value.is_empty()
         || value.trim() != value
-        || value.chars().any(|c| c.is_control() || matches!(c, '*' | '_' | '~' | '`'))
+        || value
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '*' | '_' | '~' | '`'))
     {
         return value.to_owned();
     }
@@ -16,22 +18,22 @@ fn marked(value: &str, marker: char) -> String {
 
 fn emphasis(line: &str) -> String {
     let Some((label, value)) = line.split_once(": ") else {
-        return marked(line, '_');
+        return marked(line, "_");
     };
-    let title = marked(&format!("{label}:"), '*');
     let value = match label {
         "Estado del grupo" | "Estado del chat" => {
             if let Some((state, explanation)) = value.split_once(". ") {
-                format!("{}. {}", marked(state, '`'), marked(explanation, '_'))
+                format!("{}. {}", marked(state, "*"), marked(explanation, "_"))
             } else {
-                marked(value, '`')
+                marked(value, "*")
             }
         }
-        "Comandos" | "Detección" | "Predeterminado general" => marked(value, '_'),
-        _ if value.chars().count() <= 100 => marked(value, '`'),
+        "Vault-Matter" | "Rango" | "Runtime global" | "Estado" => marked(value, "*"),
+        "Comandos" | "Detección" | "Predeterminado general" => marked(value, "_"),
+        "Registros" => marked(value, "```"),
         _ => value.to_owned(),
     };
-    format!("{title} {value}")
+    format!("{label}: {value}")
 }
 
 fn anti_rule(line: &str) -> Option<(&str, &str)> {
@@ -97,9 +99,13 @@ pub fn render(body: &str, details: &str) -> String {
         }
     }
     for (setting, names) in anti_groups {
-        antis.push(format!("{} · {}", marked(&setting.to_ascii_uppercase(), '`'), marked(&format!("{} reglas", names.len()), '_')));
+        antis.push(format!(
+            "{} · {}",
+            marked(&setting.to_ascii_uppercase(), "`"),
+            marked(&format!("{} reglas", names.len()), "_")
+        ));
         for chunk in names.chunks(4) {
-            antis.push(chunk.iter().map(|name| marked(name, '`')).collect::<Vec<_>>().join(" · "));
+            antis.push(chunk.join(" · "));
         }
     }
     let mut rows = Vec::new();
@@ -138,29 +144,49 @@ mod tests {
         let details = "Runtime global: Suspendido (STOP)\nDevice (estimado por formato): Android\nMódulo: Capture\nEstado: Suspendido (STOP)\nRegistros: 21/128";
         let text = render(&body, details);
         for expected in [
-            "𝗦𝘁𝗮𝘁𝘂𝘀", "*Sistema y usuario*", "*Configuración del chat*", "*Antis*",
-            "`OFF [WARN]` · _2 reglas_", "`link` · `spam`", "`ON [DELETE]` · _1 reglas_",
-            "`image`", "*Vault-Matter:* `Activo · autenticado`", "*Rango:* `Owner global`",
-            "*Runtime global:* `Suspendido (STOP)`", "*Device (estimado por formato):* `Android`",
-            "𝗖𝗮𝗽𝘁𝘂𝗿𝗲", "*Estado:* `Suspendido (STOP)`", "*Registros:* `21/128`",
-            "solo configuración", "*Dominios Anti Link:* `0`",
+            "𝗦𝘁𝗮𝘁𝘂𝘀",
+            "*Sistema y usuario*",
+            "*Configuración del chat*",
+            "*Antis*",
+            "`OFF [WARN]` · _2 reglas_",
+            "link · spam",
+            "`ON [DELETE]` · _1 reglas_",
+            "image",
+            "Vault-Matter: *Activo · autenticado*",
+            "Rango: *Owner global*",
+            "Runtime global: *Suspendido (STOP)*",
+            "Device (estimado por formato): Android",
+            "𝗖𝗮𝗽𝘁𝘂𝗿𝗲",
+            "Estado: *Suspendido (STOP)*",
+            "Registros: ```21/128```",
+            "solo configuración",
+            "Dominios Anti Link: 0",
         ] {
             assert!(text.contains(expected), "Missing {expected}: {text}");
         }
         assert_eq!(text.matches(&classic_template::expand("{{CLASSIC_CLOSE}}")).count(), 1);
         assert!(!text.contains("𝗖𝗼𝗻𝘁𝗿𝗼𝗹"));
+        assert!(!text.contains("`link`"));
+        assert!(!text.contains("`image`"));
+        assert!(!text.contains("*Device"));
     }
 
     #[test]
-    fn native_whatsapp_markers_highlight_values_without_rewriting_text() {
-        assert_eq!(emphasis("Estado del grupo: BOT ACTIVADO (origen: Group). El bot respeta la política."),
-            "*Estado del grupo:* `BOT ACTIVADO (origen: Group)`. _El bot respeta la política._");
-        assert_eq!(emphasis("Comandos: Según política del chat y rango"),
-            "*Comandos:* _Según política del chat y rango_");
-        assert_eq!(emphasis("Modo: Automático"), "*Modo:* `Automático`");
-        assert_eq!(emphasis("Dato: `ya marcado`"), "*Dato:* `ya marcado`");
-        assert_eq!(marked("a_b", '`'), "a_b");
-        assert_eq!(marked("a\nb", '`'), "a\nb");
+    fn native_whatsapp_markers_are_selective_and_preserve_text() {
+        assert_eq!(
+            emphasis("Estado del grupo: BOT ACTIVADO (origen: Group). El bot respeta la política."),
+            "Estado del grupo: *BOT ACTIVADO (origen: Group)*. _El bot respeta la política._"
+        );
+        assert_eq!(
+            emphasis("Comandos: Según política del chat y rango"),
+            "Comandos: _Según política del chat y rango_"
+        );
+        assert_eq!(emphasis("Modo: Automático"), "Modo: Automático");
+        assert_eq!(emphasis("Menús: 9"), "Menús: 9");
+        assert_eq!(emphasis("Registros: 24/128"), "Registros: ```24/128```");
+        assert_eq!(emphasis("Dato: `ya marcado`"), "Dato: `ya marcado`");
+        assert_eq!(marked("a_b", "```"), "a_b");
+        assert_eq!(marked("a\nb", "```"), "a\nb");
     }
 
     #[test]
