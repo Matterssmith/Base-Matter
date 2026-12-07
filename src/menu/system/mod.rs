@@ -1,12 +1,16 @@
 // Category system: a Rust module per command.
 use crate::menu::Category;
 pub mod codex;
+pub mod device;
+pub mod hibernate;
 #[path = "system.rs"]
 pub mod main_command;
 pub mod reload;
 pub mod restart;
 pub mod start;
 pub mod stop;
+pub mod suspend;
+pub mod tasks;
 pub mod update;
 pub mod vault;
 
@@ -20,6 +24,10 @@ pub const CATEGORY: Category = Category {
         update::COMMAND,
         restart::COMMAND,
         stop::COMMAND,
+        suspend::COMMAND,
+        hibernate::COMMAND,
+        tasks::COMMAND,
+        device::COMMAND,
         start::COMMAND,
         reload::COMMAND,
         vault::COMMAND,

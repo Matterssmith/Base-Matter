@@ -330,6 +330,10 @@ impl Config {
                     | "=/>bot"
                     | "=/>start"
                     | "=/>stop"
+                    | "=/>suspend"
+                    | "=/>hibernate"
+                    | "=/>tasks"
+                    | "=/>device"
                     | "=/>add"
                     | "=/>add++"
                     | "=/>anti"
@@ -357,6 +361,10 @@ impl Config {
                     | "=/>bot"
                     | "=/>start"
                     | "=/>stop"
+                    | "=/>suspend"
+                    | "=/>hibernate"
+                    | "=/>tasks"
+                    | "=/>device"
                     | "=/>menu"
                     | "=/>menú"
                     | "=/>help"
@@ -501,7 +509,11 @@ impl Config {
                     .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
         };
         let allowed = match parts.as_slice() {
-            ["=/>update" | "=/>restart" | "=/>reload" | "=/>stop" | "=/>start"] => true,
+            [
+                "=/>update" | "=/>restart" | "=/>reload" | "=/>stop" | "=/>start" | "=/>suspend"
+                | "=/>hibernate" | "=/>device",
+            ] => true,
+            ["=/>stop", "full"] | ["=/>tasks"] | ["=/>tasks", "bot" | "server"] => true,
             // Signed request only. The controller checks the explicit Eval grant.
             ["=/>eval" | "=/>exec" | "=/>capture", ..] => true,
             // Sign the real private sender, not an owner claim. Vault must

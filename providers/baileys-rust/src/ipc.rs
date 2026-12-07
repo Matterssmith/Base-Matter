@@ -61,6 +61,7 @@ pub async fn deliver(
         frame.text.split_whitespace().next(),
         Some("=/>update" | "=/>restart" | "=/>reload" | "=/>capture" | "=/>exec")
     ) || frame.text.split_whitespace().eq(["=/>status", "capture"])
+        || frame.text.starts_with("\u{001f}matter-runtime-power:")
     {
         // Vault's authorization may take up to five seconds per operation.
         // The transport must not expire before the authority can respond.

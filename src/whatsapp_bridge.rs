@@ -280,7 +280,9 @@ impl WhatsAppControlBridge {
                     if subject == principal && vault.require_global_owner(principal).is_ok() {
                         Some("owner-global".to_owned())
                     } else {
-                        vault.role_config(&frame.chat_jid, principal, subject, None).ok()
+                        vault
+                            .role_config(&frame.chat_jid, principal, subject, None)
+                            .ok()
                     }
                 });
                 ("Activo · autenticado", rank)
@@ -317,7 +319,11 @@ impl WhatsAppControlBridge {
         // This deliberately precedes chat power rules so a global owner can resume.
         if let Some(action) = frame.text.strip_prefix("\u{001f}matter-runtime-power:") {
             let token = match action {
-                "stop" => "MATTER_RUNTIME_STOP_AUTHORIZED_V1",
+                "stop" => "MATTER_RUNTIME_STOP_AUTHORIZED_V2",
+                "suspend" => "MATTER_RUNTIME_SUSPEND_AUTHORIZED_V1",
+                "hibernate" => "MATTER_RUNTIME_HIBERNATE_AUTHORIZED_V1",
+                "tasks-bot" => "MATTER_RUNTIME_TASKS_BOT_AUTHORIZED_V1",
+                "tasks-server" => "MATTER_RUNTIME_TASKS_SERVER_AUTHORIZED_V1",
                 "start" => "MATTER_RUNTIME_START_AUTHORIZED_V1",
                 "status" => "MATTER_RUNTIME_STATUS_AUTHORIZED_V1",
                 _ => bail!("Invalid runtime power request"),
@@ -330,10 +336,15 @@ impl WhatsAppControlBridge {
             // Read-only suspended status is available to the verified socket
             // owner as well as every Vault global owner. Stop/Start stay global-only.
             if action != "status" || !is_owner {
-                self.global_vault
+                let vault = self
+                    .global_vault
                     .as_ref()
-                    .ok_or_else(|| anyhow!("Vault global authority unavailable"))?
-                    .require_global_owner(principal)?;
+                    .ok_or_else(|| anyhow!("Vault global authority unavailable"))?;
+                if matches!(action, "stop" | "tasks-server") {
+                    vault.require_primary_owner(principal)?;
+                } else {
+                    vault.require_global_owner(principal)?;
+                }
             }
             if !self
                 .replay
@@ -353,21 +364,51 @@ impl WhatsAppControlBridge {
         // Keep the original caller for read-only admission and all Vault checks.
         if let Some(target) = frame.text.strip_prefix("\u{001f}matter-status-reply:") {
             let group = valid_group_jid(&frame.chat_jid).then_some(frame.chat_jid.as_str());
-            if target != "unverified" && (!valid_user_jid(target)
-                || (group.is_none() && target != frame.chat_jid && target != self.config.owner_jid)) {
+            if target != "unverified"
+                && (!valid_user_jid(target)
+                    || (group.is_none()
+                        && target != frame.chat_jid
+                        && target != self.config.owner_jid))
+            {
                 bail!("Invalid status reply subject");
             }
-            let kind = if group.is_some() { "group" } else if is_owner { "self" } else { "private" };
-            if !self.replay.claim("whatsapp", &self.config.socket_id, &frame.message_id)? {
+            let kind = if group.is_some() {
+                "group"
+            } else if is_owner {
+                "self"
+            } else {
+                "private"
+            };
+            if !self
+                .replay
+                .claim("whatsapp", &self.config.socket_id, &frame.message_id)?
+            {
                 return Ok(WhatsAppBridgeOutcome::Duplicate);
             }
-            if !self.control.chat_command_allowed(&self.config.socket_id, group, kind, "=/>status")? {
+            if !self.control.chat_command_allowed(
+                &self.config.socket_id,
+                group,
+                kind,
+                "=/>status",
+            )? {
                 return Ok(WhatsAppBridgeOutcome::Dispatched(DispatchResult::Inactive));
             }
             let outcome = if is_public_reader {
-                self.control.dispatch_public_readonly(&self.config.socket_id, &frame.actor_id, &frame.chat_jid, group, "=/>status")?
+                self.control.dispatch_public_readonly(
+                    &self.config.socket_id,
+                    &frame.actor_id,
+                    &frame.chat_jid,
+                    group,
+                    "=/>status",
+                )?
             } else {
-                self.control.dispatch(&self.config.socket_id, &self.config.owner_actor_id, &frame.chat_jid, group, "=/>status")?
+                self.control.dispatch(
+                    &self.config.socket_id,
+                    &self.config.owner_actor_id,
+                    &frame.chat_jid,
+                    group,
+                    "=/>status",
+                )?
             };
             return Ok(WhatsAppBridgeOutcome::Dispatched(outcome));
         }
@@ -718,6 +759,20 @@ impl WhatsAppControlBridge {
             }
             return Ok(WhatsAppBridgeOutcome::Dispatched(DispatchResult::Inactive));
         }
+        if frame.text == "=/>device" {
+            if !self
+                .replay
+                .claim("whatsapp", &self.config.socket_id, &frame.message_id)?
+            {
+                return Ok(WhatsAppBridgeOutcome::Duplicate);
+            }
+            return Ok(WhatsAppBridgeOutcome::Dispatched(
+                DispatchResult::Extension {
+                    command: "device".into(),
+                    output: "MATTER_DEVICE_AUTHORIZED_V1".into(),
+                },
+            ));
+        }
         // Capture status uses the same read-only admission as other status routes.
         // Explicit status reports contain only bounded, normalized metadata.
         let capture_status = matches!(
@@ -766,8 +821,19 @@ impl WhatsAppControlBridge {
                 ["=/>capture", "list", page] => {
                     page.parse::<usize>().is_ok_and(|n| (1..=128).contains(&n))
                 }
-                ["=/>capture", "info" | "test" | "analyze" | "delete" | "show" | "source", id] => valid_id(id),
-                ["=/>capture", "search", terms @ ..] => !terms.is_empty() && terms.len() <= 5 && terms.iter().all(|term| term.len() <= 48 && term.chars().all(|c| c.is_alphanumeric() || c == '-' || c == '_')),
+                ["=/>capture", "info" | "test" | "analyze" | "delete" | "show" | "source", id] => {
+                    valid_id(id)
+                }
+                ["=/>capture", "search", terms @ ..] => {
+                    !terms.is_empty()
+                        && terms.len() <= 5
+                        && terms.iter().all(|term| {
+                            term.len() <= 48
+                                && term
+                                    .chars()
+                                    .all(|c| c.is_alphanumeric() || c == '-' || c == '_')
+                        })
+                }
                 ["=/>capture", "source", id, page] => {
                     valid_id(id) && page.parse::<usize>().is_ok_and(|n| (1..=128).contains(&n))
                 }
@@ -1542,9 +1608,12 @@ impl WhatsAppControlBridge {
 }
 
 pub(crate) fn full_status_text(text: &str) -> bool {
-    matches!(text.split_whitespace().collect::<Vec<_>>().as_slice(), ["=/>status" | "=/>estado"])
-        || text.strip_prefix("\u{001f}matter-status-reply:")
-            .is_some_and(|target| target == "unverified" || valid_user_jid(target))
+    matches!(
+        text.split_whitespace().collect::<Vec<_>>().as_slice(),
+        ["=/>status" | "=/>estado"]
+    ) || text
+        .strip_prefix("\u{001f}matter-status-reply:")
+        .is_some_and(|target| target == "unverified" || valid_user_jid(target))
 }
 
 fn valid_user_jid(value: &str) -> bool {
@@ -1601,10 +1670,14 @@ mod status_reply_grammar_tests {
     fn status_reply_is_separate_from_public_arguments() {
         assert!(full_status_text("=/>status"));
         assert!(full_status_text("=/>estado"));
-        assert!(full_status_text("\u{001f}matter-status-reply:123456789012@lid"));
+        assert!(full_status_text(
+            "\u{001f}matter-status-reply:123456789012@lid"
+        ));
         assert!(full_status_text("\u{001f}matter-status-reply:unverified"));
         assert!(!full_status_text("=/>status --reply 123456789012@lid"));
         assert!(!full_status_text("=/>status capture"));
-        assert!(!full_status_text("\u{001f}matter-status-reply:123456789012@g.us"));
+        assert!(!full_status_text(
+            "\u{001f}matter-status-reply:123456789012@g.us"
+        ));
     }
 }

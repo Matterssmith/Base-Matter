@@ -18,7 +18,58 @@ pub fn status_request(text: &str) -> bool {
 }
 
 pub fn allows_command(text: &str) -> bool {
-    matches!(text.trim(), "=/>start" | "=/>stop") || status_request(text)
+    direct_action(text).is_some() || status_request(text)
+}
+
+pub fn direct_action(text: &str) -> Option<&'static str> {
+    match text.split_whitespace().collect::<Vec<_>>().as_slice() {
+        ["=/>stop"] | ["=/>stop", "full"] => Some("stop"),
+        ["=/>suspend"] => Some("suspend"),
+        ["=/>hibernate"] => Some("hibernate"),
+        ["=/>start"] => Some("start"),
+        ["=/>tasks"] | ["=/>tasks", "bot"] => Some("tasks-bot"),
+        ["=/>tasks", "server"] => Some("tasks-server"),
+        _ => None,
+    }
+}
+
+fn hibernation_path(session: &Path) -> Result<PathBuf> {
+    Ok(session.parent().ok_or_else(|| anyhow!("Missing private state"))?.join("runtime-hibernating"))
+}
+
+pub fn hibernating(session: &Path) -> bool {
+    hibernation_path(session).ok().is_some_and(|path| fs::symlink_metadata(path).is_ok())
+}
+
+pub fn set_hibernation(session: &Path, enable: bool) -> Result<()> {
+    let path = hibernation_path(session)?;
+    match fs::symlink_metadata(&path) {
+        Ok(meta) => {
+            if !meta.is_file() || meta.len() != 0 { bail!("Invalid hibernation marker"); }
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::{MetadataExt, PermissionsExt};
+                if meta.nlink() != 1 || meta.permissions().mode() & 0o077 != 0 { bail!("Unsafe hibernation marker"); }
+            }
+            if !enable { fs::remove_file(path)?; }
+        }
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            if enable {
+                let mut options = OpenOptions::new();
+                options.write(true).create_new(true);
+                #[cfg(unix)] { use std::os::unix::fs::OpenOptionsExt; options.mode(0o600); }
+                options.open(path)?.sync_all()?;
+            }
+        }
+        Err(e) => return Err(e.into()),
+    }
+    Ok(())
+}
+
+pub fn state_label(session: &Path) -> &'static str {
+    if hibernating(session) { "Hibernando (HIBERNATE)" }
+    else if paused(session) { "Suspendido (SUSPEND)" }
+    else { "Activo (START)" }
 }
 
 /// Keep the existing controller's style and place provider-only fields inside
@@ -34,6 +85,7 @@ pub fn append_status_details(body: &str, details: &str, footer: &str) -> String 
 
 /// Fail closed on unreadable or suspicious state.
 pub fn paused(session: &Path) -> bool {
+    if hibernating(session) { return true; }
     let Ok(path) = marker(session) else { return true; };
     match fs::symlink_metadata(path) {
         Err(error) if error.kind() == ErrorKind::NotFound => false,
@@ -78,7 +130,7 @@ mod tests {
         assert!(!bare_status_request("=/>capture status"));
         assert!(!allows_command("=/>capture status"));
         assert!(!allows_command("=/>estado capture"));
-        for text in ["=/>start", "=/>stop", "=/>status", "=/>estado"] {
+        for text in ["=/>start", "=/>stop", "=/>stop full", "=/>suspend", "=/>hibernate", "=/>tasks bot", "=/>tasks server", "=/>status", "=/>estado"] {
             assert!(allows_command(text));
         }
         for text in ["=/>status capture", "=/>status --global", "=/>status --mod", "=/>status chat", "=/>status socket"] {

@@ -149,7 +149,22 @@ impl WhatsAppControlIpc {
                     )
                 || command == "stop"
                     && frame.text == "\u{001f}matter-runtime-power:stop"
-                    && output == "MATTER_RUNTIME_STOP_AUTHORIZED_V1"
+                    && output == "MATTER_RUNTIME_STOP_AUTHORIZED_V2"
+                || command == "suspend"
+                    && frame.text == "\u{001f}matter-runtime-power:suspend"
+                    && output == "MATTER_RUNTIME_SUSPEND_AUTHORIZED_V1"
+                || command == "hibernate"
+                    && frame.text == "\u{001f}matter-runtime-power:hibernate"
+                    && output == "MATTER_RUNTIME_HIBERNATE_AUTHORIZED_V1"
+                || command == "tasks-bot"
+                    && frame.text == "\u{001f}matter-runtime-power:tasks-bot"
+                    && output == "MATTER_RUNTIME_TASKS_BOT_AUTHORIZED_V1"
+                || command == "tasks-server"
+                    && frame.text == "\u{001f}matter-runtime-power:tasks-server"
+                    && output == "MATTER_RUNTIME_TASKS_SERVER_AUTHORIZED_V1"
+                || command == "device"
+                    && frame.text == "=/>device"
+                    && output == "MATTER_DEVICE_AUTHORIZED_V1"
                 || command == "start"
                     && frame.text == "\u{001f}matter-runtime-power:start"
                     && output == "MATTER_RUNTIME_START_AUTHORIZED_V1"
@@ -381,10 +396,11 @@ impl WhatsAppControlIpc {
             })
             .and_then(|body| {
                 let status = ping_frame.is_some_and(|frame| {
-                    crate::whatsapp_bridge::full_status_text(&frame.text) || matches!(
-                        frame.text.split_whitespace().next(),
-                        Some("=/>status" | "=/>estado")
-                    )
+                    crate::whatsapp_bridge::full_status_text(&frame.text)
+                        || matches!(
+                            frame.text.split_whitespace().next(),
+                            Some("=/>status" | "=/>estado")
+                        )
                 });
                 if status {
                     self.themes
@@ -567,9 +583,9 @@ impl WhatsAppControlIpc {
         // duplicates still do not.
         // Bare status also uses this verified bit to gate private Capture totals.
         let full_status = matches!(result, ControlIpcOutcome::Applied)
-            && response_frame.as_ref().is_some_and(|frame| {
-                crate::whatsapp_bridge::full_status_text(&frame.text)
-            });
+            && response_frame
+                .as_ref()
+                .is_some_and(|frame| crate::whatsapp_bridge::full_status_text(&frame.text));
         if (self.console_rank || full_status)
             && matches!(
                 result,

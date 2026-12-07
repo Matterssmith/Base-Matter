@@ -54,7 +54,8 @@ fn subprocess_streams_normalized_event_without_any_credentials() {
     fs::write(&script, "fn main(){}").unwrap();
     fs::write(&native, "").unwrap();
 
-    let mut runner = MselCommandRunner::new(PathBuf::from("python3"), folder.clone(), script, native);
+    let mut runner =
+        MselCommandRunner::new(PathBuf::from("python3"), folder.clone(), script, native);
     // Offline IPC contract, not a performance benchmark. A concurrent
     // update build on a small host may delay interpreter scheduling.
     // Keep the production default and invalid-timeout assertion unchanged.

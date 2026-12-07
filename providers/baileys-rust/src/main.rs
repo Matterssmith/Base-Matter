@@ -1156,7 +1156,7 @@ async fn handle(
     };
     let suspended = normal && runtime_pause::paused(&config.session_db);
     let paused_status = suspended && runtime_pause::status_request(raw_text);
-    let direct_power = normal && matches!(raw_text.trim(), "=/>stop" | "=/>start");
+    let direct_power = if normal { runtime_pause::direct_action(raw_text) } else { None };
     if suspended && !runtime_pause::allows_command(raw_text) {
         return Ok(());
     }
@@ -1242,33 +1242,61 @@ async fn handle(
     } else if frame.text.split_whitespace().take(2).eq(["=/>roles", "--members"]) {
         return Ok(());
     }
-    if direct_power {
-        let action = if raw_text.trim() == "=/>stop" { "stop" } else { "start" };
+    if let Some(action) = direct_power {
         frame.text = format!("\u{001f}matter-runtime-power:{action}");
         frame.signature = matter_baileys_rust::control::sign_frame(&frame, &config.bridge_key)?;
         let ack = deliver(config.bridge_addr, &frame, None, None, None).await;
         let token = match action {
-            "stop" => "MATTER_RUNTIME_STOP_AUTHORIZED_V1",
+            "stop" => "MATTER_RUNTIME_STOP_AUTHORIZED_V2",
+            "suspend" => "MATTER_RUNTIME_SUSPEND_AUTHORIZED_V1",
+            "hibernate" => "MATTER_RUNTIME_HIBERNATE_AUTHORIZED_V1",
+            "tasks-bot" => "MATTER_RUNTIME_TASKS_BOT_AUTHORIZED_V1",
+            "tasks-server" => "MATTER_RUNTIME_TASKS_SERVER_AUTHORIZED_V1",
             _ => "MATTER_RUNTIME_START_AUTHORIZED_V1",
         };
         if !matches!(ack, Ok(ControlAck::AppliedWithMessage(value)) if value == token) {
             // Suspended runtime stays silent for unauthorized requests.
             return Ok(());
         }
-        let title = if action == "stop" { "Stop" } else { "Start" };
-        if update.is_some() || developer.is_some() || activation_pending {
-            let _ = report_text(messages, &chat, title, "Estado: Bloqueado\nOperación de mantenimiento o desarrollo en curso.", false).await;
+        let options = MessageGenerationOptions { quoted: Some(Box::new(message.clone())), user_jid: creds.me.as_ref().map(|m| m.id.clone()), ..Default::default() };
+        if matches!(action, "tasks-bot" | "tasks-server") {
+            let body = if action == "tasks-bot" {
+                let build = update.as_ref().map_or("Inactivo", |job| if job.task.is_finished() { "Finalizando" } else { "En curso" });
+                let dev = developer.as_ref().map_or("Inactivo", |job| if job.task.is_finished() { "Finalizando" } else { job.title });
+                format!("Tasks · Bot\nRuntime: {}\nUpdate: {build}\nEval / Exec: {dev}\nActivación: {}\nWhatsApp: conectado\nCapture: {}\nControl de conexión: activo", runtime_pause::state_label(&config.session_db), if activation_pending { "Pendiente" } else { "Inactiva" }, if suspended { "Pausado" } else { "Automático" })
+            } else { server_tasks() };
+            let _ = timeout(Duration::from_secs(10), messages.send_message(&chat, AnyMessageContent::Text(body), options)).await;
             return Ok(());
         }
-        let suspend = action == "stop";
-        runtime_pause::set(&config.session_db, suspend)?;
-        println!("MATTER_BAILEYS_RUNTIME={}", if suspend { "PAUSED" } else { "ACTIVE" });
-        let body = if suspend {
-            "Estado: Suspendido\nConexión: conservada\nComandos: bloqueados\nReactivar: =/>start"
-        } else {
-            "Estado: Activo\nConexión: conservada\nComandos: permisos habituales"
+        if update.is_some() || developer.is_some() || activation_pending {
+            let _ = timeout(Duration::from_secs(10), messages.send_message(&chat, AnyMessageContent::Text("Estado: Bloqueado\nOperación de mantenimiento o desarrollo en curso.".into()), options)).await;
+            return Ok(());
+        }
+        let body = match action {
+            "stop" => "Stop\nEstado: Apagado solicitado\nConexión: se cerrará\nSesión: conservada\nReactivar: iniciar Matter desde el servidor.\nStop y stop full: Owner principal.",
+            "suspend" => {
+                runtime_pause::set(&config.session_db, true)?;
+                runtime_pause::set_hibernation(&config.session_db, false)?;
+                "Suspend\nEstado: Suspendido\nConexión: conservada\nComandos: bloqueados\nReactivar: =/>start\nNota: =/>stop apaga por completo (Owner principal)."
+            }
+            "hibernate" => {
+                runtime_pause::set(&config.session_db, true)?;
+                runtime_pause::set_hibernation(&config.session_db, true)?;
+                *diagnostics = RichDiagnostics::default();
+                "Hibernate\nEstado: Hibernando\nCaches de diagnóstico: liberadas\nConexión mínima: conservada\nReactivar: =/>start\nServidor: no suspendido"
+            }
+            _ => {
+                runtime_pause::set_hibernation(&config.session_db, false)?;
+                runtime_pause::set(&config.session_db, false)?;
+                "Start\nEstado: Activo\nConexión: conservada\nComandos: permisos habituales"
+            }
         };
-        let _ = report_text(messages, &chat, title, body, false).await;
+        let sent = timeout(Duration::from_secs(10), messages.send_message(&chat, AnyMessageContent::Text(body.into()), options)).await;
+        if action == "stop" {
+            if !matches!(sent, Ok(Ok(_))) { return Ok(()); }
+            *restart = 80;
+        }
+        println!("MATTER_BAILEYS_RUNTIME_ACTION={action}");
         return Ok(());
     }
     // Bind quoted code to the authenticated sender's signed command before IPC.
@@ -1404,6 +1432,18 @@ async fn handle(
             return Err(error);
         }
     };
+    if normal && replay.is_none() && frame.text == "=/>device" {
+        if !matches!(&ack, ControlAck::AppliedWithMessage(token) if token == "MATTER_DEVICE_AUTHORIZED_V1") { return Ok(()); }
+        let (device, scope) = match matter_baileys_rust::admission::status_quote(&message, &chat) {
+            Ok(Some((id, _))) => (capture::device_label(Some(&id)), "Mensaje citado"),
+            Ok(None) => (capture::device_label(message.key.id.as_deref()), "Mensaje del comando"),
+            Err(_) => ("Desconocido", "Cita no verificable"),
+        };
+        let body = format!("Device\nConsulta: {scope}\nDispositivo estimado: {device}\nMétodo: formato del identificador de mensaje; no verifica hardware ni sistema operativo.");
+        let options = MessageGenerationOptions { quoted: Some(Box::new(message.clone())), user_jid: creds.me.as_ref().map(|m| m.id.clone()), ..Default::default() };
+        let _ = timeout(Duration::from_secs(10), messages.send_message(&chat, AnyMessageContent::Text(body), options)).await;
+        return Ok(());
+    }
     let ipc_elapsed = ipc_started.elapsed();
     let ipc = format!("OK {}ms", ipc_elapsed.as_millis());
     if matches!(&ack, ControlAck::Duplicate | ControlAck::Ignored) {
@@ -1427,7 +1467,7 @@ async fn handle(
     let ack = if full_status {
         match ack {
             ControlAck::AppliedWithMessage(body) => {
-                let runtime = if suspended { "Suspendido (STOP)" } else { "Activo (START)" };
+                let runtime = runtime_pause::state_label(&config.session_db);
                 let commands = if suspended { "Suspendidos globalmente" } else { "Según política del chat y rango" };
                 let capture = capture::status_report(config, global_owner, suspended);
                 let details = format!("Runtime global: {runtime}\nComandos: {commands}\nConexión WhatsApp: activa\nConsulta: {status_subject}\nDevice (estimado por formato): {status_device}\n{capture}");
@@ -1448,7 +1488,7 @@ async fn handle(
         if full_status {
             let _ = maintenance_reply(messages, &chat, body, raw_text).await;
         } else {
-            let body = format!("{body}\nRuntime: Suspendido (STOP)");
+            let body = format!("{body}\nRuntime: {}", runtime_pause::state_label(&config.session_db));
             let _ = maintenance_reply(messages, &chat, body, raw_text).await;
         }
         return Ok(());
@@ -1798,10 +1838,13 @@ async fn handle(
     let explicit_classic = matches!(text.trim(), "=/>menu classic" | "=/>menú classic");
     if buttons && !explicit_classic && matches!(mode.as_deref(), Some("classic" | "matter" | "buttons")) {
         let cards = matter_baileys_rust::ui::navigation_cards(&body, mode.as_deref().unwrap_or("classic"), &items)?;
-        for card in cards {
+        for (index, card) in cards.into_iter().enumerate() {
             let sent = response_help::send(&trace, &chat, text, 
                 "BOTONES", Duration::from_secs(20),
-                messages.send_message(&chat, AnyMessageContent::Raw(card), MessageGenerationOptions::default()),
+                messages.send_message(&chat, AnyMessageContent::Raw(card), MessageGenerationOptions {
+                    quoted: (index == 0).then(|| Box::new(message.clone())),
+                    user_jid: creds.me.as_ref().map(|m| m.id.clone()), ..Default::default()
+                }),
             ).await?.map_err(|_| anyhow!("Baileys native menu send rejected"))?;
             if sent.key.from_me == Some(true) && sent.key.remote_jid.as_deref() == Some(chat.as_str()) {
                 if let Some(id) = sent.key.id.as_deref() {
@@ -1819,7 +1862,7 @@ async fn handle(
     } else {
         (body, Vec::new())
     };
-    let options = MessageGenerationOptions { mentions, ..Default::default() };
+    let options = MessageGenerationOptions { mentions, quoted: Some(Box::new(message.clone())), user_jid: creds.me.as_ref().map(|m| m.id.clone()), ..Default::default() };
     response_help::send(&trace, &chat, text, "TEXTO", Duration::from_secs(20), send_text(messages, &chat, AnyMessageContent::Text(body), options)).await?.map_err(|_| anyhow!("Baileys send rejected"))?;
     Ok(AlertKind::Success)
     }.await;
@@ -2240,7 +2283,31 @@ async fn run() -> Result<u8> {
     let _ = timeout(Duration::from_secs(10), messages.socket.end(None, None)).await;
     if let Some(job) = update_job { let _ = job.task.await; }
     if let Some(job) = developer_job { job.task.abort(); }
-    result.map(|_| restart_code)
+    result.map(|_| if restart_code == 80 { 0 } else { restart_code })
+}
+
+// Read-only Linux inventory, no command lines, environment or arbitrary shell.
+fn server_tasks() -> String {
+    let Ok(entries) = std::fs::read_dir("/proc") else { return "Tasks · Server\nInventario no disponible".into(); };
+    let mut rows = Vec::new();
+    for entry in entries.filter_map(|e| e.ok()).take(4096) {
+        let Ok(pid) = entry.file_name().to_string_lossy().parse::<u32>() else { continue; };
+        let Ok(status) = std::fs::read_to_string(entry.path().join("status")) else { continue; };
+        let field = |key: &str| status.lines().find_map(|line| line.strip_prefix(key)).map(str::trim);
+        let Some(name) = field("Name:") else { continue; };
+        let name: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.')).take(24).collect();
+        if name.is_empty() { continue; }
+        let state = field("State:").and_then(|v| v.chars().next()).filter(|c| c.is_ascii_alphabetic()).unwrap_or('?');
+        let rss = field("VmRSS:").and_then(|v| v.split_whitespace().next()).and_then(|n| n.parse::<u64>().ok()).unwrap_or(0);
+        rows.push((rss, pid, state, name));
+    }
+    rows.sort_unstable_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
+    let mut body = format!("Tasks · Server\nProcesos observados: {}\nPrincipales por RAM residente:", rows.len());
+    for (rss, pid, state, name) in rows.into_iter().take(12) {
+        body.push_str(&format!("\n{pid} · {name} · {state} · {:.1} MiB", rss as f64 / 1024.0));
+    }
+    body.push_str("\nConsulta de solo lectura; no se modificaron procesos.");
+    body
 }
 
 fn health_failure_count(previous: u8, healthy: bool) -> u8 {
