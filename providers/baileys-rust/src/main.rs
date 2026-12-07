@@ -11,6 +11,7 @@ mod terminal;
 mod live_progress;
 mod reconnect_targets;
 mod role_mentions;
+mod capture;
 use live_progress::send_text;
 
 use anyhow::{anyhow, bail, Result};
@@ -160,6 +161,7 @@ fn rich_error_code(error: &str) -> &str {
 struct RichDiagnostics {
     pending: VecDeque<(String, String, &'static str)>,
     ui_probes: VecDeque<(String, String, Instant)>,
+    capture_cache: capture::Cache,
 }
 
 impl RichDiagnostics {
@@ -773,7 +775,7 @@ async fn report_text(messages: &MessagesSocket, chat: &str, title: &str, body: &
     let command = match title {
         "Update" => "=/>update", "Restart" => "=/>restart", "Reload" => "=/>reload",
         "Stop" => "=/>stop", "Start" => "=/>start",
-        "Set Update" => "=/>set update", "Exec" => "=/>exec", "Eval" => "=/>eval", _ => "",
+        "Set Update" => "=/>set update", "Exec" => "=/>exec", "Eval" => "=/>eval", "Capture" => "=/>capture", _ => "",
     };
     maintenance_reply(messages, chat, text, command).await
 }
@@ -1051,6 +1053,9 @@ async fn handle(
     let sender = if chat.ends_with("@g.us") {
         message.key.participant.as_deref().and_then(matter_baileys_rust::admission::canonical_user).unwrap_or_default()
     } else if from_me { lid.clone().unwrap_or_else(|| pn.clone()) } else { chat.clone() };
+    if normal && !runtime_pause::paused(&config.session_db) {
+        diagnostics.capture_cache.observe(&chat, &message);
+    }
     let Some(raw_text) = message_text(&message) else {
         return Ok(());
     };
@@ -1255,6 +1260,21 @@ async fn handle(
     if matches!(&ack, ControlAck::Duplicate | ControlAck::Ignored) {
         let state = if matches!(&ack, ControlAck::Duplicate) { "DUPLICADO" } else { "IGNORADO" };
         trace.finish(&messages.socket, &message, text, &chat, &sender, global_owner, frame.from_me, state, state, false).await;
+        return Ok(());
+    }
+    if normal && replay.is_none() && frame.text.split_whitespace().next() == Some("=/>capture") {
+        if !matches!(&ack, ControlAck::AppliedWithMessage(value) if value == "MATTER_CAPTURE_PRIMARY_AUTHORIZED_V1") {
+            return Ok(());
+        }
+        let result = capture::run(config, &chat, &message, &frame.text, &mut diagnostics.capture_cache);
+        let (body, kind) = match result {
+            Ok(report) => (report, AlertKind::Success),
+            Err(_) => ("Estado: Bloqueado\nMotivo: cita, límites o almacenamiento privado no válidos. No se publicó contenido.".into(), AlertKind::Error),
+        };
+        report_text(messages, &chat, "Capture", &body, plain).await?;
+        if let Some(key) = &key {
+            command_alert(messages, config, &chat, key, kind, &mut processing, Some(&trace)).await;
+        }
         return Ok(());
     }
     let is_alert_config = normal && frame.text.split_whitespace().take(2).eq(["=/>set", "alerts"]);

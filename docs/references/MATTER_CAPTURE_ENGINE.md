@@ -1,0 +1,14 @@
+# Matter Capture Engine (MCE)
+
+Referencia: capture base.zip, extracto IDKBOT .ext Go (6 diciembre 2026), aportado por el propietario. Se adapta su diseño de comparación y límites, no se copia el código Go ni se ejecuta contenido capturado.
+
+- =/>capture como respuesta a mensaje Rich autorizado: conserva únicamente estructura conocida de original reciente y/o cita. No guarda HTML ajeno, credenciales, JID, URLs, protobuf bruto ni valores privados.
+- =/>capture code como respuesta a código textual propio o autorizado por su autor: guarda localmente el fragmento explícito (8 KiB máximo) y rasgos estáticos. Filtro conservador de posibles secretos, no garantía de detección exhaustiva. No usar con datos sensibles. No recupera historial, no descarga medios, no inspecciona mensajes de vista única, efímeros o editados.
+- =/>capture list, analyze, compare, info CAP-ID, test CAP-ID, delete CAP-ID: solo privado. test significa análisis estático, nunca ejecución. Similitud Jaccard 60% sobre rasgos permitidos; combina inventario de rasgos, no mezcla código de forma automática.
+- Autoridad: Vault primary owner verificado por controlador, HMAC del proveedor y replay claim; chat activo, no pilot, no STOP, no execute.
+- Persistencia local por socket en el directorio privado de sesión, subdirectorio capture-<hash del socket>, permisos 0700 y archivos 0600, máximo 128. No cifrado adicional de los registros, no sincronización a GitHub ni Vault. Vault se utiliza únicamente para autorización. No almacenar secretos.
+- RAM: 120 perfiles Rich estructurales, TTL 15 min, por chat e ID; el SDK entrega el mensaje ya procesado, no se afirma equivalencia a protobuf bruto del servidor. No conserva contenidos del mensaje original.
+- Sin reenviar los códigos al grupo, sin publicación automática ni ejecución. La revisión manual y autorización del autor preceden cualquier incorporación al proyecto.
+- CI y activación en idkbot pendientes. Mantener rama alpha; no cambiar sesión ni Vault.
+
+Hecho por Lournyx Matterssmith [Lou-Nyx]. Referencia de diseño: IDKBOT, autoría del material original no atribuida a Matterssmith.
