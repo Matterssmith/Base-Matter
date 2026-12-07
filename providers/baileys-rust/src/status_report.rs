@@ -2,11 +2,36 @@
 //! Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 use matter_baileys_rust::classic_template::{self, ReportBlock, ReportRow};
 
-fn emphasis(line: &str) -> String {
-    match line.split_once(": ") {
-        Some((label, value)) => format!("*{label}:* {value}"),
-        None => line.to_owned(),
+// Same native WhatsApp markers as menu classic: bold and inline code.
+// Never wrap multiline or already marked segments in another delimiter.
+fn marked(value: &str, marker: char) -> String {
+    if value.is_empty()
+        || value.trim() != value
+        || value.chars().any(|c| c.is_control() || matches!(c, '*' | '_' | '~' | '`'))
+    {
+        return value.to_owned();
     }
+    format!("{marker}{value}{marker}")
+}
+
+fn emphasis(line: &str) -> String {
+    let Some((label, value)) = line.split_once(": ") else {
+        return marked(line, '_');
+    };
+    let title = marked(&format!("{label}:"), '*');
+    let value = match label {
+        "Estado del grupo" | "Estado del chat" => {
+            if let Some((state, explanation)) = value.split_once(". ") {
+                format!("{}. {}", marked(state, '`'), marked(explanation, '_'))
+            } else {
+                marked(value, '`')
+            }
+        }
+        "Comandos" | "Detección" | "Predeterminado general" => marked(value, '_'),
+        _ if value.chars().count() <= 100 => marked(value, '`'),
+        _ => value.to_owned(),
+    };
+    format!("{title} {value}")
 }
 
 fn anti_rule(line: &str) -> Option<(&str, &str)> {
@@ -72,9 +97,9 @@ pub fn render(body: &str, details: &str) -> String {
         }
     }
     for (setting, names) in anti_groups {
-        antis.push(format!("*{}* · {} reglas", setting.to_ascii_uppercase(), names.len()));
+        antis.push(format!("{} · {}", marked(&setting.to_ascii_uppercase(), '`'), marked(&format!("{} reglas", names.len()), '_')));
         for chunk in names.chunks(4) {
-            antis.push(chunk.join(" · "));
+            antis.push(chunk.iter().map(|name| marked(name, '`')).collect::<Vec<_>>().join(" · "));
         }
     }
     let mut rows = Vec::new();
@@ -114,16 +139,28 @@ mod tests {
         let text = render(&body, details);
         for expected in [
             "𝗦𝘁𝗮𝘁𝘂𝘀", "*Sistema y usuario*", "*Configuración del chat*", "*Antis*",
-            "*OFF [WARN]* · 2 reglas", "link · spam", "*ON [DELETE]* · 1 reglas",
-            "image", "*Vault-Matter:* Activo · autenticado", "*Rango:* Owner global",
-            "*Runtime global:* Suspendido (STOP)", "*Device (estimado por formato):* Android",
-            "𝗖𝗮𝗽𝘁𝘂𝗿𝗲", "*Estado:* Suspendido (STOP)", "*Registros:* 21/128",
-            "solo configuración", "*Dominios Anti Link:* 0",
+            "`OFF [WARN]` · _2 reglas_", "`link` · `spam`", "`ON [DELETE]` · _1 reglas_",
+            "`image`", "*Vault-Matter:* `Activo · autenticado`", "*Rango:* `Owner global`",
+            "*Runtime global:* `Suspendido (STOP)`", "*Device (estimado por formato):* `Android`",
+            "𝗖𝗮𝗽𝘁𝘂𝗿𝗲", "*Estado:* `Suspendido (STOP)`", "*Registros:* `21/128`",
+            "solo configuración", "*Dominios Anti Link:* `0`",
         ] {
             assert!(text.contains(expected), "Missing {expected}: {text}");
         }
         assert_eq!(text.matches(&classic_template::expand("{{CLASSIC_CLOSE}}")).count(), 1);
         assert!(!text.contains("𝗖𝗼𝗻𝘁𝗿𝗼𝗹"));
+    }
+
+    #[test]
+    fn native_whatsapp_markers_highlight_values_without_rewriting_text() {
+        assert_eq!(emphasis("Estado del grupo: BOT ACTIVADO (origen: Group). El bot respeta la política."),
+            "*Estado del grupo:* `BOT ACTIVADO (origen: Group)`. _El bot respeta la política._");
+        assert_eq!(emphasis("Comandos: Según política del chat y rango"),
+            "*Comandos:* _Según política del chat y rango_");
+        assert_eq!(emphasis("Modo: Automático"), "*Modo:* `Automático`");
+        assert_eq!(emphasis("Dato: `ya marcado`"), "*Dato:* `ya marcado`");
+        assert_eq!(marked("a_b", '`'), "a_b");
+        assert_eq!(marked("a\nb", '`'), "a\nb");
     }
 
     #[test]
