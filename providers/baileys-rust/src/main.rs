@@ -1391,9 +1391,15 @@ async fn handle(
             println!("MATTER_CAPTURE_STATE={state:?}");
         } else {
             // Explicit queries may show bounded metadata in the originating chat, never source.
-            match capture::run_query(config, &frame.text) {
+            match capture::run_query(config, &chat, &frame.text) {
                 Ok(body) => {
-                    let sent = report_text(messages, &chat, "Capture", &body, plain).await.is_ok();
+                    // Direct text: no empty placeholder, no dependency on edits.
+                    // Source pages bypass decorative rendering to preserve code.
+                    let rendered = if capture::is_source_query(&frame.text) { Ok(body) } else { maintenance_report::styled("Capture", &body, plain) };
+                    let sent = match rendered {
+                        Ok(text) => matches!(timeout(Duration::from_secs(10), messages.send_message(&chat, AnyMessageContent::Text(text), MessageGenerationOptions::default())).await, Ok(Ok(_))),
+                        Err(_) => false,
+                    };
                     println!("MATTER_CAPTURE_QUERY={}", if sent { "SDK_RETURNED" } else { "REPORT_FAILED" });
                     let state = if sent { capture::State::Notice } else { capture::State::Error };
                     let _ = send_alert_reaction(messages, &chat, key, state.emoji(), Some(&trace)).await;
@@ -1403,7 +1409,9 @@ async fn handle(
                     let reason = capture::query_error_reason(&error);
                     println!("MATTER_CAPTURE_QUERY=FAILED; REASON={reason}");
                     let body = format!("Estado: Fallido\nMotivo: {reason}\nNo se muestra contenido capturado.");
-                    let _ = report_text(messages, &chat, "Capture", &body, plain).await;
+                    if let Ok(text) = maintenance_report::styled("Capture", &body, plain) {
+                        let _ = timeout(Duration::from_secs(10), messages.send_message(&chat, AnyMessageContent::Text(text), MessageGenerationOptions::default())).await;
+                    }
                     let _ = send_alert_reaction(messages, &chat, key, capture::State::Error.emoji(), Some(&trace)).await;
                 }
             }

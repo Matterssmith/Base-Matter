@@ -112,6 +112,8 @@ struct Record {
     original: Option<Shape>,
     quoted: Option<Shape>,
     code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source_scope: Option<String>,
     features: BTreeSet<String>,
 }
 
@@ -352,7 +354,7 @@ impl BotObservations {
             None if candidate => {
                 // Only fixed message-type names, never arbitrary payload extraction.
                 let features = bot_message_features(proto)?;
-                Prepared { original: None, quoted: None, code: None, features, partial: false }
+                Prepared { original: None, quoted: None, code: None, source_scope: None, features, partial: false }
             }
             None => return None,
         };
@@ -388,7 +390,7 @@ pub fn prepare_auto(message: &WaMessage) -> Option<Prepared> {
         let partial = s.limited;
         let mut features = s.fields.clone();
         features.insert("auto:rich".into());
-        return Some(Prepared { original: Some(s), quoted: None, code: None, features, partial });
+        return Some(Prepared { original: Some(s), quoted: None, code: None, source_scope: None, features, partial });
     }
     let text = m.conversation.as_deref().or_else(|| m.extended_text_message.as_ref().and_then(|e| e.text.as_deref()))?;
     if text.trim_start().starts_with("=/>") { return None; }
@@ -400,7 +402,7 @@ pub fn prepare_auto(message: &WaMessage) -> Option<Prepared> {
         features.insert("auto:code".into());
         features
     };
-    Some(Prepared { original: None, quoted: None, code: None, features, partial: false })
+    Some(Prepared { original: None, quoted: None, code: None, source_scope: None, features, partial: false })
 }
 
 pub fn is_capture(command: &str) -> bool {
@@ -422,12 +424,13 @@ pub fn is_help(command: &str, quoted: bool) -> bool {
     }
 }
 
-const CAPTURE_HELP: &str = "Modo: Automático, reacciones silenciosas\n=/>status capture — estado\n=/>capture — ayuda o captura al responder\n=/>capture code — responder a código autorizado\n=/>capture list — registros\n=/>capture analyze — análisis\n=/>capture compare — similitud\n=/>capture info CAP-ID — metadatos\n=/>capture test CAP-ID — prueba estática\n=/>capture delete CAP-ID — borrar (Owner principal)\nConsultas: grupos y privados; no se muestran fuentes.";
+const CAPTURE_HELP: &str = "Modo: Automático, reacciones silenciosas\n=/>status capture — estado\n=/>capture — ayuda o captura al responder\n=/>capture code — responder a código autorizado\n=/>capture list [página] — registros\n=/>capture analyze [CAP-ID] — análisis\n=/>capture compare [CAP-ID CAP-ID] — similitud\n=/>capture info CAP-ID — metadatos\n=/>capture test CAP-ID — prueba estática\n=/>capture show CAP-ID [página] — fuente autorizada del mismo chat (Owner principal)\n=/>capture delete CAP-ID — borrar (Owner principal)\nConsultas: grupos y privados; solo show muestra fuente.";
 
 pub struct Prepared {
     original: Option<Shape>,
     quoted: Option<Shape>,
     code: Option<String>,
+    source_scope: Option<String>,
     features: BTreeSet<String>,
     partial: bool,
 }
@@ -455,7 +458,8 @@ pub fn prepare(chat: &str, message: &WaMessage, command: &str, cache: &Cache) ->
     let partial = original.as_ref().is_some_and(|s| s.limited)
         || quoted.as_ref().is_some_and(|s| s.limited)
         || (original.is_none() && quoted.is_some() && code.is_none());
-    Ok(Prepared { original, quoted, code, features, partial })
+    let source_scope = code.as_ref().map(|_| source_scope(chat));
+    Ok(Prepared { original, quoted, code, source_scope, features, partial })
 }
 
 // Return green only after the normalized static profile has been saved.
@@ -463,10 +467,11 @@ pub fn prepare(chat: &str, message: &WaMessage, command: &str, cache: &Cache) ->
 pub fn save(config: &Config, prepared: Prepared) -> Result<State> {
     let dir = directory(config)?;
     let records = load(&dir)?;
-    let Prepared { original, quoted, code, features, partial } = prepared;
+    let Prepared { original, quoted, code, source_scope, features, partial } = prepared;
     let fingerprint_bytes = if features.iter().any(|f| f.starts_with("auto:")) {
         serde_json::to_vec(&(&original, &quoted, &code, &features))?
-    } else { serde_json::to_vec(&(&original, &quoted, &code))? };
+    } else if source_scope.is_some() { serde_json::to_vec(&(&original, &quoted, &code, &source_scope))? }
+    else { serde_json::to_vec(&(&original, &quoted, &code))? };
     let fingerprint = hex::encode(Sha256::digest(fingerprint_bytes));
     if records.iter().any(|r| r.fingerprint == fingerprint) {
         return Ok(State::Notice);
@@ -475,7 +480,7 @@ pub fn save(config: &Config, prepared: Prepared) -> Result<State> {
     let mut random = [0u8;8];
     rand::rngs::OsRng.fill_bytes(&mut random);
     let id = format!("CAP-{}", hex::encode_upper(random));
-    let r = Record { version: 1, id, fingerprint, original, quoted, code, features };
+    let r = Record { version: 1, id, fingerprint, original, quoted, code, source_scope, features };
     store(&dir, &r)?;
     Ok(if partial { State::Warning } else { State::Saved })
 }
@@ -507,6 +512,10 @@ pub fn query_error_reason(error: &anyhow::Error) -> &'static str {
     match error.to_string().as_str() {
         "Unknown capture" => "Registro CAP no encontrado",
         "Invalid capture command" => "Comando de consulta inválido",
+        "No archived source" => "El registro contiene un perfil técnico, no código fuente",
+        "Source scope mismatch" => "Fuente de otro chat o registro antiguo; vuelve a capturar en este chat",
+        "Invalid capture page" => "Página fuera de rango",
+        "Source safety check" => "La fuente no pasó la revisión de contenido",
         _ => "No se pudo consultar el almacenamiento",
     }
 }
@@ -527,15 +536,81 @@ fn bounded_labels(labels: &BTreeSet<String>) -> String {
     result
 }
 
-pub fn run_query(config: &Config, command: &str) -> Result<String> {
+fn source_scope(chat: &str) -> String {
+    hex::encode(Sha256::digest(format!("MatterCaptureSourceV1:{chat}").as_bytes()))
+}
+
+fn page_number(value: Option<&&str>) -> Result<usize> {
+    match value {
+        None => Ok(1),
+        Some(value) => value.parse::<usize>().ok().filter(|n| (1..=128).contains(n)).ok_or_else(|| anyhow!("Invalid capture page")),
+    }
+}
+
+fn source_pages(source: &str) -> Vec<&str> {
+    let mut pages = Vec::new();
+    let mut start = 0;
+    while start < source.len() {
+        let mut end = (start + 1800).min(source.len());
+        while !source.is_char_boundary(end) { end -= 1; }
+        if end < source.len() {
+            if let Some(last_newline) = source[start..end].rfind('\n') {
+                if last_newline >= 900 { end = start + last_newline + 1; }
+            }
+        }
+        pages.push(&source[start..end]);
+        start = end;
+    }
+    pages
+}
+
+pub fn is_source_query(command: &str) -> bool {
+    command.split_whitespace().nth(1) == Some("show")
+}
+
+fn source_view(record: &Record, chat: &str, page: usize) -> Result<String> {
+    let code = record.code.as_deref().ok_or_else(|| anyhow!("No archived source"))?;
+    if record.source_scope.as_deref() != Some(source_scope(chat).as_str()) {
+        bail!("Source scope mismatch");
+    }
+    // Recheck the archival filter; no code execution or parsing as a layout.
+    let message = Message { conversation: Some(code.to_owned()), ..Default::default() };
+    code_from_quote(&message).map_err(|_| anyhow!("Source safety check"))?;
+    let pages = source_pages(code);
+    let chunk = pages.get(page.saturating_sub(1)).ok_or_else(|| anyhow!("Invalid capture page"))?;
+    Ok(format!("Capture · {} · código {page}/{}\n\n{chunk}", record.id, pages.len()))
+}
+
+fn find_record<'a>(records: &'a [Record], id: &str) -> Result<&'a Record> {
+    if !valid_id(id) { bail!("Invalid capture command"); }
+    records.iter().find(|r| r.id.eq_ignore_ascii_case(id)).ok_or_else(|| anyhow!("Unknown capture"))
+}
+
+pub fn run_query(config: &Config, chat: &str, command: &str) -> Result<String> {
     if is_help(command, false) { return Ok(CAPTURE_HELP.into()); }
     let words: Vec<_> = command.split_whitespace().collect();
     let dir = directory(config)?;
     let records = load(&dir)?;
     match words.as_slice() {
-        ["=/>capture", "list"] => {
-            let ids = records.iter().take(16).map(|r|r.id.as_str()).collect::<Vec<_>>().join("\n");
-            Ok(format!("Registros: {}\n{}\nPrimeros 16; contenido no mostrado.", records.len(), ids))
+        ["=/>capture", "list"] | ["=/>capture", "list", _] => {
+            let page = page_number(words.get(2))?;
+            let pages = records.len().div_ceil(16).max(1);
+            if page > pages { bail!("Invalid capture page"); }
+            let ids = records.iter().skip((page-1)*16).take(16).map(|r| {
+                format!("{} · {}", r.id, if r.code.is_some() { "Código" } else { "Perfil técnico" })
+            }).collect::<Vec<_>>().join("\n");
+            Ok(format!("Registros: {}\nPágina: {page}/{pages}\n{}\nContenido no mostrado.", records.len(), if ids.is_empty() { "Sin registros" } else { &ids }))
+        }
+        ["=/>capture", "show", id] | ["=/>capture", "show", id, _] => {
+            source_view(find_record(&records, id)?, chat, page_number(words.get(3))?)
+        }
+        ["=/>capture", "compare", left, right] => {
+            let a = find_record(&records, left)?;
+            let b = find_record(&records, right)?;
+            let union = a.features.union(&b.features).count();
+            let common = a.features.intersection(&b.features).cloned().collect::<BTreeSet<_>>();
+            let percent = if union == 0 { 0 } else { common.len()*100/union };
+            Ok(format!("Registros: {} / {}\nSimilitud: {percent}%\nRasgos comunes: {}\nComunes: {}\nAnálisis estático", a.id, b.id, common.len(), bounded_labels(&common)))
         }
         ["=/>capture", "analyze" | "compare"] => {
             let mut union = BTreeSet::new();
@@ -550,17 +625,17 @@ pub fn run_query(config: &Config, command: &str) -> Result<String> {
             let combined_labels = bounded_labels(&union);
             Ok(format!("Registros: {}\nPares similares: {pairs}\nRasgos comunes: {}\nRasgos combinados: {}\nComunes: {common_labels}\nInventario combinado: {combined_labels}\nAnálisis: estático; no se fusionó ni ejecutó código.",records.len(),common.len(),union.len()))
         }
-        ["=/>capture", "info" | "test", id] => {
-            let r = records.iter().find(|r|r.id == *id).ok_or_else(||anyhow!("Unknown capture"))?;
+        ["=/>capture", "info" | "test" | "analyze", id] => {
+            let r = find_record(&records, id)?;
             let differences = match (&r.original,&r.quoted) {
                 (Some(a),Some(b)) if !a.limited && !b.limited => format!("{}",a.fields.symmetric_difference(&b.fields).count()),
                 _ => "no comparables".into(),
             };
-            Ok(format!("ID: {}\nRasgos: {}\nDiferencias original/cita: {differences}\nCódigo archivado: {}\nPrueba: estática; ejecución no realizada",r.id,r.features.len(),r.code.is_some()))
+            Ok(format!("ID: {}\nRasgos: {}\nInventario: {}\nDiferencias original/cita: {differences}\nCódigo archivado: {}\nPrueba: estática; ejecución no realizada",r.id,r.features.len(),bounded_labels(&r.features),if r.code.is_some() { "Sí" } else { "No" }))
         }
         ["=/>capture", "delete", id] if valid_id(id) => {
-            if !records.iter().any(|r|r.id == *id) { bail!("Unknown capture"); }
-            fs::remove_file(dir.join(format!("{id}.json")))?;
+            let r = find_record(&records, id)?;
+            fs::remove_file(dir.join(format!("{}.json", r.id)))?;
             Ok("Estado: Registro eliminado".into())
         }
         _ => bail!("Invalid capture command"),
@@ -643,6 +718,22 @@ mod tests {
         assert_eq!(bounded_labels(&BTreeSet::new()), "ninguno");
         assert_eq!(query_error_reason(&anyhow!("Unknown capture")), "Registro CAP no encontrado");
         assert_eq!(query_error_reason(&anyhow!("/private/path")), "No se pudo consultar el almacenamiento");
+    }
+    #[test]
+    fn source_view_is_same_chat_only_and_lossless() {
+        let code = format!("const x = \"{}\";", "á".repeat(1500));
+        let mut record = Record { version: 1, id: "CAP-0123456789ABCDEF".into(), fingerprint: String::new(), original: None, quoted: None, code: Some(code.clone()), source_scope: Some(source_scope("group-a")), features: BTreeSet::new() };
+        assert_eq!(source_pages(&code).concat(), code);
+        assert!(source_pages(&code).iter().all(|part| part.len() <= 1800));
+        assert!(source_view(&record, "group-a", 1).is_ok());
+        assert!(source_view(&record, "group-b", 1).is_err());
+        assert!(source_view(&record, "group-a", 128).is_err());
+        record.source_scope = None;
+        assert!(source_view(&record, "group-a", 1).is_err());
+        record.code = None;
+        assert_eq!(query_error_reason(&source_view(&record, "group-a", 1).unwrap_err()), "El registro contiene un perfil técnico, no código fuente");
+        assert_eq!(page_number(None).unwrap(), 1);
+        assert!(page_number(Some(&"0")).is_err());
     }
     #[test]
     fn capture_help_distinguishes_queries_from_replies() {

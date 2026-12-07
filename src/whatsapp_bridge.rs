@@ -671,7 +671,10 @@ impl WhatsAppControlBridge {
             let allowed = match words.as_slice() {
                 ["=/>capture"] | ["=/>capture", "code"] => true,
                 ["=/>capture", "help" | "list" | "analyze" | "compare"] => true,
-                ["=/>capture", "info" | "test" | "delete", id] => valid_id(id),
+                ["=/>capture", "list", page] => page.parse::<usize>().is_ok_and(|n| (1..=128).contains(&n)),
+                ["=/>capture", "info" | "test" | "analyze" | "delete" | "show", id] => valid_id(id),
+                ["=/>capture", "show", id, page] => valid_id(id) && page.parse::<usize>().is_ok_and(|n| (1..=128).contains(&n)),
+                ["=/>capture", "compare", a, b] => valid_id(a) && valid_id(b),
                 _ => false,
             };
             if !allowed {
@@ -689,7 +692,9 @@ impl WhatsAppControlBridge {
             if matches!(
                 words.as_slice(),
                 ["=/>capture", "help" | "list" | "analyze" | "compare"]
-                    | ["=/>capture", "info" | "test", _]
+                    | ["=/>capture", "list", _]
+                    | ["=/>capture", "info" | "test" | "analyze", _]
+                    | ["=/>capture", "compare", _, _]
             ) {
                 vault.require_global_owner(principal)?;
             } else {

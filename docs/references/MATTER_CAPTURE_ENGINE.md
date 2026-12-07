@@ -1,3 +1,7 @@
+## 2026-12-07 — Capture: consultas directas y visualización explícita
+
+El propietario informa que las demás consultas no funcionan y solicita visualizar código. Se elimina la dependencia de editar un placeholder para consultas Capture autorizadas; envío directo de texto al chat original. List admite páginas de 16 y diferencia perfiles/código; analyze acepta ID y compare admite dos IDs. `=/>capture show CAP-ID [página]` requiere Owner principal vía Vault, conserva fuente textual archivada sin render decorativo ni ejecución, páginas UTF-8 de hasta 1800 bytes y filtro de posibles credenciales. Para impedir divulgación entre grupos se guarda solo hash de ámbito del chat en nuevas capturas manuales de código; registros antiguos sin ámbito requieren nueva captura en el chat de origen. No se recupera fuente de perfiles automáticos ni se muestra fuente automáticamente. Los demás permisos, HMAC, replay, STOP, sesiones, límites y reacciones se conservan. Los errores de consultas autorizadas mantienen categorías acotadas. Regresiones de paginación, aislamiento y fuente añadidas; CI y prueba en WhatsApp pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 # Matter Capture Engine (MCE)
 
 Referencia: capture base.zip, extracto IDKBOT .ext Go (6 diciembre 2026), aportado por el propietario. Se adapta su diseño de comparación y límites, no se copia el código Go ni se ejecuta contenido capturado.
