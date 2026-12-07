@@ -33,7 +33,18 @@ pub fn styled(title: &str, body: &str, plain: bool) -> Result<String> {
 
 /// Milestones describe preparation only, not bytes downloaded, Cargo units
 /// or successful activation. Never infer completion from elapsed time.
-pub const UPDATE_PROGRESS_INTERVAL_SECS: u64 = 1;
+pub const UPDATE_PROGRESS_INTERVAL_MS: u64 = 250;
+
+pub fn update_duration(elapsed_ms: u64) -> String {
+    format!("{}.{:03}s ({elapsed_ms} ms)", elapsed_ms / 1000, elapsed_ms % 1000)
+}
+
+pub struct UpdateDetails<'a> {
+    pub candidate: &'a str,
+    pub commits: u64,
+    pub files: usize,
+    pub changes: &'a [String],
+}
 
 pub fn update_phase_percent(phase: &str) -> Option<u8> {
     match phase {
@@ -62,7 +73,7 @@ pub fn update_failure_percent(phase: &str) -> u8 {
     }
 }
 
-pub fn update_progress(active: &str, policy: &str, phase: &str, elapsed_ms: u64) -> Result<String> {
+pub fn update_progress(active: &str, policy: &str, phase: &str, elapsed_ms: u64, details: Option<UpdateDetails<'_>>) -> Result<String> {
     let (stage, compile, verification) = match phase {
         "PREFLIGHT" => ("Comprobando checkout", "pendiente", "pendiente"),
         "FETCH" => ("Buscando y descargando cambios", "pendiente", "pendiente"),
@@ -73,11 +84,18 @@ pub fn update_progress(active: &str, policy: &str, phase: &str, elapsed_ms: u64)
     };
     let bar = update_progress_bar(update_phase_percent(phase).unwrap_or(0));
     let frames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
-    let spinner = frames[((elapsed_ms / (UPDATE_PROGRESS_INTERVAL_SECS * 1000)) % frames.len() as u64) as usize];
-    let body = format!("Estado: Actualizando\n{bar} {spinner}\nVersión en ejecución: {active}\nEtapa: {stage}\nCompilación: {compile}\nSesión: conservada\nDuración: {:.1}s\nBot: Activo", elapsed_ms as f64 / 1000.0);
+    let spinner = frames[((elapsed_ms / UPDATE_PROGRESS_INTERVAL_MS) % frames.len() as u64) as usize];
+    let candidate = details.as_ref().map_or("pendiente", |d| d.candidate);
+    let commits = details.as_ref().map_or_else(|| "Pendiente".to_owned(), |d| d.commits.to_string());
+    let files = details.as_ref().map_or_else(|| "Pendiente".to_owned(), |d| d.files.to_string());
+    let changes = details.as_ref().map_or_else(|| "• Buscando cambios".to_owned(), |d| {
+        d.changes.iter().map(|line| format!("• {line}")).collect::<Vec<_>>().join("\n")
+    });
+    let duration = update_duration(elapsed_ms);
+    let body = format!("Estado: Actualizando\n{bar} {spinner}\nVersión: {active} → {candidate}\nCommits aplicados: {commits}\nArchivos modificados: {files}\nVersión en ejecución: {active}\nEtapa: {stage}\nCompilación: {compile}\nSesión: conservada\nCambios (máx. 5):\n{changes}\nDuración: {duration}\nBot: Activo");
     let action = match policy {
-        "restart" => UpdateAction::Restart("Estado: Pendiente de verificación\nActivación: no iniciada".into()),
-        "reload" => UpdateAction::Reload("Estado: Pendiente de verificación\nActivación: no iniciada".into()),
+        "restart" => UpdateAction::Restart(format!("Estado: Pendiente de verificación\nVersión anterior: {active}\nVersión candidata: {candidate}\nSesión: conservada.\nActivación: no iniciada")),
+        "reload" => UpdateAction::Reload(format!("Estado: Pendiente de verificación\nÁmbito: socket actual\nVersión activa: {active}\nSesión: conservada.\nActivación: no iniciada")),
         _ => UpdateAction::None,
     };
     update_message(&body, Some(&format!("Integridad: {verification}\nPruebas: {compile}")), &action, false)
@@ -86,7 +104,7 @@ pub fn update_progress(active: &str, policy: &str, phase: &str, elapsed_ms: u64)
 /// The start notice contains only facts known before staging begins.
 pub fn update_start(active: &str, policy: &str) -> Result<String> {
     let bar = update_progress_bar(0);
-    let body = format!("Estado: Actualizando\n{bar}\nVersión: {active} → pendiente\nCommits aplicados: Pendiente\nArchivos modificados: Pendiente\nVersión en ejecución: {active}\nCompilación: pendiente\nSesión: conservada\nCambios (máx. 5):\n• Buscando cambios\nDuración: en curso\nBot: Activo");
+    let body = format!("Estado: Actualizando\n{bar}\nVersión: {active} → pendiente\nCommits aplicados: Pendiente\nArchivos modificados: Pendiente\nVersión en ejecución: {active}\nCompilación: pendiente\nSesión: conservada\nCambios (máx. 5):\n• Buscando cambios\nDuración: 0.000s (0 ms)\nBot: Activo");
     let action = match policy {
         "restart" => UpdateAction::Restart(format!("Estado: Pendiente de verificación\nVersión anterior: {active}\nVersión preparada: pendiente\nSesión: conservada.\nActivación: no iniciada")),
         "reload" => UpdateAction::Reload(format!("Estado: Pendiente de verificación\nÁmbito: socket actual\nVersión activa: {active}\nSesión: conservada.")),
@@ -323,7 +341,7 @@ mod tests {
         let expected = [0, 20, 40, 80, 90];
         for (phase, percent) in phases.into_iter().zip(expected) {
             assert_eq!(update_phase_percent(phase), Some(percent));
-            let report = update_progress("123abcd", "manual", phase, 1000).unwrap();
+            let report = update_progress("123abcd", "manual", phase, 1000, None).unwrap();
             assert!(report.contains(&update_progress_bar(percent)));
             assert!(!report.contains("100%"));
         }
@@ -333,11 +351,23 @@ mod tests {
         assert_eq!(update_failure_percent("Pruebas / compilación"), 40);
         assert_eq!(update_failure_percent("Integridad / snapshot"), 80);
         assert!(update_start("123abcd", "manual").unwrap().contains(&update_progress_bar(0)));
-        assert_eq!(UPDATE_PROGRESS_INTERVAL_SECS, 1);
-        let first = update_progress("123abcd", "manual", "BUILD", 1000).unwrap();
-        let next = update_progress("123abcd", "manual", "BUILD", 2000).unwrap();
+        assert_eq!(UPDATE_PROGRESS_INTERVAL_MS, 250);
+        assert_eq!(update_duration(1234), "1.234s (1234 ms)");
+        let first = update_progress("123abcd", "manual", "BUILD", 250, None).unwrap();
+        let next = update_progress("123abcd", "manual", "BUILD", 500, None).unwrap();
         assert!(first.contains("⠙"));
         assert!(next.contains("⠹"));
+        assert!(next.contains("0.500s (500 ms)"));
+        for field in ["Versión:", "Commits aplicados:", "Archivos modificados:", "𝗖𝗮𝗺𝗯𝗶𝗼𝘀", "𝗩𝗲𝗿𝗶𝗳𝗶𝗰𝗮𝗰𝗶ó𝗻", "Sesión:", "Bot: Activo"] {
+            assert!(next.contains(field), "missing {field}");
+        }
+        let changes = vec!["abcdef1 fix: ejemplo".to_owned()];
+        let report = update_progress("123abcd", "restart", "BUILD", 750, Some(UpdateDetails {
+            candidate: "abcdef1", commits: 1, files: 2, changes: &changes,
+        })).unwrap();
+        for field in ["123abcd → abcdef1", "Commits aplicados: 1", "Archivos modificados: 2", "abcdef1 fix: ejemplo", "Activación: no iniciada"] {
+            assert!(report.contains(field), "missing {field}");
+        }
     }
 
     #[test]

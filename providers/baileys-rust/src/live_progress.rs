@@ -72,13 +72,14 @@ pub struct Notice {
     created: Instant,
     rejected: bool,
     page: u32,
+    last_live_rollover: Option<Instant>,
 }
 
 impl Notice {
     pub async fn start(messages: &MessagesSocket, chat: &str, body: String, command: &str) -> Result<Self> {
         let (sent, wire) = new_page(messages, chat, body, MessageGenerationOptions::default()).await?;
         crate::response_help::remember(chat, command, &sent);
-        Ok(Self { key: sent.key, wire, created: Instant::now(), rejected: false, page: 1 })
+        Ok(Self { key: sent.key, wire, created: Instant::now(), rejected: false, page: 1, last_live_rollover: None })
     }
 
     pub fn observe_ack(&mut self, chat: &str, from: Option<&str>, id: Option<&str>, error: Option<&str>) {
@@ -108,6 +109,23 @@ impl Notice {
         self.created = Instant::now();
         self.rejected = false;
         Ok(wire)
+    }
+
+    /// High-frequency Update edits remain serialized. Rate-limit new pages
+    /// after a rejection or expired edit window; final reports still use finish.
+    pub async fn publish_live_update(&mut self, messages: &MessagesSocket, chat: &str, body: &str) -> Result<()> {
+        if !self.rejected && self.created.elapsed() < PAGE_AGE {
+            let content = if self.page > 1 { format!("Continuación {}\n{body}", self.page) } else { body.to_owned() };
+            match edit(messages, chat, &self.key, content, MessageGenerationOptions::default()).await {
+                Ok(wire) => { self.wire = wire; return Ok(()); }
+                Err(_) => { self.rejected = true; }
+            }
+        }
+        if self.last_live_rollover.is_some_and(|at| at.elapsed() < Duration::from_secs(10)) {
+            return Ok(());
+        }
+        self.last_live_rollover = Some(Instant::now());
+        self.publish(messages, chat, body, "=/>update", true).await.map(|_| ())
     }
 
     pub async fn finish(&mut self, messages: &MessagesSocket, chat: &str,
@@ -144,7 +162,7 @@ mod tests {
     #[test]
     fn rejects_only_correlated_owned_ack() {
         let key = |id: &str| WaMessageKey { id: Some(id.into()), remote_jid: Some("chat".into()), from_me: Some(true), ..Default::default() };
-        let mut notice = Notice { key: key("original"), wire: key("edit"), created: Instant::now(), rejected: false, page: 1 };
+        let mut notice = Notice { key: key("original"), wire: key("edit"), created: Instant::now(), rejected: false, page: 1, last_live_rollover: None };
         notice.observe_ack("chat", Some("other"), Some("edit"), Some("479"));
         notice.observe_ack("chat", Some("chat"), Some("wrong"), Some("479"));
         notice.observe_ack("chat", Some("chat"), Some("edit"), Some("0"));

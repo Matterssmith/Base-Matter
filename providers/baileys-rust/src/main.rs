@@ -413,6 +413,9 @@ struct UpdateJob {
     task: tokio::task::JoinHandle<Result<UpdateReport>>,
     phase: PathBuf,
     last_phase: String,
+    metadata_root: Option<PathBuf>,
+    metadata_task: Option<tokio::task::JoinHandle<Result<UpdateReport>>>,
+    live_report: Option<UpdateReport>,
     policy: String,
     started: std::time::SystemTime,
 }
@@ -752,13 +755,30 @@ fn stage_update(root: PathBuf) -> Result<UpdateReport> {
     } else {
         source_before
     };
+    collect_update_report(&root, before, after, started)
+}
+
+fn collect_update_report(root: &std::path::Path, before: &str, after: &str, started: Instant) -> Result<UpdateReport> {
     let range = format!("{before}..{after}");
-    let commits = git_report(&root, &["rev-list", "--count", &range])?.trim().parse()?;
-    let files = git_report(&root, &["diff", "--name-only", before, after])?.lines().count();
-    let changes = git_report(&root, &["--no-pager", "log", "--format=%h %s", "-n", "5", &range])?.lines().map(|line| {
+    let commits = git_report(root, &["rev-list", "--count", &range])?.trim().parse()?;
+    let files = git_report(root, &["diff", "--name-only", before, after])?.lines().count();
+    let changes = git_report(root, &["--no-pager", "log", "--format=%h %s", "-n", "5", &range])?.lines().map(|line| {
         line.chars().filter(|c| !c.is_control() && !matches!(*c, '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}')).take(96).collect::<String>()
     }).filter(|s| !s.is_empty()).collect();
     Ok(UpdateReport { before: before.into(), after: after.into(), commits, files, changes, elapsed: started.elapsed() })
+}
+
+fn live_update_report(root: PathBuf, before: String) -> Result<UpdateReport> {
+    let started = Instant::now();
+    if !root.is_absolute() || std::fs::canonicalize(&root)? != root || !valid_revision(&before) {
+        bail!("Unverified update metadata source");
+    }
+    let after = git_report(&root, &["rev-parse", "HEAD"])?;
+    let after = after.trim();
+    if !valid_revision(after) || !fixed_command("git", &root).args(["merge-base", "--is-ancestor", before.as_str(), after]).status()?.success() {
+        bail!("Unverified update metadata revision");
+    }
+    collect_update_report(&root, &before, after, started)
 }
 
 fn request_maintenance(config: &Config, target: &MaintenanceTarget) -> Result<()> {
@@ -840,6 +860,7 @@ async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: M
     let active = active_revision();
     let mut activate = 0;
     let mut deferred_body = None;
+    let mut terminal_notice = String::new();
     let (body, kind) = match result {
         Ok(report) => {
             let pending = report.after != active;
@@ -863,6 +884,13 @@ async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: M
                 (true, _) => maintenance_report::UpdateAction::Note("Cambios de código: preparados, pendientes de activación\nReinicio: bloqueado por política no disponible".into()),
                 _ => maintenance_report::UpdateAction::Note("Cambios: versión preparada ya activa\nReinicio: no necesario".into()),
             };
+            if activate == 0 {
+                terminal_notice = if pending {
+                    format!("Estado: Preparación completada\nVersión preparada: {}\nActivación: pendiente", short_revision(&report.after))
+                } else {
+                    format!("Estado: Actualización completada\nVersión activa: {}", short_revision(&active))
+                };
+            }
             let mut lines = vec![
                 format!("Estado: {}", if report.commits > 0 { "Código actualizado" } else if pending { "Sin actualizaciones" } else { "Actualizado" }),
                 maintenance_report::update_progress_bar(100),
@@ -877,7 +905,7 @@ async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: M
             }
             lines.push("Compilación: verificada".into());
             lines.push("Sesión: conservada".into());
-            lines.push(format!("Duración: {:.2}s", report.elapsed.as_secs_f64()));
+            lines.push(format!("Duración: {}", maintenance_report::update_duration(report.elapsed.as_millis().min(u64::MAX as u128) as u64)));
             lines.push("Bot: Activo".into());
             let update_body = lines.join("\n");
             if activate != 0 { deferred_body = Some((update_body.clone(), report.after.clone())); }
@@ -887,6 +915,7 @@ async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: M
         Err(error) => {
             let failure = error.downcast_ref::<StageFailure>();
             let phase = failure.map(|failure| failure.phase).unwrap_or("Preflight / verificación");
+            terminal_notice = format!("Estado: Fallido\nEtapa: {phase}\nVersión activa: {}\nSesión: conservada\nConsulta el informe Update para el diagnóstico.", short_revision(&active));
             let mut lines = vec![
                 "Estado: Fallido".to_owned(),
                 format!("{} · interrumpida", maintenance_report::update_progress_bar(maintenance_report::update_phase_percent(last_phase).unwrap_or(0).max(maintenance_report::update_failure_percent(phase)))),
@@ -909,7 +938,7 @@ async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: M
                 }
             }
             lines.push("Registro privado: update.log".into());
-            lines.push(format!("Duración: {:.2}s", unix_ms().saturating_sub(target.started_ms) as f64 / 1000.0));
+            lines.push(format!("Duración: {}", maintenance_report::update_duration(unix_ms().saturating_sub(target.started_ms))));
             lines.push("Bot: Activo".into());
             let action = maintenance_report::UpdateAction::Note("Activación: cancelada".into());
             (maintenance_report::update_message(&lines.join("\n"), Some("Nueva versión: no verificada\nReinicio: no iniciado"), &action, false), AlertKind::Error)
@@ -940,6 +969,9 @@ async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: M
     }
     let sent = match body { Ok(body) => notice.finish(messages, &target.chat, &body, "=/>update").await.is_ok(), Err(_) => false };
     if activate == 0 {
+        // A fresh message notifies the group; the edited full report remains intact.
+        let notified = !terminal_notice.is_empty() && report_text(messages, &target.chat, "Update", &terminal_notice, false).await.is_ok();
+        println!("MATTER_BAILEYS_UPDATE_NOTIFICATION={}", if notified { "SDK_RETURNED" } else { "UNCONFIRMED" });
         command_alert(messages, config, &target.chat, &target.key, if sent { kind } else { AlertKind::Error }, &mut target.processing, None).await;
     }
     println!("MATTER_BAILEYS_UPDATE_REPORT={}", if sent { "SDK_RETURNED" } else { "UNCONFIRMED" });
@@ -1391,8 +1423,9 @@ async fn handle(
                 command_alert(messages, config, &chat, &target.key, AlertKind::Processing, &mut target.processing, Some(&trace)).await;
                 let phase = maintenance_dir(config)?.join("update.phase");
                 let started = std::time::SystemTime::now();
+                let metadata_root = Some(root.clone());
                 let task = tokio::task::spawn_blocking(move || stage_update(root));
-                *update = Some(UpdateJob { target, notice, task, phase, last_phase: String::new(), policy, started });
+                *update = Some(UpdateJob { target, notice, task, phase, last_phase: String::new(), metadata_root, metadata_task: None, live_report: None, policy, started });
             } else {
                 request_maintenance(config, &target)?;
                 let (title, body, code) = if operation == "reload" {
@@ -1787,7 +1820,7 @@ async fn run() -> Result<u8> {
         tokio::time::Instant::now() + Duration::from_secs(30), Duration::from_secs(30));
     health_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut health_failures = 0u8;
-    let mut progress_tick = tokio::time::interval(Duration::from_secs(maintenance_report::UPDATE_PROGRESS_INTERVAL_SECS));
+    let mut progress_tick = tokio::time::interval(Duration::from_millis(maintenance_report::UPDATE_PROGRESS_INTERVAL_MS));
     progress_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut developer_tick = tokio::time::interval(Duration::from_secs(1));
     developer_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -1856,8 +1889,22 @@ async fn run() -> Result<u8> {
                             percent >= maintenance_report::update_phase_percent(&job.last_phase).unwrap_or(0)) {
                             job.last_phase = phase.trim().to_owned();
                         }
-                        if let Ok(body) = maintenance_report::update_progress(short_revision(&job.target.previous), &job.policy, &job.last_phase, unix_ms().saturating_sub(job.target.started_ms)) {
-                            let _ = job.notice.publish(&messages, &job.target.chat, &body, "=/>update", false).await;
+                        if maintenance_report::update_phase_percent(&job.last_phase).unwrap_or(0) >= 40 {
+                            if let Some(root) = job.metadata_root.take() {
+                                let active = job.target.previous.clone();
+                                job.metadata_task = Some(tokio::task::spawn_blocking(move || live_update_report(root, active)));
+                            }
+                        }
+                        if job.metadata_task.as_ref().is_some_and(|task| task.is_finished()) {
+                            if let Some(task) = job.metadata_task.take() {
+                                job.live_report = task.await.ok().and_then(Result::ok);
+                            }
+                        }
+                        let details = job.live_report.as_ref().map(|r| maintenance_report::UpdateDetails {
+                            candidate: short_revision(&r.after), commits: r.commits, files: r.files, changes: &r.changes,
+                        });
+                        if let Ok(body) = maintenance_report::update_progress(short_revision(&job.target.previous), &job.policy, &job.last_phase, unix_ms().saturating_sub(job.target.started_ms), details) {
+                            let _ = job.notice.publish_live_update(&messages, &job.target.chat, &body).await;
                         }
                     }
                 }
