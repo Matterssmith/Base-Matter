@@ -1,3 +1,7 @@
+## 2026-12-07 — Inspección y restablecimiento de reglas Device
+
+`set device` y `set device list` muestran las cinco clases de dispositivo, incluidas las que heredan. `set device TIPO [menu]` consulta una clase; `set device TIPO menu inherit` conserva el restablecimiento individual. `set device reset` y `set device all menu inherit` eliminan todas las excepciones del socket con una escritura autenticada del registro device-menu-v1, sin modificar `set menu`. No se admite configurar `all` o `default` como segundo valor general. La autorización de Owner global, política del chat y replay se conservan. Se añaden pruebas puras de consulta, restablecimiento e idempotencia. CI principal de 26070a7: aprobado (47941892941); CI de esta nueva revisión pendiente. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-07 — Un único menú predeterminado
 
 Por instrucción del propietario se elimina `set device default menu`: `set menu` sigue siendo la única configuración predeterminada del socket. Las reglas de dispositivo son excepciones explícitas; `inherit` retira una excepción. Las claves `default` antiguas se ignoran desde la lectura y desaparecen al guardar la siguiente modificación autorizada, sin perder las reglas específicas. Se actualizan ayuda, catálogo y prueba de admisión. También se aplican los siete cambios de formato reportados por CI de 3c80a11 (jobs 147054788703 y 147054788587). CI de esta nueva revisión pendiente; no recomendar actualizar antes de confirmar. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

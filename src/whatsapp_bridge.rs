@@ -37,8 +37,32 @@ fn device_from_message_id(id: &str) -> &'static str {
     }
 }
 
+const DEVICE_RULE_KEYS: [&str; 5] = ["android", "ios", "web", "desktop", "unknown"];
+
 fn valid_device_rule(device: &str) -> bool {
-    matches!(device, "android" | "ios" | "web" | "desktop" | "unknown")
+    DEVICE_RULE_KEYS.contains(&device)
+}
+
+fn device_rule_summary(
+    rules: &std::collections::BTreeMap<String, String>,
+    device: Option<&str>,
+) -> String {
+    let lines = DEVICE_RULE_KEYS
+        .iter()
+        .filter(|key| device.is_none_or(|selected| selected == **key))
+        .map(|key| {
+            let value = rules.get(*key).map_or("inherit", String::as_str);
+            format!("{key}: {value}")
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!("{lines}\ninherit: usa el menú predeterminado de =/>set menu")
+}
+
+fn reset_device_rules(rules: &mut std::collections::BTreeMap<String, String>) -> usize {
+    let removed = rules.len();
+    rules.clear();
+    removed
 }
 
 fn device_menu_rules(vault: &VaultClient) -> Result<std::collections::BTreeMap<String, String>> {
@@ -1051,13 +1075,19 @@ impl WhatsAppControlBridge {
             let mut rules = device_menu_rules(vault)?;
             let words: Vec<_> = frame.text.split_whitespace().collect();
             let output = match words.as_slice() {
-                ["=/>set", "device"] => {
-                    if rules.is_empty() {
-                        "Sin reglas. Se usa el menú predeterminado.".into()
-                    } else {
-                        rules.iter().map(|(key, value)| format!("{key}: {value}"))
-                            .collect::<Vec<_>>().join("\n")
-                    }
+                ["=/>set", "device"] | ["=/>set", "device", "list"] => {
+                    device_rule_summary(&rules, None)
+                }
+                ["=/>set", "device", device] | ["=/>set", "device", device, "menu"]
+                    if valid_device_rule(device) =>
+                {
+                    device_rule_summary(&rules, Some(device))
+                }
+                ["=/>set", "device", "reset"]
+                | ["=/>set", "device", "all", "menu", "inherit"] => {
+                    let removed = reset_device_rules(&mut rules);
+                    vault.config_set(DEVICE_MENU_RECORD, &serde_json::to_string(&rules)?)?;
+                    format!("Excepciones eliminadas: {removed}.\nTodos los dispositivos heredan el menú de =/>set menu.\nMenú predeterminado: sin cambios.")
                 }
                 ["=/>set", "device", device, "menu", mode]
                     if valid_device_rule(device)
@@ -1074,7 +1104,7 @@ impl WhatsAppControlBridge {
                 ["=/>set", "device", "default", ..] => {
                     "Usa =/>set menu [classic|web|buttons] para el menú general.".into()
                 }
-                _ => "Uso: =/>set device [android|ios|web|desktop|unknown] menu [classic|web|buttons|inherit]".into(),
+                _ => "Uso: =/>set device [list|reset]\n=/>set device DISPOSITIVO [menu [classic|web|buttons|inherit]]\n=/>set device all menu inherit".into(),
             };
             return Ok(WhatsAppBridgeOutcome::Dispatched(
                 DispatchResult::Extension {
@@ -2008,7 +2038,31 @@ mod status_reply_grammar_tests {
 
 #[cfg(test)]
 mod official_link_tests {
-    use super::{official_name, official_url, valid_device_rule};
+    use super::{
+        device_rule_summary, official_name, official_url, reset_device_rules, valid_device_rule,
+    };
+
+    #[test]
+    fn device_rules_can_be_inspected_and_reset_without_another_default() {
+        let mut rules = std::collections::BTreeMap::from([
+            ("android".into(), "web".into()),
+            ("ios".into(), "buttons".into()),
+        ]);
+        let summary = device_rule_summary(&rules, None);
+        assert!(summary.contains("android: web"));
+        assert!(summary.contains("ios: buttons"));
+        assert!(summary.contains("desktop: inherit"));
+        assert!(summary.contains("web: inherit"));
+        assert!(summary.contains("unknown: inherit"));
+        let single = device_rule_summary(&rules, Some("android"));
+        assert!(single.contains("android: web"));
+        assert!(!single.contains("ios:"));
+        assert_eq!(reset_device_rules(&mut rules), 2);
+        assert!(rules.is_empty());
+        assert!(device_rule_summary(&rules, None).contains("android: inherit"));
+        assert_eq!(reset_device_rules(&mut rules), 0);
+        assert!(!valid_device_rule("all"));
+    }
 
     #[test]
     fn device_rules_never_accept_a_second_global_default() {
