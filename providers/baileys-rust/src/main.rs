@@ -1367,7 +1367,9 @@ async fn handle(
             if frame.text.split_whitespace().next() == Some("=/>capture") || capture::is_status(&frame.text) {
                 if frame.text.split_whitespace().next() == Some("=/>capture")
                     && (!capture::is_capture(&frame.text) || capture::is_help(&frame.text, capture::has_quote(&message))) {
-                    let _ = report_text(messages, &chat, "Capture", "Estado: Bloqueado\nMotivo: autorización de Vault-Matter o controlador no disponible.\nNo se mostró contenido.", false).await;
+                    if let Ok(body) = maintenance_report::styled("Capture", "Estado: Bloqueado\nMotivo: autorización de Vault-Matter o controlador no disponible.\nNo se mostró contenido.", false) {
+                        let _ = timeout(Duration::from_secs(10), messages.send_message(&chat, AnyMessageContent::Text(body), MessageGenerationOptions::default())).await;
+                    }
                 }
                 return Err(error);
             }

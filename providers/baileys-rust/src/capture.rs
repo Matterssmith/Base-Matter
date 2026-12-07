@@ -120,15 +120,15 @@ struct Record {
 // Fixed semantic labels: only positive evidence is retained; never copy code,
 // user names, comments or strings into the public report.
 const FUNCTIONS: &[(&str, &str, &[&str], &[&str])] = &[
-    ("group-status", "Publicar estados de grupo", &["gstatus", "swgc"], &["groupstatusmessage", "group_status_message", "groupstatusproducer", "group_status_producer", "groupstatus", "group_status", "channel_status_producer", "status@g.us"]),
+    ("group-status", "Publicar estados de grupo", &["gstatus", "swgc"], &["groupstatusmessage", "group_status_message", "groupstatusproducer", "group_status_producer", "groupstatus", "group_status"]),
     ("chat-wallpaper", "Cambiar fondo del chat", &["wallpaper", "fondo", "setwallpaper", "setfondo"], &["setchatwallpaper", "set_chat_wallpaper", "chatwallpaper", "chat_wallpaper", "wallpapersettings", "setwallpaper"]),
     ("welcome", "Configurar bienvenida", &["welcome", "bienvenida", "setwelcome", "testwelcome"], &["setwelcome", "testwelcome", "welcome_message", "welcomemessage"]),
     ("goodbye", "Configurar despedida", &["bye", "despedida", "setbye", "testbye"], &["setbye", "testbye", "goodbye_message", "goodbyemessage"]),
     ("group-moderation", "Moderar participantes", &["kick", "sacar", "add", "promote", "demote", "warn", "unwarn", "mute", "unmute"], &["groupparticipantsupdate", "group_participants_update"]),
     ("group-settings", "Cambiar configuración del grupo", &["open", "abrir", "close", "cerrar", "groupname", "groupdesc", "setgpp"], &["groupsettingupdate", "group_setting_update", "groupupdatesubject", "groupupdatedescription"]),
-    ("anti-link", "Detectar enlaces del grupo", &["antilink", "antispam", "antiraid"], &["antilink", "anti_link"]),
+    ("anti-link", "Detectar enlaces del grupo", &["antilink"], &["antilink", "anti_link"]),
     ("mentions", "Mencionar participantes", &["tagall", "hidetag", "todos", "tag"], &["mentionedjid", "mentioned_jid", "tagall", "hidetag"]),
-    ("interactive", "Enviar botones y listas interactivas", &["menu", "help"], &["interactive_message", "interactivemessage", "buttonsmessage", "nativeflowmessage", "native_flow_message"]),
+    ("interactive", "Enviar botones y listas interactivas", &[], &["interactive_message", "interactivemessage", "buttonsmessage", "nativeflowmessage", "native_flow_message"]),
     ("rich-html", "Enviar HTML Rich", &[], &["airich", "foahtmlprimitivedemo", "genaiaeacdsnwhtmlprimitive", "add_html_section"]),
     ("rich-screen", "Mostrar pantallas embebidas", &[], &["embedded_screens", "embeddedscreens"]),
     ("pairing", "Vincular dispositivos por código", &["pairingcode", "serbot"], &["requestpairingcode", "request_pairing_code"]),
@@ -141,7 +141,7 @@ const FUNCTIONS: &[(&str, &str, &[&str], &[&str])] = &[
 
 fn semantic_code_features(code: &str) -> BTreeSet<String> {
     let lower = code.to_ascii_lowercase();
-    FUNCTIONS.iter().filter(|(_, _, _, patterns)| patterns.iter().any(|p| lower.contains(p)))
+    FUNCTIONS.iter().filter(|(_, _, _, patterns)| patterns.iter().any(|p| lower.contains(*p)))
         .map(|(key, _, _, _)| format!("function:{key}")).collect()
 }
 
@@ -653,7 +653,7 @@ fn source_pages(source: &str) -> Vec<&str> {
 }
 
 pub fn is_source_query(command: &str) -> bool {
-    matches!(command.split_whitespace().collect::<Vec<_>>().as_slice(), ["=/>capture", "source", ..] | ["=/>capture", "show", _, _])
+    matches!(command.split_whitespace().collect::<Vec<_>>().as_slice(), ["=/>capture", "source", ..])
 }
 
 fn source_view(record: &Record, chat: &str, page: usize) -> Result<String> {
@@ -690,7 +690,7 @@ pub fn run_query(config: &Config, chat: &str, command: &str) -> Result<String> {
             Ok(format!("Registros: {}\nPágina: {page}/{pages}\n{}\nContenido no mostrado.", records.len(), if ids.is_empty() { "Sin registros" } else { &ids }))
         }
         ["=/>capture", "show", id] => Ok(record_summary(find_record(&records, id)?)),
-        ["=/>capture", "source", id] | ["=/>capture", "source", id, _] | ["=/>capture", "show", id, _] => {
+        ["=/>capture", "source", id] | ["=/>capture", "source", id, _] => {
             source_view(find_record(&records, id)?, chat, page_number(words.get(3))?)
         }
         ["=/>capture", "search", terms @ ..] if !terms.is_empty() && terms.len() <= 5 => {

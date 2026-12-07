@@ -768,7 +768,7 @@ impl WhatsAppControlBridge {
                 }
                 ["=/>capture", "info" | "test" | "analyze" | "delete" | "show" | "source", id] => valid_id(id),
                 ["=/>capture", "search", terms @ ..] => !terms.is_empty() && terms.len() <= 5 && terms.iter().all(|term| term.len() <= 48 && term.chars().all(|c| c.is_alphanumeric() || c == '-' || c == '_')),
-                ["=/>capture", "show" | "source", id, page] => {
+                ["=/>capture", "source", id, page] => {
                     valid_id(id) && page.parse::<usize>().is_ok_and(|n| (1..=128).contains(&n))
                 }
                 ["=/>capture", "compare", a, b] => valid_id(a) && valid_id(b),
