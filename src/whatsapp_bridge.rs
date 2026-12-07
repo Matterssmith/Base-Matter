@@ -38,15 +38,18 @@ fn device_from_message_id(id: &str) -> &'static str {
 }
 
 fn valid_device_rule(device: &str) -> bool {
-    matches!(device, "android" | "ios" | "web" | "desktop" | "unknown" | "default")
+    matches!(device, "android" | "ios" | "web" | "desktop" | "unknown")
 }
 
 fn device_menu_rules(vault: &VaultClient) -> Result<std::collections::BTreeMap<String, String>> {
-    let rules: std::collections::BTreeMap<String, String> =
+    let mut rules: std::collections::BTreeMap<String, String> =
         match vault.config_get(DEVICE_MENU_RECORD)? {
             Some(value) => serde_json::from_str(&value)?,
             None => Default::default(),
         };
+    // Legacy default overrides must not supersede the ordinary set menu preference.
+    // Drop on read; the next authorized rule write persists the cleaned map.
+    rules.remove("default");
     if rules.iter().any(|(device, mode)| {
         !valid_device_rule(device) || !matches!(mode.as_str(), "classic" | "web" | "buttons")
     }) {
@@ -98,9 +101,10 @@ fn official_links(vault: &VaultClient) -> Result<std::collections::BTreeMap<Stri
         || records.iter().any(|(name, item)| {
             !official_name(name)
                 || !official_url(&item.url)
-                || item.chat.as_ref().is_some_and(|chat| {
-                    !valid_group_jid(chat) && !valid_user_jid(chat)
-                })
+                || item
+                    .chat
+                    .as_ref()
+                    .is_some_and(|chat| !valid_group_jid(chat) && !valid_user_jid(chat))
         })
     {
         bail!("Invalid official links record");
@@ -232,10 +236,13 @@ impl WhatsAppControlBridge {
         DEFAULT_PING_LEVEL
     }
 
-    pub(crate) fn device_menu_mode(&self, frame: &WhatsAppControlFrame) -> Option<crate::menu::MenuMode> {
+    pub(crate) fn device_menu_mode(
+        &self,
+        frame: &WhatsAppControlFrame,
+    ) -> Option<crate::menu::MenuMode> {
         let rules = device_menu_rules(self.global_vault.as_ref()?).ok()?;
         let device = device_from_message_id(&frame.message_id);
-        let mode = rules.get(device).or_else(|| rules.get("default"))?;
+        let mode = rules.get(device)?;
         crate::menu::MenuMode::parse(mode).ok()
     }
 
@@ -982,7 +989,8 @@ impl WhatsAppControlBridge {
                 }
                 ["=/>set", "oficial", "delete", name] if official_name(name) => {
                     if records.remove(&name.to_ascii_lowercase()).is_some() {
-                        vault.config_set(OFFICIAL_LINKS_RECORD, &serde_json::to_string(&records)?)?;
+                        vault
+                            .config_set(OFFICIAL_LINKS_RECORD, &serde_json::to_string(&records)?)?;
                         "Espacio retirado del directorio oficial.".into()
                     } else {
                         "Espacio oficial no registrado.".into()
@@ -1018,7 +1026,12 @@ impl WhatsAppControlBridge {
                 },
             ));
         }
-        if frame.text.split_whitespace().take(2).eq(["=/>set", "device"]) {
+        if frame
+            .text
+            .split_whitespace()
+            .take(2)
+            .eq(["=/>set", "device"])
+        {
             let principal = if is_owner {
                 self.config.owner_jid.as_str()
             } else {
@@ -1058,7 +1071,10 @@ impl WhatsAppControlBridge {
                     vault.config_set(DEVICE_MENU_RECORD, &serde_json::to_string(&rules)?)?;
                     format!("Regla de menú: {device} → {mode}. Guardada en Vault-Matter (socket).")
                 }
-                _ => "Uso: =/>set device [android|ios|web|desktop|unknown|default] menu [classic|web|buttons|inherit]".into(),
+                ["=/>set", "device", "default", ..] => {
+                    "Usa =/>set menu [classic|web|buttons] para el menú general.".into()
+                }
+                _ => "Uso: =/>set device [android|ios|web|desktop|unknown] menu [classic|web|buttons|inherit]".into(),
             };
             return Ok(WhatsAppBridgeOutcome::Dispatched(
                 DispatchResult::Extension {
@@ -1992,7 +2008,15 @@ mod status_reply_grammar_tests {
 
 #[cfg(test)]
 mod official_link_tests {
-    use super::{official_name, official_url};
+    use super::{official_name, official_url, valid_device_rule};
+
+    #[test]
+    fn device_rules_never_accept_a_second_global_default() {
+        for device in ["android", "ios", "web", "desktop", "unknown"] {
+            assert!(valid_device_rule(device));
+        }
+        assert!(!valid_device_rule("default"));
+    }
 
     #[test]
     fn official_links_accept_only_whatsapp_invites_and_short_links() {
@@ -2000,9 +2024,13 @@ mod official_link_tests {
         assert!(!official_name("nombre con espacio"));
         assert!(official_url("https://chat.whatsapp.com/ABCdef0123456789"));
         assert!(official_url("https://wa.me/message/ABCdef0123456789"));
-        assert!(official_url("https://whatsapp.com/channel/ABCdef0123456789"));
+        assert!(official_url(
+            "https://whatsapp.com/channel/ABCdef0123456789"
+        ));
         assert!(!official_url("https://wa.me/5215551234567"));
         assert!(!official_url("https://chat.whatsapp.com/ABCdef?x=1"));
-        assert!(!official_url("https://chat.whatsapp.com.evil.example/ABCdef"));
+        assert!(!official_url(
+            "https://chat.whatsapp.com.evil.example/ABCdef"
+        ));
     }
 }

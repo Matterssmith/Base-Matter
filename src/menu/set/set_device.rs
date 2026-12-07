@@ -9,7 +9,7 @@ pub const COMMAND: CommandSpec = CommandSpec {
         "set device",
         "set device android menu classic",
         "set device ios menu buttons",
-        "set device default menu classic",
+        "set device android menu inherit",
     ],
     implemented: true,
 };

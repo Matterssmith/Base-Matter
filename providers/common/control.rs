@@ -511,10 +511,8 @@ impl Config {
                     .all(|byte| byte.is_ascii_alphanumeric() || b"_-".contains(&byte))
         };
         let allowed = match parts.as_slice() {
-            [
-                "=/>update" | "=/>restart" | "=/>reload" | "=/>stop" | "=/>start" | "=/>suspend"
-                | "=/>hibernate" | "=/>device",
-            ] => true,
+            ["=/>update" | "=/>restart" | "=/>reload" | "=/>stop" | "=/>start" | "=/>suspend"
+            | "=/>hibernate" | "=/>device"] => true,
             ["=/>stop", "full"] | ["=/>tasks"] | ["=/>tasks", "bot" | "server"] => true,
             ["=/>link"] | ["=/>link", "oficial"] => true,
             ["=/>link", "oficial", name] => safe_help_name(name),
