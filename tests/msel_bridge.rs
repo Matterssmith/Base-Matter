@@ -54,7 +54,11 @@ fn subprocess_streams_normalized_event_without_any_credentials() {
     fs::write(&script, "fn main(){}").unwrap();
     fs::write(&native, "").unwrap();
 
-    let runner = MselCommandRunner::new(PathBuf::from("python3"), folder.clone(), script, native);
+    let mut runner = MselCommandRunner::new(PathBuf::from("python3"), folder.clone(), script, native);
+    // Offline IPC contract, not a performance benchmark. A concurrent
+    // update build on a small host may delay interpreter scheduling.
+    // Keep the production default and invalid-timeout assertion unchanged.
+    runner.timeout = Duration::from_secs(15);
     let event = MselMessageEvent {
         provider: "whatsapp",
         chat: "group@g.us",
@@ -62,13 +66,15 @@ fn subprocess_streams_normalized_event_without_any_credentials() {
         message_id: "id_1",
         text: "#ping",
     };
-    let read_only = runner.execute(&event).unwrap();
+    let read_only = runner
+        .execute(&event)
+        .expect("MSEL fixture: read-only subprocess");
     assert!(read_only.is_empty());
     let write_enabled = runner
         .clone()
         .allow_message_reply()
         .execute(&event)
-        .unwrap();
+        .expect("MSEL fixture: reply-authorized subprocess");
     assert_eq!(write_enabled, vec!["pong"]);
 
     let mut invalid_timeout = runner;
