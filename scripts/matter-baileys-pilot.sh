@@ -6,6 +6,14 @@ umask 077
 
 fail() { printf 'MATTER_BAILEYS_PILOT_REFUSED=%s\n' "$1" >&2; return 1; }
 
+# Optional UI-only telemetry from the already locked maintenance process.
+# A standalone pilot build has no progress file. Never affect build success.
+build_progress() {
+  local phase_file="${MATTER_UPDATE_PHASE_FILE:-}"
+  [[ -n "$phase_file" && "$phase_file" == */update.phase && -f "$phase_file" && ! -L "$phase_file" ]] || return 0
+  printf '%s\n' "$1" > "$phase_file" || :
+}
+
 main() {
   if [[ $# != 1 ]]; then fail 'one explicit pilot action required'; return 1; fi
   local root target revision action="$1"
@@ -34,13 +42,20 @@ main() {
       command -v cargo >/dev/null && command -v protoc >/dev/null && command -v python3 >/dev/null || { fail 'Cargo, protoc and python3 required'; return 1; }
       mkdir -p "$target"
       rm -f -- "$stamp" "$sums" "$target/EVAL_CORE.json" "$target/EVAL_SDK.json"
+      build_progress BUILD_BASE_TEST
       python3 "$root/scripts/matter-cargo-log.py" test --manifest-path "$root/Cargo.toml" --locked --target-dir "$target"
+      build_progress BUILD_SDK
       bash "$root/scripts/matter-baileys-sdk.sh"
       local sdk_config="$root/target/baileys-code-only/cargo-patch.toml"
+      build_progress BUILD_PROVIDER_TEST
       python3 "$root/scripts/matter-cargo-log.py" --config "$sdk_config" test --manifest-path "$root/providers/baileys-rust/Cargo.toml" --features code-enrollment --target-dir "$target"
+      build_progress BUILD_CONTROLLER
       python3 "$root/scripts/matter-cargo-log.py" build --manifest-path "$root/Cargo.toml" --locked --release --bin whatsapp-matter-control --target-dir "$target"
+      build_progress BUILD_EVAL
       CARGO_PROFILE_RELEASE_LTO=false MATTER_EVAL_ARTIFACTS="$target/EVAL_CORE.json" python3 "$root/scripts/matter-cargo-log.py" build --manifest-path "$root/Cargo.toml" --locked --release --lib --target-dir "$target"
+      build_progress BUILD_PROVIDER
       MATTER_EVAL_ARTIFACTS="$target/EVAL_SDK.json" python3 "$root/scripts/matter-cargo-log.py" --config "$sdk_config" build --manifest-path "$root/providers/baileys-rust/Cargo.toml" --features code-enrollment --locked --release --target-dir "$target"
+      build_progress BUILD_SEAL
       untracked="$(git -C "$root" ls-files --others --exclude-standard)"
       [[ "$(git -C "$root" rev-parse HEAD)" == "$revision" ]] && git -C "$root" diff --quiet HEAD -- && [[ -z "$untracked" || "$untracked" == providers/baileys-rust/Cargo.lock ]] && [[ -f "$lock" && ! -L "$lock" ]] || { fail 'source changed during build'; return 1; }
       (cd "$target" && sha256sum release/whatsapp-matter-control release/matter-baileys-rust "$lock" > SHA256SUMS)

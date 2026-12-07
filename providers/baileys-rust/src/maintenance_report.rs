@@ -32,7 +32,8 @@ pub fn styled(title: &str, body: &str, plain: bool) -> Result<String> {
 }
 
 /// Milestones describe preparation only, not bytes downloaded, Cargo units
-/// or successful activation. Never infer completion from elapsed time.
+/// or successful activation. Interpolation is visual and explicitly estimated;
+/// it never crosses the next real milestone or controls the maintenance job.
 pub const UPDATE_PROGRESS_INTERVAL_MS: u64 = 3750;
 
 pub fn update_duration(elapsed_ms: u64) -> String {
@@ -49,40 +50,84 @@ pub struct UpdateDetails<'a> {
 pub fn update_phase_percent(phase: &str) -> Option<u8> {
     match phase {
         "PREFLIGHT" => Some(0),
-        "FETCH" => Some(20),
-        "BUILD" => Some(40),
-        "SNAPSHOT" => Some(80),
-        "VERIFIED" => Some(90),
+        "FETCH" => Some(8),
+        "BUILD" => Some(20),
+        "BUILD_BASE_TEST" => Some(25),
+        "BUILD_SDK" => Some(35),
+        "BUILD_PROVIDER_TEST" => Some(40),
+        "BUILD_CONTROLLER" => Some(52),
+        "BUILD_EVAL" => Some(62),
+        "BUILD_PROVIDER" => Some(70),
+        "BUILD_SEAL" => Some(82),
+        "SNAPSHOT" => Some(85),
+        "VERIFIED" => Some(95),
         _ => None,
     }
+}
+
+/// A bounded easing curve gives slow stages visual movement without claiming
+/// they have completed. Even an indefinitely blocked stage cannot reach its
+/// successor's milestone. The caller supplies time spent in THIS stage.
+pub fn estimated_update_percent(phase: &str, phase_elapsed_ms: u64) -> u8 {
+    let Some(start) = update_phase_percent(phase) else { return 0; };
+    let next = match phase {
+        "PREFLIGHT" => 8,
+        "FETCH" => 20,
+        "BUILD" => 25,
+        "BUILD_BASE_TEST" => 35,
+        "BUILD_SDK" => 40,
+        "BUILD_PROVIDER_TEST" => 52,
+        "BUILD_CONTROLLER" => 62,
+        "BUILD_EVAL" => 70,
+        "BUILD_PROVIDER" => 82,
+        "BUILD_SEAL" => 85,
+        "SNAPSHOT" => 95,
+        "VERIFIED" => 100,
+        _ => return start,
+    };
+    let half = if phase.starts_with("BUILD_") && phase != "BUILD_SEAL" { 20_000u128 } else { 5_000u128 };
+    let elapsed = u128::from(phase_elapsed_ms);
+    let span = u128::from(next - start - 1);
+    let extra = (span * elapsed / (elapsed + half)) as u8;
+    start + extra
 }
 
 pub fn update_progress_bar(percent: u8) -> String {
     let percent = percent.min(100);
     let filled = usize::from(percent / 10);
-    format!("Preparación: [{}{}] {percent}%", "█".repeat(filled), "░".repeat(10 - filled))
+    let partials = ["", "▏", "▏", "▎", "▍", "▌", "▋", "▊", "▉", "▉"];
+    let partial = partials[usize::from(percent % 10)];
+    let empty = 10 - filled - usize::from(!partial.is_empty());
+    format!("Preparación: [{}{}{}] {percent}%", "█".repeat(filled), partial, "░".repeat(empty))
 }
 
 pub fn update_failure_percent(phase: &str) -> u8 {
     match phase {
-        "Git / descarga" => 20,
-        "Pruebas / compilación" => 40,
-        "Integridad / snapshot" => 80,
-        "Preparación / activación" => 80,
+        "Git / descarga" => 8,
+        "Pruebas / compilación" => 20,
+        "Integridad / snapshot" => 85,
+        "Preparación / activación" => 85,
         _ => 0,
     }
 }
 
-pub fn update_progress(active: &str, policy: &str, phase: &str, elapsed_ms: u64, details: Option<UpdateDetails<'_>>) -> Result<String> {
+pub fn update_progress(active: &str, policy: &str, phase: &str, elapsed_ms: u64, phase_elapsed_ms: u64, details: Option<UpdateDetails<'_>>) -> Result<String> {
     let (stage, compile, verification) = match phase {
         "PREFLIGHT" => ("Comprobando checkout", "pendiente", "pendiente"),
         "FETCH" => ("Buscando y descargando cambios", "pendiente", "pendiente"),
-        "BUILD" => ("Pruebas y compilación en curso", "en curso", "pendiente"),
+        "BUILD" => ("Preparando pruebas y compilación", "en curso", "pendiente"),
+        "BUILD_BASE_TEST" => ("Pruebas de Base-Matter", "en curso", "pendiente"),
+        "BUILD_SDK" => ("Preparando SDK de Baileys", "en curso", "pendiente"),
+        "BUILD_PROVIDER_TEST" => ("Pruebas del proveedor Baileys", "en curso", "pendiente"),
+        "BUILD_CONTROLLER" => ("Compilando controlador", "en curso", "pendiente"),
+        "BUILD_EVAL" => ("Compilando bibliotecas de Eval", "en curso", "pendiente"),
+        "BUILD_PROVIDER" => ("Compilando proveedor Baileys", "en curso", "pendiente"),
+        "BUILD_SEAL" => ("Sellando artefactos compilados", "completada", "en curso"),
         "SNAPSHOT" => ("Comprobando integridad del snapshot", "completada", "en curso"),
         "VERIFIED" => ("Preparando informe de activación", "verificada", "OK"),
         _ => ("Preparando actualización", "pendiente", "pendiente"),
     };
-    let bar = update_progress_bar(update_phase_percent(phase).unwrap_or(0));
+    let bar = update_progress_bar(estimated_update_percent(phase, phase_elapsed_ms));
     let frames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
     let spinner = frames[((elapsed_ms / UPDATE_PROGRESS_INTERVAL_MS) % frames.len() as u64) as usize];
     let candidate = details.as_ref().map_or("pendiente", |d| d.candidate);
@@ -92,7 +137,7 @@ pub fn update_progress(active: &str, policy: &str, phase: &str, elapsed_ms: u64,
         d.changes.iter().map(|line| format!("• {line}")).collect::<Vec<_>>().join("\n")
     });
     let duration = update_duration(elapsed_ms);
-    let body = format!("Estado: Actualizando\n{bar} {spinner}\nVersión: {active} → {candidate}\nCommits aplicados: {commits}\nArchivos modificados: {files}\nVersión en ejecución: {active}\nEtapa: {stage}\nCompilación: {compile}\nSesión: conservada\nCambios (máx. 5):\n{changes}\nDuración: {duration}\nBot: Activo");
+    let body = format!("Estado: Actualizando\n{bar} {spinner} · estimado\nVersión: {active} → {candidate}\nCommits aplicados: {commits}\nArchivos modificados: {files}\nVersión en ejecución: {active}\nEtapa: {stage}\nCompilación: {compile}\nSesión: conservada\nCambios (máx. 5):\n{changes}\nDuración: {duration}\nBot: Activo");
     let action = match policy {
         "restart" => UpdateAction::Restart(format!("Estado: Pendiente de verificación\nVersión anterior: {active}\nVersión candidata: {candidate}\nSesión: conservada.\nActivación: no iniciada")),
         "reload" => UpdateAction::Reload(format!("Estado: Pendiente de verificación\nÁmbito: socket actual\nVersión activa: {active}\nSesión: conservada.\nActivación: no iniciada")),
@@ -346,24 +391,24 @@ mod tests {
 
     #[test]
     fn update_progress_uses_bounded_milestones() {
-        let phases = ["PREFLIGHT", "FETCH", "BUILD", "SNAPSHOT", "VERIFIED"];
-        let expected = [0, 20, 40, 80, 90];
+        let phases = ["PREFLIGHT", "FETCH", "BUILD", "BUILD_BASE_TEST", "BUILD_SDK", "BUILD_PROVIDER_TEST", "BUILD_CONTROLLER", "BUILD_EVAL", "BUILD_PROVIDER", "BUILD_SEAL", "SNAPSHOT", "VERIFIED"];
+        let expected = [0, 8, 20, 25, 35, 40, 52, 62, 70, 82, 85, 95];
         for (phase, percent) in phases.into_iter().zip(expected) {
             assert_eq!(update_phase_percent(phase), Some(percent));
-            let report = update_progress("123abcd", "manual", phase, 1000, None).unwrap();
+            let report = update_progress("123abcd", "manual", phase, 1000, 0, None).unwrap();
             assert!(report.contains(&update_progress_bar(percent)));
             assert!(!report.contains("100%"));
         }
         assert_eq!(update_phase_percent("untrusted"), None);
         assert_eq!(update_progress_bar(40), "Preparación: [████░░░░░░] 40%");
         assert_eq!(update_progress_bar(100), "Preparación: [██████████] 100%");
-        assert_eq!(update_failure_percent("Pruebas / compilación"), 40);
-        assert_eq!(update_failure_percent("Integridad / snapshot"), 80);
+        assert_eq!(update_failure_percent("Pruebas / compilación"), 20);
+        assert_eq!(update_failure_percent("Integridad / snapshot"), 85);
         assert!(update_start("123abcd", "manual").unwrap().contains(&update_progress_bar(0)));
         assert_eq!(UPDATE_PROGRESS_INTERVAL_MS, 3750);
         assert_eq!(update_duration(1234), "1.234s (1234 ms)");
-        let first = update_progress("123abcd", "manual", "BUILD", 3750, None).unwrap();
-        let next = update_progress("123abcd", "manual", "BUILD", 7500, None).unwrap();
+        let first = update_progress("123abcd", "manual", "BUILD", 3750, 3750, None).unwrap();
+        let next = update_progress("123abcd", "manual", "BUILD", 7500, 7500, None).unwrap();
         assert!(first.contains("⠙"));
         assert!(next.contains("⠹"));
         assert!(next.contains("7.500s (7500 ms)"));
@@ -371,12 +416,34 @@ mod tests {
             assert!(next.contains(field), "missing {field}");
         }
         let changes = vec!["abcdef1 fix: ejemplo".to_owned()];
-        let report = update_progress("123abcd", "restart", "BUILD", 750, Some(UpdateDetails {
+        let report = update_progress("123abcd", "restart", "BUILD", 750, 750, Some(UpdateDetails {
             candidate: "abcdef1", commits: 1, files: 2, changes: &changes,
         })).unwrap();
         for field in ["123abcd → abcdef1", "Commits aplicados: 1", "Archivos modificados: 2", "abcdef1 fix: ejemplo", "Activación: no iniciada"] {
             assert!(report.contains(field), "missing {field}");
         }
+    }
+
+    #[test]
+    fn estimated_progress_moves_monotonically_and_never_completes_a_stage() {
+        let stages = ["PREFLIGHT", "FETCH", "BUILD", "BUILD_BASE_TEST", "BUILD_SDK", "BUILD_PROVIDER_TEST", "BUILD_CONTROLLER", "BUILD_EVAL", "BUILD_PROVIDER", "BUILD_SEAL", "SNAPSHOT", "VERIFIED"];
+        let mut previous = 0;
+        for (index, phase) in stages.iter().enumerate() {
+            let start = update_phase_percent(phase).unwrap();
+            let next = stages.get(index + 1).and_then(|p| update_phase_percent(p)).unwrap_or(100);
+            assert_eq!(estimated_update_percent(phase, 0), start);
+            assert!(start >= previous);
+            let mut last = start;
+            for ms in [3750, 7500, 15_000, 30_000, 60_000, 120_000, u64::MAX] {
+                let value = estimated_update_percent(phase, ms);
+                assert!(value >= last && value < next);
+                last = value;
+            }
+            previous = last;
+        }
+        assert!(estimated_update_percent("BUILD_PROVIDER", 30_000) > 70);
+        assert_eq!(estimated_update_percent("unknown", u64::MAX), 0);
+        assert_eq!(update_progress_bar(45), "Preparación: [████▌░░░░░] 45%");
     }
 
     #[test]

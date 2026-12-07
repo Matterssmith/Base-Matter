@@ -423,6 +423,7 @@ struct UpdateJob {
     task: tokio::task::JoinHandle<Result<UpdateReport>>,
     phase: PathBuf,
     last_phase: String,
+    phase_started: Instant,
     metadata_root: Option<PathBuf>,
     metadata_task: Option<tokio::task::JoinHandle<Result<UpdateReport>>>,
     live_report: Option<UpdateReport>,
@@ -928,7 +929,7 @@ async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: M
             terminal_notice = format!("Estado: Fallido\nEtapa: {phase}\nVersión activa: {}\nSesión: conservada\nConsulta el informe Update para el diagnóstico.", short_revision(&active));
             let mut lines = vec![
                 "Estado: Fallido".to_owned(),
-                format!("{} · interrumpida", maintenance_report::update_progress_bar(maintenance_report::update_phase_percent(last_phase).unwrap_or(0).max(maintenance_report::update_failure_percent(phase)))),
+                format!("{} · interrumpida (hito alcanzado)", maintenance_report::update_progress_bar(maintenance_report::update_phase_percent(last_phase).unwrap_or(0).max(maintenance_report::update_failure_percent(phase)))),
                 "Recuperación: versión activa conservada".to_owned(),
                 "Sesión: conservada".to_owned(),
                 format!("Versión activa: {}", short_revision(&active)),
@@ -1519,7 +1520,7 @@ async fn handle(
                 let started = std::time::SystemTime::now();
                 let metadata_root = Some(root.clone());
                 let task = tokio::task::spawn_blocking(move || stage_update(root));
-                *update = Some(UpdateJob { target, notice, task, phase, last_phase: String::new(), metadata_root, metadata_task: None, live_report: None, policy, started });
+                *update = Some(UpdateJob { target, notice, task, phase, last_phase: String::new(), phase_started: Instant::now(), metadata_root, metadata_task: None, live_report: None, policy, started });
             } else {
                 request_maintenance(config, &target)?;
                 let (title, body, code) = if operation == "reload" {
@@ -1979,11 +1980,12 @@ async fn run() -> Result<u8> {
                             .and_then(|_| std::fs::read_to_string(&job.phase).ok())
                             .unwrap_or_default();
                         // A transient empty phase file must not rewind a live progress bar.
-                        if maintenance_report::update_phase_percent(phase.trim()).is_some_and(|percent|
+                        if phase.trim() != job.last_phase && maintenance_report::update_phase_percent(phase.trim()).is_some_and(|percent|
                             percent >= maintenance_report::update_phase_percent(&job.last_phase).unwrap_or(0)) {
                             job.last_phase = phase.trim().to_owned();
+                            job.phase_started = Instant::now();
                         }
-                        if maintenance_report::update_phase_percent(&job.last_phase).unwrap_or(0) >= 40 {
+                        if maintenance_report::update_phase_percent(&job.last_phase).unwrap_or(0) >= 20 {
                             if let Some(root) = job.metadata_root.take() {
                                 let active = job.target.previous.clone();
                                 job.metadata_task = Some(tokio::task::spawn_blocking(move || live_update_report(root, active)));
@@ -1997,7 +1999,7 @@ async fn run() -> Result<u8> {
                         let details = job.live_report.as_ref().map(|r| maintenance_report::UpdateDetails {
                             candidate: short_revision(&r.after), commits: r.commits, files: r.files, changes: &r.changes,
                         });
-                        if let Ok(body) = maintenance_report::update_progress(short_revision(&job.target.previous), &job.policy, &job.last_phase, unix_ms().saturating_sub(job.target.started_ms), details) {
+                        if let Ok(body) = maintenance_report::update_progress(short_revision(&job.target.previous), &job.policy, &job.last_phase, unix_ms().saturating_sub(job.target.started_ms), job.phase_started.elapsed().as_millis().min(u64::MAX as u128) as u64, details) {
                             let _ = job.notice.publish_live_update(&messages, &job.target.chat, &body).await;
                         }
                     }

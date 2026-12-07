@@ -139,7 +139,7 @@ stage() {
   after="$(git -C "$root" rev-parse HEAD)" || { stage_failure FETCH; return; }
   printf '%s\n' BUILD > "$recovery/update.phase"
   if ! snapshot "$after"; then
-    if bash "$root/scripts/matter-baileys-pilot.sh" --pilot-build >>"$recovery/update.log" 2>&1; then
+    if MATTER_UPDATE_PHASE_FILE="$recovery/update.phase" bash "$root/scripts/matter-baileys-pilot.sh" --pilot-build >>"$recovery/update.log" 2>&1; then
       :
     else
       code=$?; stage_failure BUILD "$after" "$code"; return
