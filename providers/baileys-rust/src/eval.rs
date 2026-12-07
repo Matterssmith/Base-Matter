@@ -498,17 +498,26 @@ pub async fn run(messages: &MessagesSocket, chat: &str, original: &WaMessage, co
     let mut js_return = None;
     let (sent, family) = match action {
         Action::Airich { title, footer, section, result } => {
-            if !html_enabled || !valid(&title,128) || !valid(&footer,128) || result.len() > 1003 {
-                bail!("AIRich deshabilitado o sección no válida");
+            let _ = progress.try_send("Validando acción AIRich recibida de JavaScript".into());
+            if !html_enabled {
+                bail!("AIRich: envío HTML deshabilitado en el proveedor activo");
+            }
+            if !valid(&title,128) || !valid(&footer,128) || result.len() > 1003 {
+                bail!("AIRich: título, pie o retorno inválido");
             }
             let html = rich_metadata::airich_html(&section)
-                .ok_or_else(|| anyhow!("Sección AIRich no válida"))?;
+                .ok_or_else(|| anyhow!("AIRich: sección HTML inválida o fuera del límite"))?;
             let builder = rich_metadata::html_builder(&title, &footer, html, None)
                 .bot_jid(opts.user_jid.clone().ok_or_else(|| anyhow!("Identidad del bot no disponible"))?);
             if !rich_metadata::within_budget(&builder) { bail!("Presupuesto Rich excedido"); }
+            let raw = rich_metadata::aura_presentation_message(&builder)
+                .ok_or_else(|| anyhow!("AIRich: serialización del perfil Aura rechazada"))?;
+            let _ = progress.try_send(format!("AIRich: HTML validado ({} bytes); enviando por SDK Rust", html.len()));
             let sent = tokio::time::timeout(Duration::from_secs(20),
-                messages.send_message(chat, AnyMessageContent::Raw(rich_metadata::aura_presentation_message(&builder).ok_or_else(|| anyhow!("Invalid Aura presentation payload"))?), opts)).await?
+                messages.send_message(chat, AnyMessageContent::Raw(raw), opts)).await
+                .map_err(|_| anyhow!("AIRich: tiempo de envío SDK agotado (20s); entrega desconocida"))?
                 .map_err(|_| anyhow!("SDK Rust rechazó AIRich"))?;
+            let _ = progress.try_send("AIRich: SDK devolvió mensaje; ACK y render pendientes".into());
             js_return = Some(result);
             (sent, "HTML_TEST")
         }
