@@ -138,6 +138,15 @@ impl WhatsAppControlIpc {
                 || command == "capture"
                     && frame.text.split_whitespace().next() == Some("=/>capture")
                     && output == "MATTER_CAPTURE_PRIMARY_AUTHORIZED_V1"
+                || command == "capture-status"
+                    && matches!(
+                        frame.text.split_whitespace().collect::<Vec<_>>().as_slice(),
+                        ["=/>status" | "=/>estado", "capture"] | ["=/>capture", "status"]
+                    )
+                    && matches!(
+                        output.as_str(),
+                        "MATTER_CAPTURE_STATUS_GLOBAL_V1" | "MATTER_CAPTURE_STATUS_PUBLIC_V1"
+                    )
                 || command == "stop"
                     && frame.text == "\u{001f}matter-runtime-power:stop"
                     && output == "MATTER_RUNTIME_STOP_AUTHORIZED_V1"

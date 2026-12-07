@@ -464,13 +464,34 @@ pub fn save(config: &Config, prepared: Prepared) -> Result<State> {
     Ok(if partial { State::Warning } else { State::Saved })
 }
 
+pub fn is_status(command: &str) -> bool {
+    matches!(command.split_whitespace().collect::<Vec<_>>().as_slice(),
+        ["=/>status" | "=/>estado", "capture"] | ["=/>capture", "status"])
+}
+
+pub fn status_report(config: &Config, detailed: bool) -> String {
+    let records = directory(config).and_then(|dir| load(&dir));
+    let state = if records.is_ok() { "Operativo" } else { "Almacenamiento no disponible" };
+    let mut body = format!("Módulo: Capture\nEstado: {state}\nModo: Automático\nDetección: bots, menús, Rich y perfiles técnicos\nEjecución externa: deshabilitada");
+    if detailed {
+        if let Ok(records) = records {
+            let automatic = records.iter().filter(|r| r.features.iter().any(|f| f.starts_with("auto:"))).count();
+            let count = |label: &str| records.iter().filter(|r| r.features.contains(label)).count();
+            body.push_str(&format!("\nRegistros: {}/{}\nAutomáticos: {automatic}\nMenús: {}\nRich: {}\nCódigo: {}\nSalidas de bots: {}\nFormatos estimados: Web {} / Android {} / iOS {} / Desktop {} / Desconocido {}\nCache estructural: 120 / 15 min",
+                records.len(), LIMIT, count("auto:menu"), count("auto:rich"), count("auto:code"), count("auto:bot-output"),
+                count("client-format:web"), count("client-format:android"), count("client-format:ios"), count("client-format:desktop"), count("client-format:unknown")));
+        }
+        body.push_str("\nAlmacenamiento: privado local");
+    }
+    body
+}
+
 pub fn run_query(config: &Config, chat: &str, command: &str) -> Result<String> {
     let words: Vec<_> = command.split_whitespace().collect();
     if chat.ends_with("@g.us") { bail!("Private query required"); }
     let dir = directory(config)?;
     let records = load(&dir)?;
     match words.as_slice() {
-        ["=/>capture", "status"] => Ok(format!("Estado: Habilitado por defecto\nCaptura: automática de respuestas de bots, menús, Rich y rasgos de código; fuente solo por cita autorizada\nRegistros: {}/{}\nCache estructural: 120 / 15 min\nEjecución: deshabilitada\nAlmacenamiento: privado local", records.len(), LIMIT)),
         ["=/>capture", "list"] => {
             let ids = records.iter().take(16).map(|r|r.id.as_str()).collect::<Vec<_>>().join("\n");
             Ok(format!("Registros: {}\n{}\nPrimeros 16; contenido no mostrado.", records.len(), ids))
@@ -563,6 +584,14 @@ mod tests {
         assert!(code_from_quote(&message("const token = 'x';")).is_err());
         let long = format!("menú\n{}\n*#ping • #p*\n*#help • #menu*", "\u{200e}".repeat(10000));
         assert!(menu_features(&long).unwrap().contains("cmd:ping"));
+    }
+    #[test]
+    fn status_aliases_are_exact() {
+        assert!(is_status("=/>status capture"));
+        assert!(is_status("=/>estado capture"));
+        assert!(is_status("=/>capture status"));
+        assert!(!is_status("=/>status capture --global"));
+        assert!(!is_status("=/>capture list"));
     }
     #[test]
     fn reaction_states_are_distinct() {

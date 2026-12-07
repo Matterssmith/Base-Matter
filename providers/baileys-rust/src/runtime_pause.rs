@@ -8,8 +8,14 @@ fn marker(session: &Path) -> Result<PathBuf> {
 }
 
 /// The only direct command families admitted while suspended.
+pub fn status_request(text: &str) -> bool {
+    matches!(text.split_whitespace().collect::<Vec<_>>().as_slice(),
+        ["=/>status" | "=/>estado"] | ["=/>status" | "=/>estado", "capture" | "chat" | "socket" | "global" | "mod" | "--global" | "--mod"]
+        | ["=/>capture", "status"])
+}
+
 pub fn allows_command(text: &str) -> bool {
-    matches!(text.trim(), "=/>start" | "=/>stop" | "=/>status" | "=/>estado")
+    matches!(text.trim(), "=/>start" | "=/>stop") || status_request(text)
 }
 
 /// Fail closed on unreadable or suspicious state.
@@ -55,7 +61,10 @@ mod tests {
         for text in ["=/>start", "=/>stop", "=/>status", "=/>estado"] {
             assert!(allows_command(text));
         }
-        for text in ["=/>ping", "=/>menu", "=/>eval", "=/>exec", "=/>execute", "=/>status --global", "=/>status --mod"] {
+        for text in ["=/>status capture", "=/>capture status", "=/>status --global", "=/>status --mod", "=/>status chat", "=/>status socket"] {
+            assert!(allows_command(text));
+        }
+        for text in ["=/>ping", "=/>menu", "=/>eval", "=/>exec", "=/>execute", "=/>capture list", "=/>status unknown"] {
             assert!(!allows_command(text));
         }
     }

@@ -1073,7 +1073,7 @@ async fn handle(
         return Ok(());
     };
     let suspended = normal && runtime_pause::paused(&config.session_db);
-    let paused_status = suspended && matches!(raw_text.trim(), "=/>status" | "=/>estado");
+    let paused_status = suspended && runtime_pause::status_request(raw_text);
     let direct_power = normal && matches!(raw_text.trim(), "=/>stop" | "=/>start");
     if suspended && !runtime_pause::allows_command(raw_text) {
         return Ok(());
@@ -1241,7 +1241,7 @@ async fn handle(
         Err(error) => {
             let ipc_elapsed_on_error = ipc_started.elapsed().as_millis();
             // No text fallback or status disclosure before Capture authorization.
-            if frame.text.split_whitespace().next() == Some("=/>capture") {
+            if frame.text.split_whitespace().next() == Some("=/>capture") || capture::is_status(&frame.text) {
                 return Err(error);
             }
             if normal && matches!(frame.text.trim(), "=/>update" | "=/>restart" | "=/>reload") {
@@ -1277,6 +1277,26 @@ async fn handle(
     if matches!(&ack, ControlAck::Duplicate | ControlAck::Ignored) {
         let state = if matches!(&ack, ControlAck::Duplicate) { "DUPLICADO" } else { "IGNORADO" };
         trace.finish(&messages.socket, &message, text, &chat, &sender, global_owner, frame.from_me, state, state, false).await;
+        return Ok(());
+    }
+    if normal && capture::is_status(&frame.text) {
+        let detailed = match &ack {
+            ControlAck::AppliedWithMessage(value) if value == "MATTER_CAPTURE_STATUS_PUBLIC_V1" => false,
+            ControlAck::AppliedWithMessage(value) if value == "MATTER_CAPTURE_STATUS_GLOBAL_V1" => true,
+            _ => return Ok(()),
+        };
+        let group = chat.ends_with("@g.us");
+        let body = capture::status_report(config, detailed && !group);
+        let _ = report_text(messages, &chat, "Status", &body, plain).await;
+        if detailed && group {
+            // Vault authorized this exact signed requester. Use the signed
+            // owner's private JID for self, otherwise the verified actor JID.
+            let destination = if frame.from_me { config.owner_jid.as_str() } else { frame.actor_id.as_str() };
+            if let Some(private) = matter_baileys_rust::admission::canonical_user(destination) {
+                let details = capture::status_report(config, true);
+                let _ = report_text(messages, &private, "Status", &details, plain).await;
+            }
+        }
         return Ok(());
     }
     if normal && replay.is_none() && frame.text.split_whitespace().next() == Some("=/>capture") {

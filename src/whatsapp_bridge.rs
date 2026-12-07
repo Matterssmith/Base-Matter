@@ -626,8 +626,41 @@ impl WhatsAppControlBridge {
             }
             return Ok(WhatsAppBridgeOutcome::Dispatched(DispatchResult::Inactive));
         }
-        // Capture is private research, restricted to the Vault primary owner.
-        // The signed command contains no captured data.
+        // Capture status uses the same read-only admission as other status routes.
+        // A group response never contains sensitive research diagnostics.
+        let capture_status = matches!(
+            frame.text.split_whitespace().collect::<Vec<_>>().as_slice(),
+            ["=/>status" | "=/>estado", "capture"] | ["=/>capture", "status"]
+        );
+        if capture_status {
+            let principal = if is_owner {
+                self.config.owner_jid.as_str()
+            } else {
+                frame.actor_id.as_str()
+            };
+            let detailed = self
+                .global_vault
+                .as_ref()
+                .is_some_and(|vault| vault.require_global_owner(principal).is_ok());
+            if !self
+                .replay
+                .claim("whatsapp", &self.config.socket_id, &frame.message_id)?
+            {
+                return Ok(WhatsAppBridgeOutcome::Duplicate);
+            }
+            return Ok(WhatsAppBridgeOutcome::Dispatched(
+                DispatchResult::Extension {
+                    command: "capture-status".into(),
+                    output: if detailed {
+                        "MATTER_CAPTURE_STATUS_GLOBAL_V1"
+                    } else {
+                        "MATTER_CAPTURE_STATUS_PUBLIC_V1"
+                    }
+                    .into(),
+                },
+            ));
+        }
+        // Research queries remain restricted to verified global owners.
         if frame.text.split_whitespace().next() == Some("=/>capture") {
             let words: Vec<_> = frame.text.split_whitespace().collect();
             let valid_id = |id: &str| {
@@ -637,7 +670,7 @@ impl WhatsAppControlBridge {
             };
             let allowed = match words.as_slice() {
                 ["=/>capture"] | ["=/>capture", "code"] => true,
-                ["=/>capture", "list" | "analyze" | "compare" | "status"] => group_id.is_none(),
+                ["=/>capture", "list" | "analyze" | "compare"] => group_id.is_none(),
                 ["=/>capture", "info" | "test" | "delete", id] => {
                     group_id.is_none() && valid_id(id)
                 }
@@ -651,10 +684,19 @@ impl WhatsAppControlBridge {
             } else {
                 frame.actor_id.as_str()
             };
-            self.global_vault
+            let vault = self
+                .global_vault
                 .as_ref()
-                .ok_or_else(|| anyhow!("Vault capture authority unavailable"))?
-                .require_primary_owner(principal)?;
+                .ok_or_else(|| anyhow!("Vault capture authority unavailable"))?;
+            if matches!(
+                words.as_slice(),
+                ["=/>capture", "list" | "analyze" | "compare"]
+                    | ["=/>capture", "info" | "test", _]
+            ) {
+                vault.require_global_owner(principal)?;
+            } else {
+                vault.require_primary_owner(principal)?;
+            }
             if !self
                 .replay
                 .claim("whatsapp", &self.config.socket_id, &frame.message_id)?

@@ -482,7 +482,7 @@ impl ControlDispatcher {
                 command: "ping".to_owned(),
                 output: "Pong · Latencia IPC: pendiente".to_owned(),
             }),
-            ["=/>status" | "=/>estado"] => {
+            ["=/>status" | "=/>estado"] | ["=/>status" | "=/>estado", "chat"] => {
                 if let Some(group_id) = group {
                     Ok(DispatchResult::GroupStatus {
                         group_id: group_id.to_owned(),
@@ -498,11 +498,11 @@ impl ControlDispatcher {
                     })
                 }
             }
-            ["=/>status" | "=/>estado", "--global"] => Ok(DispatchResult::Extension {
+            ["=/>status" | "=/>estado", "--global" | "global"] => Ok(DispatchResult::Extension {
                 command: "status".to_owned(),
                 output: self.global_default_status().to_owned(),
             }),
-            ["=/>status" | "=/>estado", "--mod"] => Ok(DispatchResult::Extension {
+            ["=/>status" | "=/>estado", "--mod" | "mod" | "socket"] => Ok(DispatchResult::Extension {
                 command: "status".to_owned(),
                 output: "Las políticas internas del socket son privadas. Consulta el chat con =/>status.".to_owned(),
             }),
@@ -1135,7 +1135,7 @@ impl ControlDispatcher {
                         output: "Pong · Latencia IPC: pendiente".to_owned(),
                     });
                 }
-                ["status" | "estado"] | ["status" | "estado", "--debug"] => {
+                ["status" | "estado"] | ["status" | "estado", "--debug" | "chat"] => {
                     let admission = self.bot_admission(receiving_socket, group, kind)?;
                     if admission.owner_id != actor {
                         bail!("Socket owner authorization denied");
@@ -1154,7 +1154,7 @@ impl ControlDispatcher {
                         bot_instance_id: admission.bot_instance_id,
                     });
                 }
-                ["status" | "estado", "--global"] if self.unified_live_controls => {
+                ["status" | "estado", "--global" | "global"] if self.unified_live_controls => {
                     let admission = self.bot_admission(receiving_socket, group, kind)?;
                     if admission.owner_id != actor {
                         bail!("Socket owner authorization denied");
@@ -1164,7 +1164,13 @@ impl ControlDispatcher {
                         output: self.global_default_status().to_owned(),
                     });
                 }
-                ["status" | "estado", "--mod"] => {
+                ["status" | "estado", "--mod" | "mod" | "socket"] => {
+                    if group.is_some() {
+                        return Ok(DispatchResult::Extension {
+                            command: "status".to_owned(),
+                            output: "Las políticas internas del socket se consultan en privado.".to_owned(),
+                        });
+                    }
                     let defaults = self
                         .activation
                         .inspect_bot_defaults(receiving_socket, actor)?;
@@ -1177,8 +1183,14 @@ impl ControlDispatcher {
                         community_policy: defaults.community_policy,
                     });
                 }
-                ["status" | "estado", "--global"]
+                ["status" | "estado", "--global" | "global"]
                 | ["status" | "estado", "--global", "--debug"] => {
+                    if group.is_some() {
+                        return Ok(DispatchResult::Extension {
+                            command: "status".to_owned(),
+                            output: self.global_default_status().to_owned(),
+                        });
+                    }
                     let defaults = self
                         .activation
                         .inspect_bot_defaults(receiving_socket, actor)?;
