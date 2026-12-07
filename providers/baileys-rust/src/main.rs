@@ -1383,10 +1383,16 @@ async fn handle(
             match capture::run_query(config, &frame.text) {
                 Ok(body) => {
                     let sent = report_text(messages, &chat, "Capture", &body, plain).await.is_ok();
+                    println!("MATTER_CAPTURE_QUERY={}", if sent { "SDK_RETURNED" } else { "REPORT_FAILED" });
                     let state = if sent { capture::State::Notice } else { capture::State::Error };
                     let _ = send_alert_reaction(messages, &chat, key, state.emoji(), Some(&trace)).await;
                 }
-                Err(_) => {
+                Err(error) => {
+                    // Only fixed categories, never filesystem paths, source or raw errors.
+                    let reason = capture::query_error_reason(&error);
+                    println!("MATTER_CAPTURE_QUERY=FAILED; REASON={reason}");
+                    let body = format!("Estado: Fallido\nMotivo: {reason}\nNo se muestra contenido capturado.");
+                    let _ = report_text(messages, &chat, "Capture", &body, plain).await;
                     let _ = send_alert_reaction(messages, &chat, key, capture::State::Error.emoji(), Some(&trace)).await;
                 }
             }

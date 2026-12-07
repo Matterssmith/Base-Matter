@@ -336,6 +336,15 @@ pub fn set_update(session: &Path, command: &str) -> Result<String> {
 mod tests {
     use super::*;
     #[test]
+    fn capture_reports_render_in_both_styles() {
+        let body = "Registros: 6\nCAP-0123456789ABCDEF";
+        let classic = styled("Capture", body, false).unwrap();
+        assert!(classic.starts_with("╭─ 💠 𝗖𝗮𝗽𝘁𝘂𝗿𝗲"));
+        assert!(classic.contains("CAP-0123456789ABCDEF"));
+        assert_eq!(styled("Capture", body, true).unwrap(), format!("Capture\n{body}"));
+    }
+
+    #[test]
     fn update_progress_uses_bounded_milestones() {
         let phases = ["PREFLIGHT", "FETCH", "BUILD", "SNAPSHOT", "VERIFIED"];
         let expected = [0, 20, 40, 80, 90];

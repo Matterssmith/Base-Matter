@@ -156,6 +156,7 @@
     "stop": "{{CLASSIC_HEADER}} 𝗦𝘁𝗼𝗽\n{{ROWS}}{{FOOTER}}",
     "start": "{{CLASSIC_HEADER}} 𝗦𝘁𝗮𝗿𝘁\n{{ROWS}}{{FOOTER}}",
     "status-report": "{{CLASSIC_HEADER}} 𝗦𝘁𝗮𝘁𝘂𝘀\n{{ROWS}}{{FOOTER}}",
+    "capture": "{{CLASSIC_HEADER}} 𝗖𝗮𝗽𝘁𝘂𝗿𝗲\n{{ROWS}}{{FOOTER}}",
     "alert-emojis": {
       "processing": "💭",
       "success": "✅",

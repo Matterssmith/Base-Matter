@@ -503,6 +503,30 @@ pub fn status_report(config: &Config, detailed: bool, suspended: bool) -> String
     body
 }
 
+pub fn query_error_reason(error: &anyhow::Error) -> &'static str {
+    match error.to_string().as_str() {
+        "Unknown capture" => "Registro CAP no encontrado",
+        "Invalid capture command" => "Comando de consulta inválido",
+        _ => "No se pudo consultar el almacenamiento",
+    }
+}
+
+fn bounded_labels(labels: &BTreeSet<String>) -> String {
+    let mut result = String::new();
+    let mut included = 0;
+    for label in labels {
+        if label.chars().any(char::is_control) || result.len() + label.len() + 2 > 1000 { break; }
+        if !result.is_empty() { result.push_str(", "); }
+        result.push_str(label);
+        included += 1;
+    }
+    if included < labels.len() {
+        result.push_str(&format!(" … (+{} rasgos)", labels.len() - included));
+    }
+    if result.is_empty() { result.push_str("ninguno"); }
+    result
+}
+
 pub fn run_query(config: &Config, command: &str) -> Result<String> {
     if is_help(command, false) { return Ok(CAPTURE_HELP.into()); }
     let words: Vec<_> = command.split_whitespace().collect();
@@ -522,8 +546,8 @@ pub fn run_query(config: &Config, command: &str) -> Result<String> {
                 common.retain(|f|r.features.contains(f));
                 pairs += records[..i].iter().filter(|x|similar(&x.features,&r.features)).count();
             }
-            let common_labels = common.iter().map(String::as_str).collect::<Vec<_>>().join(", ");
-            let combined_labels = union.iter().map(String::as_str).collect::<Vec<_>>().join(", ");
+            let common_labels = bounded_labels(&common);
+            let combined_labels = bounded_labels(&union);
             Ok(format!("Registros: {}\nPares similares: {pairs}\nRasgos comunes: {}\nRasgos combinados: {}\nComunes: {common_labels}\nInventario combinado: {combined_labels}\nAnálisis: estático; no se fusionó ni ejecutó código.",records.len(),common.len(),union.len()))
         }
         ["=/>capture", "info" | "test", id] => {
@@ -609,6 +633,16 @@ mod tests {
         assert!(!is_status("=/>capture status"));
         assert!(!is_status("=/>status capture --global"));
         assert!(!is_status("=/>capture list"));
+    }
+    #[test]
+    fn capture_analysis_labels_are_bounded_and_error_details_are_safe() {
+        let labels = (0..100).map(|i| format!("feature:{i:03}:{}", "x".repeat(50))).collect::<BTreeSet<_>>();
+        let output = bounded_labels(&labels);
+        assert!(output.len() < 1100);
+        assert!(output.contains("rasgos)"));
+        assert_eq!(bounded_labels(&BTreeSet::new()), "ninguno");
+        assert_eq!(query_error_reason(&anyhow!("Unknown capture")), "Registro CAP no encontrado");
+        assert_eq!(query_error_reason(&anyhow!("/private/path")), "No se pudo consultar el almacenamiento");
     }
     #[test]
     fn capture_help_distinguishes_queries_from_replies() {

@@ -113,6 +113,7 @@ pub fn render_report_blocks(blocks: &[ReportBlock<'_>]) -> Option<String> {
             "Stop" => "stop",
             "Start" => "start",
             "Status" => "status-report",
+            "Capture" => "capture",
             "Set Update" => "update-settings",
             "Set Alerts" => "alert-settings",
             "Alerta" => "alert",
@@ -272,6 +273,10 @@ mod tests {
         assert_eq!(
             maintenance_report("Status", "Estado: Suspendido (STOP)").unwrap(),
             "╭─ 💠 𝗦𝘁𝗮𝘁𝘂𝘀\n│·♪·╚[ Estado: Suspendido (STOP)\n╰───────────⟨ 🌀"
+        );
+        assert_eq!(
+            maintenance_report("Capture", "Registros: 6\nContenido no mostrado").unwrap(),
+            "╭─ 💠 𝗖𝗮𝗽𝘁𝘂𝗿𝗲\n│·♪·╠[ Registros: 6\n│·♪·╚[ Contenido no mostrado\n╰───────────⟨ 🌀"
         );
         assert!(expanded_layout("status").contains("{{BODY}}"));
         assert!(maintenance_report("Update", "").is_none());
