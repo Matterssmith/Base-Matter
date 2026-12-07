@@ -370,6 +370,18 @@ impl WhatsAppControlIpc {
                     .ok()
             })
             .or(message)
+            .map(|body| {
+                if matches!(&outcome, ControlIpcOutcome::Applied)
+                    && matches!(
+                        frame.text.split_whitespace().collect::<Vec<_>>().as_slice(),
+                        ["=/>status" | "=/>estado"]
+                    )
+                {
+                    format!("{body}\n{}", self.bridge.status_details(frame))
+                } else {
+                    body
+                }
+            })
             .and_then(|body| {
                 let status = ping_frame.is_some_and(|frame| {
                     matches!(
@@ -556,7 +568,15 @@ impl WhatsAppControlIpc {
         // owner. Do not infer rank from the dispatch result. Ignored commands
         // also receive independent rank diagnostics; passive observations and
         // duplicates still do not.
-        if self.console_rank
+        // Bare status also uses this verified bit to gate private Capture totals.
+        let full_status = matches!(result, ControlIpcOutcome::Applied)
+            && response_frame.as_ref().is_some_and(|frame| {
+                matches!(
+                    frame.text.split_whitespace().collect::<Vec<_>>().as_slice(),
+                    ["=/>status" | "=/>estado"]
+                )
+            });
+        if (self.console_rank || full_status)
             && matches!(
                 result,
                 ControlIpcOutcome::Applied | ControlIpcOutcome::Denied | ControlIpcOutcome::Ignored

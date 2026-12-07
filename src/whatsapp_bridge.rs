@@ -240,6 +240,66 @@ impl WhatsAppControlBridge {
             .is_some_and(|vault| vault.console_global_owner(principal))
     }
 
+    /// Read-only details for an already admitted bare status request.
+    /// The role is the signed caller's own rank, never a quoted participant.
+    pub(crate) fn status_details(&self, frame: &WhatsAppControlFrame) -> String {
+        let Ok((is_owner, _)) = self.verify_frame(frame) else {
+            return "Vault-Matter: no verificado\nRango: no verificado".into();
+        };
+        let principal = if is_owner {
+            self.config.owner_jid.as_str()
+        } else {
+            frame.actor_id.as_str()
+        };
+        let group = valid_group_jid(&frame.chat_jid).then_some(frame.chat_jid.as_str());
+        let kind = if group.is_some() {
+            "group"
+        } else if is_owner {
+            "self"
+        } else {
+            "private"
+        };
+        let settings = self
+            .control
+            .chat_settings_overview(&self.config.socket_id, &frame.chat_jid, group, kind)
+            .map(|body| body.lines().skip(3).collect::<Vec<_>>().join("\n"))
+            .unwrap_or_else(|_| "Antis: no disponibles".into());
+        let (health, rank) = match self.global_vault.as_ref() {
+            None => ("No configurado", None),
+            Some(vault) if vault.invoke("ping", "health", None, None).is_err() => {
+                ("No disponible o autorización denegada", None)
+            }
+            Some(vault) => {
+                let rank = if vault.require_global_owner(principal).is_ok() {
+                    Some("owner-global".to_owned())
+                } else {
+                    vault.role_config(&frame.chat_jid, principal, principal, None).ok()
+                };
+                ("Activo · autenticado", rank)
+            }
+        };
+        let rank = match rank.as_deref() {
+            Some("owner-global") => "Owner global",
+            Some("user") => "user",
+            Some("co-owner") => "co-owner",
+            Some("admin") => "admin",
+            Some("moderator") => "moderator",
+            Some("operator") => "operator",
+            Some("trusted") => "trusted",
+            Some("member") => "member",
+            Some("restricted") => "restricted",
+            Some("banned") => "banned",
+            _ => "user (efectivo; asignación no verificada)",
+        };
+        let socket_role = if is_owner {
+            "\nOwner del socket: sí"
+        } else {
+            ""
+        };
+        let global_default = self.control.global_default_status();
+        format!("{settings}\n{global_default}\nVault-Matter: {health}\nRango: {rank}{socket_role}")
+    }
+
     pub fn ingest(&self, frame: &WhatsAppControlFrame) -> Result<WhatsAppBridgeOutcome> {
         let (is_owner, is_public_reader) = self.verify_frame(frame)?;
 

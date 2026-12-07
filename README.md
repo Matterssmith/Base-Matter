@@ -3744,3 +3744,9 @@ Se conserva la guía de IdkDev (colaborador técnico de Matterssmith) en el repo
 
 ## 2026-12-07 — Eval Embedded Screen (experimental)
 Se incorpora `api::sheet(title, tab, html)` y un adaptador local restringido de `sock.relayMessage(from, envelope, {})` para una única hoja con `embedded_screens → FOAIDNixelButtonSheets → GenAIaeacdsnwHtmlPrimitive`. Rust reconstruye el mensaje con el SDK fijado, identidad propia y respuesta correlacionada; sin firmas/certificados ajenos ni reenvío de metadatos arbitrarios. URL fija de prueba https://example.com, trusted_sources vacío, límite 2048 bytes de HTML, chat actual, mismos permisos y sandbox. El SDK devuelve mensaje, no prueba render. El ejemplo de hora recibido depende de html/hora.html no entregado; no se publica el código de terceros con pruebas de verificación en este repositorio público. Pruebas de esquema y frontera añadidas; compilación, CI y prueba WhatsApp pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+## 2026-12-07 — Status integral de Baileys
+
+`=/>status` y `=/>estado` conservan el estado del chat y añaden antis, disponibilidad autenticada de Vault, rango del solicitante, runtime START/STOP, conexión y estado de Capture. Device es una estimación por formato del mensaje, no una identidad de hardware. Las estadísticas privadas de Capture solo se muestran tras verificación global positiva; las consultas con argumentos conservan sus ámbitos. STOP permite la consulta sin reactivar trabajo. No se modifican grants, roles, sesiones ni permisos. Pruebas añadidas; CI y validación real pendientes.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

@@ -321,6 +321,17 @@ fn client_format(id: Option<&str>) -> &'static str {
     }
 }
 
+/// Display only the current message's SDK format, never a raw message ID.
+pub fn device_label(id: Option<&str>) -> &'static str {
+    match client_format(id) {
+        "client-format:web" => "Web",
+        "client-format:android" => "Android",
+        "client-format:ios" => "iOS",
+        "client-format:desktop" => "Desktop",
+        _ => "Desconocido",
+    }
+}
+
 // Bot recognition is a short-lived, chat-local heuristic, not device identity.
 // A sender observed publishing a catalog can be a human; never retain raw content.
 #[derive(Default)]
@@ -657,6 +668,9 @@ mod tests {
         assert_eq!(client_format(Some(&desktop)), "client-format:desktop");
         assert_eq!(client_format(Some("3Einvalid")), "client-format:unknown");
         assert_eq!(client_format(None), "client-format:unknown");
+        assert_eq!(device_label(Some(&android)), "Android");
+        assert_eq!(device_label(Some(&web)), "Web");
+        assert_eq!(device_label(None), "Desconocido");
         let message = WaMessage {
             key: baileys_rs::types::WaMessageKey { id: Some(web.clone()), ..Default::default() },
             message: Some(Message { conversation: Some("ordinary text".into()), ..Default::default() }),

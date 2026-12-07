@@ -5,8 +5,8 @@ use crate::menu::CommandSpec;
 
 pub const COMMAND: CommandSpec = CommandSpec {
     name: "status",
-    es: "Consultar estado del chat, socket o valor predeterminado general",
-    en: "Inspect current chat, socket or system default status",
+    es: "Estado completo: chat, runtime, Vault, rango, Capture y dispositivo estimado",
+    en: "Full status: chat, runtime, Vault, rank, Capture and estimated device",
     usages: &[
         "status",
         "status chat",

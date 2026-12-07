@@ -1368,16 +1368,34 @@ async fn handle(
         let _ = report_text(messages, &chat, "Status", &body, plain).await;
         return Ok(());
     }
-    // STOP suspends work, not authenticated read-only status. Keep the
-    // original bare STOP notice; modular status preserves the authorized report.
+    // Full status combines the admitted controller report with live local
+    // state. STOP never discards the chat configuration or starts capture.
+    let full_status = normal && runtime_pause::bare_status_request(&frame.text);
+    let ack = if full_status {
+        match ack {
+            ControlAck::AppliedWithMessage(body) => {
+                let runtime = if suspended { "Suspendido (STOP)" } else { "Activo (START)" };
+                let commands = if suspended { "Suspendidos globalmente" } else { "Según política del chat y rango" };
+                let device = capture::device_label(message.key.id.as_deref());
+                let capture = capture::status_report(config, global_owner, suspended);
+                let details = format!("Runtime global: {runtime}\nComandos: {commands}\nConexión WhatsApp: activa\nDevice (estimado por formato): {device}\n{capture}");
+                let footer = classic_template::expand("{{CLASSIC_CLOSE}}");
+                ControlAck::AppliedWithMessage(runtime_pause::append_status_details(&body, &details, &footer))
+            }
+            other => other,
+        }
+    } else {
+        ack
+    };
+    // STOP suspends work, not authenticated read-only status.
     if paused_status {
         let body = match ack {
             ControlAck::AppliedWithMessage(body) => body,
             ControlAck::Applied => "Consulta disponible.".to_owned(),
             _ => return Ok(()),
         };
-        if runtime_pause::bare_status_request(raw_text) {
-            let _ = report_text(messages, &chat, "Status", "Estado: Suspendido (STOP)", false).await;
+        if full_status {
+            let _ = maintenance_reply(messages, &chat, body, raw_text).await;
         } else {
             let body = format!("{body}\nRuntime: Suspendido (STOP)");
             let _ = maintenance_reply(messages, &chat, body, raw_text).await;

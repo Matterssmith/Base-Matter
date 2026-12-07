@@ -65,6 +65,12 @@ pub async fn deliver(
         // Vault's authorization may take up to five seconds per operation.
         // The transport must not expire before the authority can respond.
         Duration::from_secs(15)
+    } else if matches!(
+        frame.text.split_whitespace().collect::<Vec<_>>().as_slice(),
+        ["=/>status" | "=/>estado"]
+    ) {
+        // Full status has bounded authenticated health, rank and presentation reads.
+        Duration::from_secs(30)
     } else if frame.text.split_whitespace().next() == Some("=/>eval") {
         Duration::from_secs(30)
     } else if frame.text == "=/>set"

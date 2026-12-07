@@ -21,6 +21,17 @@ pub fn allows_command(text: &str) -> bool {
     matches!(text.trim(), "=/>start" | "=/>stop") || status_request(text)
 }
 
+/// Keep the existing controller's style and place provider-only fields inside
+/// its standard frame. Plain/custom responses keep their original text.
+pub fn append_status_details(body: &str, details: &str, footer: &str) -> String {
+    let body = body.trim_end_matches('\n');
+    let footer = footer.trim_end_matches('\n');
+    if let Some(prefix) = body.strip_suffix(footer).filter(|_| !footer.is_empty()) {
+        return format!("{}\n{details}\n{footer}", prefix.trim_end_matches('\n'));
+    }
+    format!("{body}\n{details}")
+}
+
 /// Fail closed on unreadable or suspicious state.
 pub fn paused(session: &Path) -> bool {
     let Ok(path) = marker(session) else { return true; };
@@ -76,6 +87,16 @@ mod tests {
         for text in ["=/>ping", "=/>menu", "=/>eval", "=/>exec", "=/>execute", "=/>capture list", "=/>status unknown"] {
             assert!(!allows_command(text));
         }
+    }
+
+    #[test]
+    fn complete_status_keeps_existing_chat_and_footer() {
+        let body = "Status\nChat: ON\nVault: Activo\nCierre\n";
+        let extra = "Runtime global: Suspendido (STOP)\nDevice: Android\nCapture: Suspendido";
+        assert_eq!(append_status_details(body, extra, "Cierre"),
+            format!("Status\nChat: ON\nVault: Activo\n{extra}\nCierre"));
+        assert_eq!(append_status_details("Chat: ON", extra, "Cierre"),
+            format!("Chat: ON\n{extra}"));
     }
 
     #[test]

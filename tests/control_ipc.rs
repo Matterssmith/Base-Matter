@@ -386,3 +386,41 @@ fn set_eval_without_vault_is_denied_even_for_socket_owner() {
         );
     }
 }
+
+#[test]
+fn bare_status_keeps_chat_state_and_reports_unverified_vault_without_granting_rank() {
+    use std::io::{Read, Write};
+    use std::net::{Shutdown, TcpListener, TcpStream};
+    let (service, _) = make();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let worker = std::thread::spawn(move || {
+        for _ in 0..2 {
+            let (stream, _) = listener.accept().unwrap();
+            service.accept(stream).unwrap();
+        }
+    });
+    for (id, command) in [
+        ("status-full", "=/>status"),
+        ("status-chat", "=/>status chat"),
+    ] {
+        let mut client = TcpStream::connect(addr).unwrap();
+        client.write_all(&signed(id, command)).unwrap();
+        client.shutdown(Shutdown::Write).unwrap();
+        let mut bytes = Vec::new();
+        client.read_to_end(&mut bytes).unwrap();
+        let response: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(response["outcome"], "applied");
+        let body = response["message"].as_str().unwrap();
+        assert!(body.contains("Estado del chat: BOT"));
+        if command == "=/>status" {
+            assert!(body.contains("Vault-Matter: No configurado"));
+            assert!(body.contains("Rango: user (efectivo; asignación no verificada)"));
+            assert!(body.contains("Antis: no disponibles"));
+        } else {
+            assert!(!body.contains("Vault-Matter:"));
+        }
+        assert_ne!(response["global_owner_verified"], true);
+    }
+    worker.join().unwrap();
+}

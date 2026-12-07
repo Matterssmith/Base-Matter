@@ -636,7 +636,7 @@ impl ControlDispatcher {
         }
     }
 
-    fn global_default_status(&self) -> &'static str {
+    pub(crate) fn global_default_status(&self) -> &'static str {
         match self.global_policy {
             GlobalPolicy::Configured(Some(true)) => {
                 "Predeterminado general de este proceso: ON. No representa una política central Vault."
