@@ -1055,6 +1055,18 @@ async fn handle(
     } else if from_me { lid.clone().unwrap_or_else(|| pn.clone()) } else { chat.clone() };
     if normal && !runtime_pause::paused(&config.session_db) {
         diagnostics.capture_cache.observe(&chat, &message);
+        // Observe incoming live messages before the Matter command filter.
+        // The automatic path never archives source, personal data or links.
+        if !from_me && !activation_pending {
+            if let Some(prepared) = capture::prepare_auto(&message) {
+                if let Some(key) = reaction_target(&message, &chat) {
+                    let _ = send_alert_reaction(messages, &chat, &key, capture::State::Detected.emoji(), None).await;
+                    let state = capture::save(config, prepared).unwrap_or(capture::State::Error);
+                    let _ = send_alert_reaction(messages, &chat, &key, state.emoji(), None).await;
+                    println!("MATTER_CAPTURE_AUTO_STATE={state:?}");
+                }
+            }
+        }
     }
     let Some(raw_text) = message_text(&message) else {
         return Ok(());

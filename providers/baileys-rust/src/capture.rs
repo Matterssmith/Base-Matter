@@ -250,6 +250,82 @@ impl State {
     }
 }
 
+// Automatic observations keep only bounded, non-executable metadata.
+// Menu listings are not source code. Never download their links or invoke commands.
+const MAX_MENU_TEXT: usize = 128 * 1024;
+const SAFE_COMMANDS: &str = "menu help h ayuda ping p pong status estado info infobot botinfo bots sockets lang language setlang setprefix prefix setmenu setstyle setbanner setbotname setname setcurrency currency profile perfil me level lvl rank welcome bienvenida bye despedida setwelcome setbye testwelcome testbye group grupo open abrir close cerrar kick sacar add invite promote demote warn unwarn mute unmute delete link revoke poll encuesta antilink antispam antiraid antimedia antitoxic onlyadmin tagall hidetag tag all todos admin admins infogroup infogrupo groupname groupdesc setgpp gstatus swgc tempmsg event evento fondo wallpaper daily weekly monthly work trabajar balance bank saldo deposit withdraw transfer inventory inventario adventure hunt mine gacha roll claim harem trade sell buy charinfo animeinfo sticker s brat emojimix toimg stickerpack stickerly image imagen hd upscale ocr pdf compress audio video shazam lyrics letra search yts ytsearch tiktoksearch spotifysearch pinterest githubsearch npmjs weather clima tiempo horario calcular cal suma resta multiplicar division chess ajedrez tictactoe hangman ahorcado rps ppt gameboy nes sega arcade mario tetris geometrydash ship top chiste chistes meme chat chatgpt gpt ia gemini deepseek claude grok code pairingcode serbot qr logout restart reload update filecheck locate system sys radar vitals report bug sug sandbox test eval setrole roles role setprimary delprimary resetprimary setbio setbirth setgenre setdesc marry divorce hug kiss wave smile laugh clap dance coffee";
+
+fn menu_features(text: &str) -> Option<BTreeSet<String>> {
+    if text.len() > MAX_MENU_TEXT || text.lines().count() < 2 { return None; }
+    let lower = text.to_lowercase();
+    let marker = ["menú", "menu", "comandos", "commands", "categoría", "categorias", "categorías"]
+        .iter().any(|s| lower.contains(s));
+    let mut names = BTreeSet::new();
+    let mut command_lines = 0usize;
+    let mut distinct = BTreeSet::new();
+    // A prefix after whitespace or menu punctuation, not a URL, domain or decimal.
+    for line in lower.lines() {
+        let mut chars = line.chars().peekable();
+        let mut previous = None;
+        let mut on_line = false;
+        while let Some(ch) = chars.next() {
+            let boundary = previous.map_or(true, |p: char| p.is_whitespace() || matches!(p, '*' | '_' | '\x60' | '›' | '•' | '»' | '(' | '[' | ':' | '➪' | '✎'));
+            if boundary && matches!(ch, '.' | '#' | '!' | '/') {
+                let mut name = String::new();
+                while chars.peek().is_some_and(|n| n.is_ascii_alphanumeric() || *n == '_' || *n == '-') {
+                    if name.len() < 33 { name.push(*chars.peek().unwrap()); }
+                    chars.next();
+                }
+                if (1..=32).contains(&name.len()) && name.as_bytes()[0].is_ascii_alphabetic()
+                    && !chars.peek().is_some_and(|n| matches!(*n, '.' | '/' | '@' | ':')) {
+                    on_line = true;
+                    if distinct.len() < 512 { distinct.insert(name.clone()); }
+                    if SAFE_COMMANDS.split_whitespace().any(|allowed| allowed == name.as_str()) {
+                        names.insert(format!("cmd:{name}"));
+                    }
+                }
+            }
+            previous = Some(ch);
+        }
+        if on_line { command_lines += 1; }
+    }
+    let linked_menu = marker && (lower.contains("https://") || lower.contains("http://"))
+        && ["comandos", "commands"].iter().any(|s| lower.contains(s))
+        && ["menú", "menu", "lista"].iter().any(|s| lower.contains(s));
+    let interactive_menu = lower.contains("mostrar comandos") && marker;
+    if !(marker && distinct.len() >= 2 && command_lines >= 2
+        || distinct.len() >= 5 && command_lines >= 4
+        || linked_menu || interactive_menu) { return None; }
+    names.insert("auto:menu".into());
+    if linked_menu { names.insert("menu:external-catalog".into()); }
+    if interactive_menu { names.insert("menu:interactive".into()); }
+    let band = match distinct.len() { 0 => "0", 1..=9 => "1-9", 10..=49 => "10-49", 50..=99 => "50-99", _ => "100+" };
+    names.insert(format!("menu:commands:{band}"));
+    Some(names)
+}
+
+pub fn prepare_auto(message: &WaMessage) -> Option<Prepared> {
+    let m = message.message.as_ref()?;
+    if restricted(m) { return None; }
+    if let Some(s) = shape(m) {
+        let partial = s.limited;
+        let mut features = s.fields.clone();
+        features.insert("auto:rich".into());
+        return Some(Prepared { original: Some(s), quoted: None, code: None, features, partial });
+    }
+    let text = m.conversation.as_deref().or_else(|| m.extended_text_message.as_ref().and_then(|e| e.text.as_deref()))?;
+    if text.trim_start().starts_with("=/>") { return None; }
+    let features = if let Some(features) = menu_features(text) { features }
+    else {
+        let code = code_from_quote(m).ok()?;
+        let mut features = code_features(&code);
+        if features.is_empty() { features.insert("code:syntax".into()); }
+        features.insert("auto:code".into());
+        features
+    };
+    Some(Prepared { original: None, quoted: None, code: None, features, partial: false })
+}
+
 pub fn is_capture(command: &str) -> bool {
     matches!(command.split_whitespace().collect::<Vec<_>>().as_slice(),
         ["=/>capture"] | ["=/>capture", "code"])
@@ -295,7 +371,10 @@ pub fn save(config: &Config, prepared: Prepared) -> Result<State> {
     let dir = directory(config)?;
     let records = load(&dir)?;
     let Prepared { original, quoted, code, features, partial } = prepared;
-    let fingerprint = hex::encode(Sha256::digest(serde_json::to_vec(&(&original, &quoted, &code))?));
+    let fingerprint_bytes = if features.iter().any(|f| f.starts_with("auto:")) {
+        serde_json::to_vec(&(&original, &quoted, &code, &features))?
+    } else { serde_json::to_vec(&(&original, &quoted, &code))? };
+    let fingerprint = hex::encode(Sha256::digest(fingerprint_bytes));
     if records.iter().any(|r| r.fingerprint == fingerprint) {
         return Ok(State::Notice);
     }
@@ -314,7 +393,7 @@ pub fn run_query(config: &Config, chat: &str, command: &str) -> Result<String> {
     let dir = directory(config)?;
     let records = load(&dir)?;
     match words.as_slice() {
-        ["=/>capture", "status"] => Ok(format!("Estado: Habilitado por defecto\nCaptura: respuesta explícita, Rich o código\nRegistros: {}/{}\nCache estructural: 120 / 15 min\nEjecución: deshabilitada\nAlmacenamiento: privado local", records.len(), LIMIT)),
+        ["=/>capture", "status"] => Ok(format!("Estado: Habilitado por defecto\nCaptura: automática de menús, Rich y rasgos de código; fuente solo por cita autorizada\nRegistros: {}/{}\nCache estructural: 120 / 15 min\nEjecución: deshabilitada\nAlmacenamiento: privado local", records.len(), LIMIT)),
         ["=/>capture", "list"] => {
             let ids = records.iter().take(16).map(|r|r.id.as_str()).collect::<Vec<_>>().join("\n");
             Ok(format!("Registros: {}\n{}\nPrimeros 16; contenido no mostrado.", records.len(), ids))
@@ -352,6 +431,22 @@ pub fn run_query(config: &Config, chat: &str, command: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn automatic_menus_are_metadata_only() {
+        let message = |s: &str| Message { conversation: Some(s.into()), ..Default::default() };
+        let aura = "┏━━〔 SYSTEM 〕━━⬣\n┃ ➪ \x60.ping\x60 › \x60.p\x60\n┃ ➪ \x60.menu\x60\n┃ ➪ \x60.crash\x60\n┃ ✦ https://private.example/path";
+        let features = menu_features(aura).unwrap();
+        assert!(features.contains("auto:menu"));
+        assert!(features.contains("cmd:ping"));
+        assert!(!features.iter().any(|x| x.contains("crash") || x.contains("private.example")));
+        assert!(menu_features("◈ menú\n◈ comandos\nhttps://example.com/media/menu").unwrap().contains("menu:external-catalog"));
+        assert!(menu_features("Menú principal\nToca Mostrar comandos").is_some());
+        assert!(menu_features("Comando desconocido. Usa *.help*").is_none());
+        assert!(menu_features(".menu").is_none());
+        assert!(code_from_quote(&message("const token = 'x';")).is_err());
+        let long = format!("menú\n{}\n*#ping • #p*\n*#help • #menu*", "\u{200e}".repeat(10000));
+        assert!(menu_features(&long).unwrap().contains("cmd:ping"));
+    }
     #[test]
     fn reaction_states_are_distinct() {
         assert_eq!(State::Detected.emoji(), "🔵");
