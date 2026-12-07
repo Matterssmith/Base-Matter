@@ -299,13 +299,10 @@ fn signed_owner_group_bot_controls_are_scoped_and_replayed_once() {
 }
 
 #[test]
-fn capture_status_aliases_work_with_socket_powered_off() {
+fn canonical_capture_status_works_with_socket_powered_off() {
     let (bridge, _) = fixture();
-    for (index, text) in ["=/>status capture", "=/>estado capture", "=/>capture status"]
-        .into_iter()
-        .enumerate()
     {
-        let mut query = frame(&format!("capture-off-{index}"), text);
+        let mut query = frame("capture-off", "=/>status capture");
         query.chat_jid = "120363555@g.us".into();
         sign(&mut query, &SECRET);
         assert_eq!(
@@ -316,6 +313,13 @@ fn capture_status_aliases_work_with_socket_powered_off() {
             })
         );
     }
+    let mut removed = frame("capture-removed", "=/>capture status");
+    removed.chat_jid = "120363555@g.us".into();
+    sign(&mut removed, &SECRET);
+    assert_eq!(
+        bridge.ingest(&removed).unwrap(),
+        WhatsAppBridgeOutcome::Dispatched(DispatchResult::Inactive)
+    );
     let mut query = frame("capture-public-off", "=/>status capture");
     query.chat_jid = "120363555@g.us".into();
     query.actor_id = "5215550000000@s.whatsapp.net".into();

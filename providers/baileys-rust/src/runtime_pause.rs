@@ -14,8 +14,7 @@ pub fn bare_status_request(text: &str) -> bool {
 
 pub fn status_request(text: &str) -> bool {
     matches!(text.split_whitespace().collect::<Vec<_>>().as_slice(),
-        ["=/>status" | "=/>estado"] | ["=/>status" | "=/>estado", "capture" | "chat" | "socket" | "global" | "mod" | "--global" | "--mod"]
-        | ["=/>capture", "status"])
+        ["=/>status" | "=/>estado"] | ["=/>status", "capture"] | ["=/>status" | "=/>estado", "chat" | "socket" | "global" | "mod" | "--global" | "--mod"])
 }
 
 pub fn allows_command(text: &str) -> bool {
@@ -66,10 +65,12 @@ mod tests {
         assert!(bare_status_request("=/>estado"));
         assert!(!bare_status_request("=/>status capture"));
         assert!(!bare_status_request("=/>capture status"));
+        assert!(!allows_command("=/>capture status"));
+        assert!(!allows_command("=/>estado capture"));
         for text in ["=/>start", "=/>stop", "=/>status", "=/>estado"] {
             assert!(allows_command(text));
         }
-        for text in ["=/>status capture", "=/>capture status", "=/>status --global", "=/>status --mod", "=/>status chat", "=/>status socket"] {
+        for text in ["=/>status capture", "=/>status --global", "=/>status --mod", "=/>status chat", "=/>status socket"] {
             assert!(allows_command(text));
         }
         for text in ["=/>ping", "=/>menu", "=/>eval", "=/>exec", "=/>execute", "=/>capture list", "=/>status unknown"] {

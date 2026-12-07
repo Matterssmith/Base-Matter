@@ -466,7 +466,7 @@ pub fn save(config: &Config, prepared: Prepared) -> Result<State> {
 
 pub fn is_status(command: &str) -> bool {
     matches!(command.split_whitespace().collect::<Vec<_>>().as_slice(),
-        ["=/>status" | "=/>estado", "capture"] | ["=/>capture", "status"])
+        ["=/>status", "capture"])
 }
 
 pub fn status_report(config: &Config, detailed: bool, suspended: bool) -> String {
@@ -589,8 +589,8 @@ mod tests {
     #[test]
     fn status_aliases_are_exact() {
         assert!(is_status("=/>status capture"));
-        assert!(is_status("=/>estado capture"));
-        assert!(is_status("=/>capture status"));
+        assert!(!is_status("=/>estado capture"));
+        assert!(!is_status("=/>capture status"));
         assert!(!is_status("=/>status capture --global"));
         assert!(!is_status("=/>capture list"));
     }

@@ -141,7 +141,7 @@ impl WhatsAppControlIpc {
                 || command == "capture-status"
                     && matches!(
                         frame.text.split_whitespace().collect::<Vec<_>>().as_slice(),
-                        ["=/>status" | "=/>estado", "capture"] | ["=/>capture", "status"]
+                        ["=/>status", "capture"]
                     )
                     && matches!(
                         output.as_str(),

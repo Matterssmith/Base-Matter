@@ -630,7 +630,7 @@ impl WhatsAppControlBridge {
         // A group response never contains sensitive research diagnostics.
         let capture_status = matches!(
             frame.text.split_whitespace().collect::<Vec<_>>().as_slice(),
-            ["=/>status" | "=/>estado", "capture"] | ["=/>capture", "status"]
+            ["=/>status", "capture"]
         );
         if capture_status {
             let principal = if is_owner {

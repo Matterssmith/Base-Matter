@@ -62,7 +62,7 @@ fn describe(text: &str) -> Option<HelpContext> {
         ["=/>update"] => ("=/>update", "Descarga y verifica una revisión de alpha. Con restart automático y una revisión pendiente, reinicia conservando la sesión; si falla, mantiene la versión activa."),
         ["=/>restart"] => ("=/>restart", "Reinicia el runtime y activa la revisión verificada preparada, conservando la sesión."),
         ["=/>reload"] => ("=/>reload", "Reconecta el socket actual sin activar un binario diferente."),
-        ["=/>status" | "=/>estado", "capture"] | ["=/>capture", "status"] => ("=/>status", "Estado de Capture; diagnóstico detallado solo al Owner global verificado por privado."),
+        ["=/>status", "capture"] => ("=/>status", "Estado de Capture; diagnóstico detallado solo al Owner global verificado por privado."),
         ["=/>status" | "=/>estado", "--mod" | "mod" | "socket"] => ("=/>status", "Consulta el estado del socket actual, sujeto a permisos."),
         ["=/>status" | "=/>estado", "--global" | "global"] => ("=/>status", "Consulta el estado general disponible; no modifica la configuración."),
         ["=/>status" | "=/>estado"] | ["=/>status" | "=/>estado", "chat"] => ("=/>status", "Consulta el estado del chat actual."),

@@ -510,7 +510,8 @@ impl Config {
             ["=/>ping"]
             | ["=/>status" | "=/>estado"]
             | ["=/>status" | "=/>estado", "--mod"]
-            | ["=/>status" | "=/>estado", "--global" | "global" | "chat" | "socket" | "mod" | "capture"]
+            | ["=/>status" | "=/>estado", "--global" | "global" | "chat" | "socket" | "mod"]
+            | ["=/>status", "capture"]
             | ["=/>menu" | "=/>menú"]
             | ["=/>bot"]
             | ["=/>credits" | "=/>creditos" | "=/>créditos"] => true,
