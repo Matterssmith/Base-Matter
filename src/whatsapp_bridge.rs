@@ -630,8 +630,11 @@ impl WhatsAppControlBridge {
         // The signed command contains no captured data.
         if frame.text.split_whitespace().next() == Some("=/>capture") {
             let words: Vec<_> = frame.text.split_whitespace().collect();
-            let valid_id = |id: &str| id.len() == 20 && id.starts_with("CAP-")
-                && id[4..].bytes().all(|b| b.is_ascii_hexdigit());
+            let valid_id = |id: &str| {
+                id.len() == 20
+                    && id.starts_with("CAP-")
+                    && id[4..].bytes().all(|b| b.is_ascii_hexdigit())
+            };
             let allowed = match words.as_slice() {
                 ["=/>capture"] | ["=/>capture", "code"] => true,
                 ["=/>capture", "list" | "analyze" | "compare"] => group_id.is_none(),
@@ -641,16 +644,27 @@ impl WhatsAppControlBridge {
             if !allowed {
                 bail!("Invalid capture request or private chat required");
             }
-            let principal = if is_owner { self.config.owner_jid.as_str() } else { frame.actor_id.as_str() };
-            self.global_vault.as_ref().ok_or_else(|| anyhow!("Vault capture authority unavailable"))?
+            let principal = if is_owner {
+                self.config.owner_jid.as_str()
+            } else {
+                frame.actor_id.as_str()
+            };
+            self.global_vault
+                .as_ref()
+                .ok_or_else(|| anyhow!("Vault capture authority unavailable"))?
                 .require_primary_owner(principal)?;
-            if !self.replay.claim("whatsapp", &self.config.socket_id, &frame.message_id)? {
+            if !self
+                .replay
+                .claim("whatsapp", &self.config.socket_id, &frame.message_id)?
+            {
                 return Ok(WhatsAppBridgeOutcome::Duplicate);
             }
-            return Ok(WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension {
-                command: "capture".into(),
-                output: "MATTER_CAPTURE_PRIMARY_AUTHORIZED_V1".into(),
-            }));
+            return Ok(WhatsAppBridgeOutcome::Dispatched(
+                DispatchResult::Extension {
+                    command: "capture".into(),
+                    output: "MATTER_CAPTURE_PRIMARY_AUTHORIZED_V1".into(),
+                },
+            ));
         }
         // Eval accepts a global owner or an authenticated co-owner in this
         // chat's role scope. Exec requires verified global ownership.
