@@ -1346,6 +1346,11 @@ async fn handle(
             }
         }
     }
+    // Bare unquoted Capture is help, not a primary-owner archival request.
+    if normal && replay.is_none() && frame.text.trim() == "=/>capture" && !capture::has_quote(&message) {
+        frame.text = "=/>capture help".to_owned();
+        frame.signature = matter_baileys_rust::control::sign_frame(&frame, &config.bridge_key)?;
+    }
     let trace = console::Trace::new(received_at);
     let key = reaction_target(&message, &chat);
     let mut global_owner = false;
@@ -1360,6 +1365,10 @@ async fn handle(
             let ipc_elapsed_on_error = ipc_started.elapsed().as_millis();
             // No text fallback or status disclosure before Capture authorization.
             if frame.text.split_whitespace().next() == Some("=/>capture") || capture::is_status(&frame.text) {
+                if frame.text.split_whitespace().next() == Some("=/>capture")
+                    && (!capture::is_capture(&frame.text) || capture::is_help(&frame.text, capture::has_quote(&message))) {
+                    let _ = report_text(messages, &chat, "Capture", "Estado: Bloqueado\nMotivo: autorización de Vault-Matter o controlador no disponible.\nNo se mostró contenido.", false).await;
+                }
                 return Err(error);
             }
             if normal && matches!(frame.text.trim(), "=/>update" | "=/>restart" | "=/>reload") {

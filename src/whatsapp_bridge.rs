@@ -766,8 +766,9 @@ impl WhatsAppControlBridge {
                 ["=/>capture", "list", page] => {
                     page.parse::<usize>().is_ok_and(|n| (1..=128).contains(&n))
                 }
-                ["=/>capture", "info" | "test" | "analyze" | "delete" | "show", id] => valid_id(id),
-                ["=/>capture", "show", id, page] => {
+                ["=/>capture", "info" | "test" | "analyze" | "delete" | "show" | "source", id] => valid_id(id),
+                ["=/>capture", "search", terms @ ..] => !terms.is_empty() && terms.len() <= 5 && terms.iter().all(|term| term.len() <= 48 && term.chars().all(|c| c.is_alphanumeric() || c == '-' || c == '_')),
+                ["=/>capture", "show" | "source", id, page] => {
                     valid_id(id) && page.parse::<usize>().is_ok_and(|n| (1..=128).contains(&n))
                 }
                 ["=/>capture", "compare", a, b] => valid_id(a) && valid_id(b),
@@ -789,7 +790,8 @@ impl WhatsAppControlBridge {
                 words.as_slice(),
                 ["=/>capture", "help" | "list" | "analyze" | "compare"]
                     | ["=/>capture", "list", _]
-                    | ["=/>capture", "info" | "test" | "analyze", _]
+                    | ["=/>capture", "info" | "test" | "analyze" | "show", _]
+                    | ["=/>capture", "search", ..]
                     | ["=/>capture", "compare", _, _]
             ) {
                 vault.require_global_owner(principal)?;

@@ -117,10 +117,87 @@ struct Record {
     features: BTreeSet<String>,
 }
 
+// Fixed semantic labels: only positive evidence is retained; never copy code,
+// user names, comments or strings into the public report.
+const FUNCTIONS: &[(&str, &str, &[&str], &[&str])] = &[
+    ("group-status", "Publicar estados de grupo", &["gstatus", "swgc"], &["groupstatusmessage", "group_status_message", "groupstatusproducer", "group_status_producer", "groupstatus", "group_status", "channel_status_producer", "status@g.us"]),
+    ("chat-wallpaper", "Cambiar fondo del chat", &["wallpaper", "fondo", "setwallpaper", "setfondo"], &["setchatwallpaper", "set_chat_wallpaper", "chatwallpaper", "chat_wallpaper", "wallpapersettings", "setwallpaper"]),
+    ("welcome", "Configurar bienvenida", &["welcome", "bienvenida", "setwelcome", "testwelcome"], &["setwelcome", "testwelcome", "welcome_message", "welcomemessage"]),
+    ("goodbye", "Configurar despedida", &["bye", "despedida", "setbye", "testbye"], &["setbye", "testbye", "goodbye_message", "goodbyemessage"]),
+    ("group-moderation", "Moderar participantes", &["kick", "sacar", "add", "promote", "demote", "warn", "unwarn", "mute", "unmute"], &["groupparticipantsupdate", "group_participants_update"]),
+    ("group-settings", "Cambiar configuración del grupo", &["open", "abrir", "close", "cerrar", "groupname", "groupdesc", "setgpp"], &["groupsettingupdate", "group_setting_update", "groupupdatesubject", "groupupdatedescription"]),
+    ("anti-link", "Detectar enlaces del grupo", &["antilink", "antispam", "antiraid"], &["antilink", "anti_link"]),
+    ("mentions", "Mencionar participantes", &["tagall", "hidetag", "todos", "tag"], &["mentionedjid", "mentioned_jid", "tagall", "hidetag"]),
+    ("interactive", "Enviar botones y listas interactivas", &["menu", "help"], &["interactive_message", "interactivemessage", "buttonsmessage", "nativeflowmessage", "native_flow_message"]),
+    ("rich-html", "Enviar HTML Rich", &[], &["airich", "foahtmlprimitivedemo", "genaiaeacdsnwhtmlprimitive", "add_html_section"]),
+    ("rich-screen", "Mostrar pantallas embebidas", &[], &["embedded_screens", "embeddedscreens"]),
+    ("pairing", "Vincular dispositivos por código", &["pairingcode", "serbot"], &["requestpairingcode", "request_pairing_code"]),
+    ("media-download", "Descargar multimedia", &["ytdl", "ytsearch", "tiktoksearch", "spotifysearch", "pinterest"], &["downloadmediamessage", "download_media_message", "ytdl-core"]),
+    ("stickers", "Crear o enviar stickers", &["sticker", "s", "stickerpack", "brat", "emojimix"], &["sendsticker", "sticker_message", "stickermessage"]),
+    ("profile", "Consultar perfil de usuario", &["profile", "perfil", "me"], &["profilepictureurl", "profile_picture_url"]),
+    ("latency", "Medir latencia del bot", &["ping", "pong"], &["ping_ms", "pingms"]),
+    ("eval", "Evaluar código", &["eval"], &["eval_reply_command", "evalcommand"]),
+];
+
+fn semantic_code_features(code: &str) -> BTreeSet<String> {
+    let lower = code.to_ascii_lowercase();
+    FUNCTIONS.iter().filter(|(_, _, _, patterns)| patterns.iter().any(|p| lower.contains(p)))
+        .map(|(key, _, _, _)| format!("function:{key}")).collect()
+}
+
+fn semantic_labels(record: &Record) -> Vec<(&'static str, &'static str)> {
+    let code = record.code.as_deref().map(semantic_code_features).unwrap_or_default();
+    let mut labels = Vec::new();
+    for &(key, label, commands, patterns) in FUNCTIONS {
+        let feature = format!("function:{key}");
+        let static_match = record.features.contains(&feature) || code.contains(&feature)
+            || record.features.iter().any(|f| patterns.iter().any(|p| f.eq_ignore_ascii_case(p)));
+        let menu_match = commands.iter().any(|cmd| record.features.contains(&format!("cmd:{cmd}")));
+        if static_match {
+            labels.push((label, "Indicios técnicos"));
+        } else if menu_match {
+            labels.push((label, "Anunciada en menú"));
+        }
+    }
+    labels
+}
+
+fn record_title(record: &Record) -> String {
+    let labels = semantic_labels(record);
+    if !labels.is_empty() {
+        let mut title = labels.iter().take(2).map(|(label, _)| *label).collect::<Vec<_>>().join(" / ");
+        if labels.len() > 2 { title.push_str(&format!(" (+{})", labels.len()-2)); }
+        return title;
+    }
+    if record.features.contains("auto:menu") { "Menú: funciones no identificadas".into() }
+    else if record.features.contains("richResponseMessage") { "Mensaje Rich: función no identificada".into() }
+    else if record.code.is_some() || record.features.contains("auto:code") { "Código: función no identificada".into() }
+    else { "Salida de bot: función no identificada".into() }
+}
+
+fn record_summary(record: &Record) -> String {
+    let labels = semantic_labels(record);
+    let functions = if labels.is_empty() { "No identificada con los datos disponibles".into() }
+        else { labels.iter().map(|(label, evidence)| format!("{label} · {evidence}")).collect::<Vec<_>>().join("\n") };
+    let kind = if record.code.is_some() { "Sí" } else { "No; solo perfil técnico" };
+    format!("ID: {}\nNombre: {}\nFunciones detectadas:\n{functions}\nCódigo archivado: {kind}\nVerificación funcional: no realizada", record.id, record_title(record))
+}
+
+fn search_record(record: &Record, terms: &[&str]) -> bool {
+    let normalize = |s: &str| s.to_lowercase().replace('á', "a").replace('é', "e").replace('í', "i").replace('ó', "o").replace('ú', "u");
+    let mut haystack = record_title(record);
+    for (label, _) in semantic_labels(record) { haystack.push(' '); haystack.push_str(label); }
+    for feature in &record.features { haystack.push(' '); haystack.push_str(feature); }
+    let haystack = normalize(&haystack);
+    terms.iter().all(|term| haystack.contains(&normalize(term)))
+}
+
 fn code_features(code: &str) -> BTreeSet<String> {
     let lower = code.to_ascii_lowercase();
-    ["html", "<style", "<script", "airich", "richresponse", "embedded_screens", "unifiedresponse", "serde_json", "relaymessage", "send_message", "fn ", "function ", "const ", "import ", "async ", "let ", "def ", "func ", "class ", "package ", "return ", "console.log(", "print(", "println!(", "fmt.print", "cargo ", "npm ", "select ", "=>", "pub struct", "impl ", "#include", "using ", "export ", "require(", "document.", "window."]
-        .into_iter().filter(|feature| lower.contains(feature)).map(str::to_owned).collect()
+    let mut features: BTreeSet<String> = ["html", "<style", "<script", "airich", "richresponse", "embedded_screens", "unifiedresponse", "serde_json", "relaymessage", "send_message", "fn ", "function ", "const ", "import ", "async ", "let ", "def ", "func ", "class ", "package ", "return ", "console.log(", "print(", "println!(", "fmt.print", "cargo ", "npm ", "select ", "=>", "pub struct", "impl ", "#include", "using ", "export ", "require(", "document.", "window."]
+        .into_iter().filter(|feature| lower.contains(feature)).map(str::to_owned).collect();
+    features.extend(semantic_code_features(code));
+    features
 }
 
 // The reply is the explicit archival request; default mode recognizes code
@@ -255,7 +332,7 @@ impl State {
 // Automatic observations keep only bounded, non-executable metadata.
 // Menu listings are not source code. Never download their links or invoke commands.
 const MAX_MENU_TEXT: usize = 128 * 1024;
-const SAFE_COMMANDS: &str = "menu help h ayuda ping p pong status estado info infobot botinfo bots sockets lang language setlang setprefix prefix setmenu setstyle setbanner setbotname setname setcurrency currency profile perfil me level lvl rank welcome bienvenida bye despedida setwelcome setbye testwelcome testbye group grupo open abrir close cerrar kick sacar add invite promote demote warn unwarn mute unmute delete link revoke poll encuesta antilink antispam antiraid antimedia antitoxic onlyadmin tagall hidetag tag all todos admin admins infogroup infogrupo groupname groupdesc setgpp gstatus swgc tempmsg event evento fondo wallpaper daily weekly monthly work trabajar balance bank saldo deposit withdraw transfer inventory inventario adventure hunt mine gacha roll claim harem trade sell buy charinfo animeinfo sticker s brat emojimix toimg stickerpack stickerly image imagen hd upscale ocr pdf compress audio video shazam lyrics letra search yts ytsearch tiktoksearch spotifysearch pinterest githubsearch npmjs weather clima tiempo horario calcular cal suma resta multiplicar division chess ajedrez tictactoe hangman ahorcado rps ppt gameboy nes sega arcade mario tetris geometrydash ship top chiste chistes meme chat chatgpt gpt ia gemini deepseek claude grok code pairingcode serbot qr logout restart reload update filecheck locate system sys radar vitals report bug sug sandbox test eval setrole roles role setprimary delprimary resetprimary setbio setbirth setgenre setdesc marry divorce hug kiss wave smile laugh clap dance coffee";
+const SAFE_COMMANDS: &str = "menu help h ayuda ping p pong status estado info infobot botinfo bots sockets lang language setlang setprefix prefix setmenu setstyle setbanner setbotname setname setcurrency currency profile perfil me level lvl rank welcome bienvenida bye despedida setwelcome setbye testwelcome testbye group grupo open abrir close cerrar kick sacar add invite promote demote warn unwarn mute unmute delete link revoke poll encuesta antilink antispam antiraid antimedia antitoxic onlyadmin tagall hidetag tag all todos admin admins infogroup infogrupo groupname groupdesc setgpp gstatus swgc tempmsg event evento fondo wallpaper setwallpaper setfondo daily weekly monthly work trabajar balance bank saldo deposit withdraw transfer inventory inventario adventure hunt mine gacha roll claim harem trade sell buy charinfo animeinfo sticker s brat emojimix toimg stickerpack stickerly image imagen hd upscale ocr pdf compress audio video shazam lyrics letra search yts ytsearch tiktoksearch spotifysearch pinterest githubsearch npmjs weather clima tiempo horario calcular cal suma resta multiplicar division chess ajedrez tictactoe hangman ahorcado rps ppt gameboy nes sega arcade mario tetris geometrydash ship top chiste chistes meme chat chatgpt gpt ia gemini deepseek claude grok code pairingcode serbot qr logout restart reload update filecheck locate system sys radar vitals report bug sug sandbox test eval setrole roles role setprimary delprimary resetprimary setbio setbirth setgenre setdesc marry divorce hug kiss wave smile laugh clap dance coffee";
 
 fn menu_features(text: &str) -> Option<BTreeSet<String>> {
     if text.len() > MAX_MENU_TEXT || text.lines().count() < 2 { return None; }
@@ -435,7 +512,7 @@ pub fn is_help(command: &str, quoted: bool) -> bool {
     }
 }
 
-const CAPTURE_HELP: &str = "Modo: Automático, reacciones silenciosas\n=/>status capture — estado\n=/>capture — ayuda o captura al responder\n=/>capture code — responder a código autorizado\n=/>capture list [página] — registros\n=/>capture analyze [CAP-ID] — análisis\n=/>capture compare [CAP-ID CAP-ID] — similitud\n=/>capture info CAP-ID — metadatos\n=/>capture test CAP-ID — prueba estática\n=/>capture show CAP-ID [página] — fuente autorizada del mismo chat (Owner principal)\n=/>capture delete CAP-ID — borrar (Owner principal)\nConsultas: grupos y privados; solo show muestra fuente.";
+const CAPTURE_HELP: &str = "Modo: Automático, reacciones silenciosas\n=/>status capture — estado\n=/>capture — ayuda o captura al responder\n=/>capture code — responder a código autorizado\n=/>capture list [página] — nombres y registros\n=/>capture search PALABRAS — buscar funciones\n=/>capture analyze [CAP-ID] — análisis\n=/>capture compare [CAP-ID CAP-ID] — similitud\n=/>capture info CAP-ID — metadatos\n=/>capture test CAP-ID — prueba estática\n=/>capture show CAP-ID — descripción de funciones\n=/>capture source CAP-ID [página] — fuente autorizada del mismo chat (Owner principal)\n=/>capture delete CAP-ID — borrar (Owner principal)\nConsultas: grupos y privados; solo source muestra fuente.";
 
 pub struct Prepared {
     original: Option<Shape>,
@@ -576,7 +653,7 @@ fn source_pages(source: &str) -> Vec<&str> {
 }
 
 pub fn is_source_query(command: &str) -> bool {
-    command.split_whitespace().nth(1) == Some("show")
+    matches!(command.split_whitespace().collect::<Vec<_>>().as_slice(), ["=/>capture", "source", ..] | ["=/>capture", "show", _, _])
 }
 
 fn source_view(record: &Record, chat: &str, page: usize) -> Result<String> {
@@ -608,12 +685,18 @@ pub fn run_query(config: &Config, chat: &str, command: &str) -> Result<String> {
             let pages = records.len().div_ceil(16).max(1);
             if page > pages { bail!("Invalid capture page"); }
             let ids = records.iter().skip((page-1)*16).take(16).map(|r| {
-                format!("{} · {}", r.id, if r.code.is_some() { "Código" } else { "Perfil técnico" })
+                format!("{} · {}\n{}", r.id, if r.code.is_some() { "Código" } else { "Perfil" }, record_title(r))
             }).collect::<Vec<_>>().join("\n");
             Ok(format!("Registros: {}\nPágina: {page}/{pages}\n{}\nContenido no mostrado.", records.len(), if ids.is_empty() { "Sin registros" } else { &ids }))
         }
-        ["=/>capture", "show", id] | ["=/>capture", "show", id, _] => {
+        ["=/>capture", "show", id] => Ok(record_summary(find_record(&records, id)?)),
+        ["=/>capture", "source", id] | ["=/>capture", "source", id, _] | ["=/>capture", "show", id, _] => {
             source_view(find_record(&records, id)?, chat, page_number(words.get(3))?)
+        }
+        ["=/>capture", "search", terms @ ..] if !terms.is_empty() && terms.len() <= 5 => {
+            let found: Vec<_> = records.iter().filter(|r| search_record(r, terms)).collect();
+            let rows = found.iter().take(16).map(|r| format!("{} · {}", r.id, record_title(r))).collect::<Vec<_>>().join("\n");
+            Ok(format!("Coincidencias: {}\n{}\n{}", found.len(), if rows.is_empty() { "Sin coincidencias" } else { &rows }, if found.len() > 16 { "Primeras 16; afina las palabras." } else { "Contenido no mostrado." }))
         }
         ["=/>capture", "compare", left, right] => {
             let a = find_record(&records, left)?;
@@ -642,7 +725,7 @@ pub fn run_query(config: &Config, chat: &str, command: &str) -> Result<String> {
                 (Some(a),Some(b)) if !a.limited && !b.limited => format!("{}",a.fields.symmetric_difference(&b.fields).count()),
                 _ => "no comparables".into(),
             };
-            Ok(format!("ID: {}\nRasgos: {}\nInventario: {}\nDiferencias original/cita: {differences}\nCódigo archivado: {}\nPrueba: estática; ejecución no realizada",r.id,r.features.len(),bounded_labels(&r.features),if r.code.is_some() { "Sí" } else { "No" }))
+            Ok(format!("{}\nRasgos: {}\nInventario: {}\nDiferencias original/cita: {differences}\nPrueba: estática; ejecución no realizada",record_summary(r),r.features.len(),bounded_labels(&r.features)))
         }
         ["=/>capture", "delete", id] if valid_id(id) => {
             let r = find_record(&records, id)?;
@@ -777,6 +860,21 @@ mod tests {
         assert!(!serde_json::to_string(&s).unwrap().contains("PRIVATE_TEXT"));
         assert!(shape(&Message { view_once_message: Some(Default::default()), ..Default::default() }).is_none());
     }
+    #[test]
+    fn names_distinguish_menu_claims_from_static_evidence() {
+        let mut r = Record { version: 1, id: "CAP-0123456789ABCDEF".into(), fingerprint: String::new(), original: None, quoted: None, code: None, source_scope: None, features: ["cmd:gstatus".into(), "cmd:wallpaper".into()].into_iter().collect() };
+        assert!(record_title(&r).contains("Publicar estados de grupo"));
+        assert!(record_title(&r).contains("Cambiar fondo del chat"));
+        assert!(record_summary(&r).contains("Anunciada en menú"));
+        assert!(search_record(&r, &["fondo", "chat"]));
+        r.features.clear();
+        r.features.extend(semantic_code_features("await sock.relayMessage(jid, {groupStatusMessage: data});"));
+        assert!(record_summary(&r).contains("Indicios técnicos"));
+        assert!(!record_summary(&r).contains("relayMessage"));
+        r.features.clear();
+        assert!(record_title(&r).contains("no identificada"));
+    }
+
     #[test]
     fn explicit_text_rejects_secret_and_noncode() {
         let message = |s: &str| Message { conversation: Some(s.into()), ..Default::default() };
