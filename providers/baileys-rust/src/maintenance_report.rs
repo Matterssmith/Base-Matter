@@ -31,6 +31,37 @@ pub fn styled(title: &str, body: &str, plain: bool) -> Result<String> {
     styled_sections(&[(title, body)], plain)
 }
 
+/// Milestones describe preparation only, not bytes downloaded, Cargo units
+/// or successful activation. Never infer completion from elapsed time.
+pub const UPDATE_PROGRESS_INTERVAL_SECS: u64 = 1;
+
+pub fn update_phase_percent(phase: &str) -> Option<u8> {
+    match phase {
+        "PREFLIGHT" => Some(0),
+        "FETCH" => Some(20),
+        "BUILD" => Some(40),
+        "SNAPSHOT" => Some(80),
+        "VERIFIED" => Some(90),
+        _ => None,
+    }
+}
+
+pub fn update_progress_bar(percent: u8) -> String {
+    let percent = percent.min(100);
+    let filled = usize::from(percent / 10);
+    format!("Preparación: [{}{}] {percent}%", "█".repeat(filled), "░".repeat(10 - filled))
+}
+
+pub fn update_failure_percent(phase: &str) -> u8 {
+    match phase {
+        "Git / descarga" => 20,
+        "Pruebas / compilación" => 40,
+        "Integridad / snapshot" => 80,
+        "Preparación / activación" => 80,
+        _ => 0,
+    }
+}
+
 pub fn update_progress(active: &str, policy: &str, phase: &str, elapsed_ms: u64) -> Result<String> {
     let (stage, compile, verification) = match phase {
         "PREFLIGHT" => ("Comprobando checkout", "pendiente", "pendiente"),
@@ -40,7 +71,10 @@ pub fn update_progress(active: &str, policy: &str, phase: &str, elapsed_ms: u64)
         "VERIFIED" => ("Preparando informe de activación", "verificada", "OK"),
         _ => ("Preparando actualización", "pendiente", "pendiente"),
     };
-    let body = format!("Estado: Actualizando\nVersión en ejecución: {active}\nEtapa: {stage}\nCompilación: {compile}\nSesión: conservada\nDuración: {:.1}s\nBot: Activo", elapsed_ms as f64 / 1000.0);
+    let bar = update_progress_bar(update_phase_percent(phase).unwrap_or(0));
+    let frames = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+    let spinner = frames[((elapsed_ms / (UPDATE_PROGRESS_INTERVAL_SECS * 1000)) % frames.len() as u64) as usize];
+    let body = format!("Estado: Actualizando\n{bar} {spinner}\nVersión en ejecución: {active}\nEtapa: {stage}\nCompilación: {compile}\nSesión: conservada\nDuración: {:.1}s\nBot: Activo", elapsed_ms as f64 / 1000.0);
     let action = match policy {
         "restart" => UpdateAction::Restart("Estado: Pendiente de verificación\nActivación: no iniciada".into()),
         "reload" => UpdateAction::Reload("Estado: Pendiente de verificación\nActivación: no iniciada".into()),
@@ -51,7 +85,8 @@ pub fn update_progress(active: &str, policy: &str, phase: &str, elapsed_ms: u64)
 
 /// The start notice contains only facts known before staging begins.
 pub fn update_start(active: &str, policy: &str) -> Result<String> {
-    let body = format!("Estado: Actualizando\nVersión: {active} → pendiente\nCommits aplicados: Pendiente\nArchivos modificados: Pendiente\nVersión en ejecución: {active}\nCompilación: pendiente\nSesión: conservada\nCambios (máx. 5):\n• Buscando cambios\nDuración: en curso\nBot: Activo");
+    let bar = update_progress_bar(0);
+    let body = format!("Estado: Actualizando\n{bar}\nVersión: {active} → pendiente\nCommits aplicados: Pendiente\nArchivos modificados: Pendiente\nVersión en ejecución: {active}\nCompilación: pendiente\nSesión: conservada\nCambios (máx. 5):\n• Buscando cambios\nDuración: en curso\nBot: Activo");
     let action = match policy {
         "restart" => UpdateAction::Restart(format!("Estado: Pendiente de verificación\nVersión anterior: {active}\nVersión preparada: pendiente\nSesión: conservada.\nActivación: no iniciada")),
         "reload" => UpdateAction::Reload(format!("Estado: Pendiente de verificación\nÁmbito: socket actual\nVersión activa: {active}\nSesión: conservada.")),
@@ -282,6 +317,29 @@ pub fn set_update(session: &Path, command: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn update_progress_uses_bounded_milestones() {
+        let phases = ["PREFLIGHT", "FETCH", "BUILD", "SNAPSHOT", "VERIFIED"];
+        let expected = [0, 20, 40, 80, 90];
+        for (phase, percent) in phases.into_iter().zip(expected) {
+            assert_eq!(update_phase_percent(phase), Some(percent));
+            let report = update_progress("123abcd", "manual", phase, 1000).unwrap();
+            assert!(report.contains(&update_progress_bar(percent)));
+            assert!(!report.contains("100%"));
+        }
+        assert_eq!(update_phase_percent("untrusted"), None);
+        assert_eq!(update_progress_bar(40), "Preparación: [████░░░░░░] 40%");
+        assert_eq!(update_progress_bar(100), "Preparación: [██████████] 100%");
+        assert_eq!(update_failure_percent("Pruebas / compilación"), 40);
+        assert_eq!(update_failure_percent("Integridad / snapshot"), 80);
+        assert!(update_start("123abcd", "manual").unwrap().contains(&update_progress_bar(0)));
+        assert_eq!(UPDATE_PROGRESS_INTERVAL_SECS, 1);
+        let first = update_progress("123abcd", "manual", "BUILD", 1000).unwrap();
+        let next = update_progress("123abcd", "manual", "BUILD", 2000).unwrap();
+        assert!(first.contains("⠙"));
+        assert!(next.contains("⠹"));
+    }
+
     #[test]
     fn update_start_is_styled_and_does_not_claim_completion() {
         let start = update_start("123abcd", "restart").unwrap();

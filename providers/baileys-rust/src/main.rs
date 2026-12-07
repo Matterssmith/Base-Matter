@@ -412,6 +412,7 @@ struct UpdateJob {
     notice: live_progress::Notice,
     task: tokio::task::JoinHandle<Result<UpdateReport>>,
     phase: PathBuf,
+    last_phase: String,
     policy: String,
     started: std::time::SystemTime,
 }
@@ -835,7 +836,7 @@ async fn authorize_activation(messages: &MessagesSocket, config: &Config, pendin
     code
 }
 
-async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: MaintenanceTarget, mut notice: live_progress::Notice, result: Result<UpdateReport>) -> Option<PendingActivation> {
+async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: MaintenanceTarget, mut notice: live_progress::Notice, result: Result<UpdateReport>, last_phase: &str) -> Option<PendingActivation> {
     let active = active_revision();
     let mut activate = 0;
     let mut deferred_body = None;
@@ -864,6 +865,7 @@ async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: M
             };
             let mut lines = vec![
                 format!("Estado: {}", if report.commits > 0 { "Código actualizado" } else if pending { "Sin actualizaciones" } else { "Actualizado" }),
+                maintenance_report::update_progress_bar(100),
                 format!("Versión: {} → {}", short_revision(&report.before), short_revision(&report.after)),
                 format!("Commits aplicados: {}", report.commits),
                 format!("Archivos modificados: {}", report.files),
@@ -887,6 +889,7 @@ async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: M
             let phase = failure.map(|failure| failure.phase).unwrap_or("Preflight / verificación");
             let mut lines = vec![
                 "Estado: Fallido".to_owned(),
+                format!("{} · interrumpida", maintenance_report::update_progress_bar(maintenance_report::update_phase_percent(last_phase).unwrap_or(0).max(maintenance_report::update_failure_percent(phase)))),
                 "Recuperación: versión activa conservada".to_owned(),
                 "Sesión: conservada".to_owned(),
                 format!("Versión activa: {}", short_revision(&active)),
@@ -1389,7 +1392,7 @@ async fn handle(
                 let phase = maintenance_dir(config)?.join("update.phase");
                 let started = std::time::SystemTime::now();
                 let task = tokio::task::spawn_blocking(move || stage_update(root));
-                *update = Some(UpdateJob { target, notice, task, phase, policy, started });
+                *update = Some(UpdateJob { target, notice, task, phase, last_phase: String::new(), policy, started });
             } else {
                 request_maintenance(config, &target)?;
                 let (title, body, code) = if operation == "reload" {
@@ -1784,7 +1787,7 @@ async fn run() -> Result<u8> {
         tokio::time::Instant::now() + Duration::from_secs(30), Duration::from_secs(30));
     health_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut health_failures = 0u8;
-    let mut progress_tick = tokio::time::interval(Duration::from_secs(4));
+    let mut progress_tick = tokio::time::interval(Duration::from_secs(maintenance_report::UPDATE_PROGRESS_INTERVAL_SECS));
     progress_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     let mut developer_tick = tokio::time::interval(Duration::from_secs(1));
     developer_tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -1848,7 +1851,12 @@ async fn run() -> Result<u8> {
                             .filter(|modified| *modified >= job.started)
                             .and_then(|_| std::fs::read_to_string(&job.phase).ok())
                             .unwrap_or_default();
-                        if let Ok(body) = maintenance_report::update_progress(short_revision(&job.target.previous), &job.policy, phase.trim(), unix_ms().saturating_sub(job.target.started_ms)) {
+                        // A transient empty phase file must not rewind a live progress bar.
+                        if maintenance_report::update_phase_percent(phase.trim()).is_some_and(|percent|
+                            percent >= maintenance_report::update_phase_percent(&job.last_phase).unwrap_or(0)) {
+                            job.last_phase = phase.trim().to_owned();
+                        }
+                        if let Ok(body) = maintenance_report::update_progress(short_revision(&job.target.previous), &job.policy, &job.last_phase, unix_ms().saturating_sub(job.target.started_ms)) {
                             let _ = job.notice.publish(&messages, &job.target.chat, &body, "=/>update", false).await;
                         }
                     }
@@ -1873,7 +1881,7 @@ async fn run() -> Result<u8> {
                 } => {
                     if let Some(job) = update_job.take() {
                         let result = finished.unwrap_or_else(|_| Err(anyhow!("Update worker failed")));
-                        pending_activation = finish_update(&messages, &config, job.target, job.notice, result).await;
+                        pending_activation = finish_update(&messages, &config, job.target, job.notice, result, &job.last_phase).await;
                     }
                 }
                 _ = async {
