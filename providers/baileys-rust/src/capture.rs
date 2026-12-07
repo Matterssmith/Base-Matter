@@ -304,6 +304,58 @@ fn menu_features(text: &str) -> Option<BTreeSet<String>> {
     Some(names)
 }
 
+// Bot recognition is a short-lived, chat-local heuristic, not device identity.
+// A sender observed publishing a catalog can be a human; never retain raw content.
+#[derive(Default)]
+pub struct BotObservations(VecDeque<(String, String, Instant)>);
+impl BotObservations {
+    fn known(&mut self, chat: &str, sender: &str) -> bool {
+        self.0.retain(|(_, _, at)| at.elapsed() < TTL);
+        !sender.is_empty() && self.0.iter().any(|(c, s, _)| c == chat && s == sender)
+    }
+    fn remember(&mut self, chat: &str, sender: &str) {
+        if sender.is_empty() { return; }
+        self.0.retain(|(c, s, at)| at.elapsed() < TTL && !(c == chat && s == sender));
+        if self.0.len() >= 120 { self.0.pop_front(); }
+        self.0.push_back((chat.into(), sender.into(), Instant::now()));
+    }
+    pub fn prepare(&mut self, chat: &str, sender: &str, message: &WaMessage) -> Option<Prepared> {
+        let proto = message.message.as_ref()?;
+        if restricted(proto) { return None; }
+        let bot_marker = proto.bot_forwarded_message.is_some()
+            || proto.message_context_info.as_ref().is_some_and(|c| c.bot_metadata.is_some());
+        let known = self.known(chat, sender);
+        let technical = prepare_auto(message);
+        if bot_marker || technical.as_ref().is_some_and(|p| p.features.contains("auto:menu")) {
+            self.remember(chat, sender);
+        }
+        if let Some(mut prepared) = technical {
+            if bot_marker || known { prepared.features.insert("origin:bot-signal".into()); }
+            return Some(prepared);
+        }
+        if !bot_marker && !known { return None; }
+        // No reaction loops, receipts, protocol updates, user button responses
+        // or arbitrary payload extraction. Only fixed message-type names.
+        let features = bot_message_features(proto)?;
+        Some(Prepared { original: None, quoted: None, code: None, features, partial: false })
+    }
+}
+
+fn bot_message_features(m: &Message) -> Option<BTreeSet<String>> {
+    if restricted(m) { return None; }
+    let kind = if m.conversation.is_some() || m.extended_text_message.is_some() { "message:text" }
+    else if m.interactive_message.is_some() { "message:interactive" }
+    else if m.buttons_message.is_some() { "message:buttons" }
+    else if m.list_message.is_some() { "message:list" }
+    else if m.image_message.is_some() { "message:image" }
+    else if m.video_message.is_some() { "message:video" }
+    else if m.audio_message.is_some() { "message:audio" }
+    else if m.document_message.is_some() { "message:document" }
+    else if m.sticker_message.is_some() { "message:sticker" }
+    else { return None; };
+    Some(["auto:bot-output".to_owned(), kind.to_owned()].into_iter().collect())
+}
+
 pub fn prepare_auto(message: &WaMessage) -> Option<Prepared> {
     let m = message.message.as_ref()?;
     if restricted(m) { return None; }
@@ -393,7 +445,7 @@ pub fn run_query(config: &Config, chat: &str, command: &str) -> Result<String> {
     let dir = directory(config)?;
     let records = load(&dir)?;
     match words.as_slice() {
-        ["=/>capture", "status"] => Ok(format!("Estado: Habilitado por defecto\nCaptura: automática de menús, Rich y rasgos de código; fuente solo por cita autorizada\nRegistros: {}/{}\nCache estructural: 120 / 15 min\nEjecución: deshabilitada\nAlmacenamiento: privado local", records.len(), LIMIT)),
+        ["=/>capture", "status"] => Ok(format!("Estado: Habilitado por defecto\nCaptura: automática de respuestas de bots, menús, Rich y rasgos de código; fuente solo por cita autorizada\nRegistros: {}/{}\nCache estructural: 120 / 15 min\nEjecución: deshabilitada\nAlmacenamiento: privado local", records.len(), LIMIT)),
         ["=/>capture", "list"] => {
             let ids = records.iter().take(16).map(|r|r.id.as_str()).collect::<Vec<_>>().join("\n");
             Ok(format!("Registros: {}\n{}\nPrimeros 16; contenido no mostrado.", records.len(), ids))
@@ -431,6 +483,20 @@ pub fn run_query(config: &Config, chat: &str, command: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bot_observations_are_chat_local_and_bounded() {
+        let mut bots = BotObservations::default();
+        assert!(!bots.known("chat-a", "sender"));
+        bots.remember("chat-a", "sender");
+        assert!(bots.known("chat-a", "sender"));
+        assert!(!bots.known("chat-b", "sender"));
+        let msg = Message { conversation: Some("PRIVATE_TEXT".into()), ..Default::default() };
+        let f = bot_message_features(&msg).unwrap();
+        assert!(f.contains("message:text"));
+        assert!(!serde_json::to_string(&f).unwrap().contains("PRIVATE_TEXT"));
+        assert!(bot_message_features(&Message::default()).is_none());
+        assert!(bot_message_features(&Message { ephemeral_message: Some(Default::default()), ..Default::default() }).is_none());
+    }
     #[test]
     fn automatic_menus_are_metadata_only() {
         let message = |s: &str| Message { conversation: Some(s.into()), ..Default::default() };

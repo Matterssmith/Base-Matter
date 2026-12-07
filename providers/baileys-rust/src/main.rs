@@ -162,6 +162,7 @@ struct RichDiagnostics {
     pending: VecDeque<(String, String, &'static str)>,
     ui_probes: VecDeque<(String, String, Instant)>,
     capture_cache: capture::Cache,
+    capture_bots: capture::BotObservations,
 }
 
 impl RichDiagnostics {
@@ -1058,7 +1059,7 @@ async fn handle(
         // Observe incoming live messages before the Matter command filter.
         // The automatic path never archives source, personal data or links.
         if !from_me && !activation_pending {
-            if let Some(prepared) = capture::prepare_auto(&message) {
+            if let Some(prepared) = diagnostics.capture_bots.prepare(&chat, &sender, &message) {
                 if let Some(key) = reaction_target(&message, &chat) {
                     let _ = send_alert_reaction(messages, &chat, &key, capture::State::Detected.emoji(), None).await;
                     let state = capture::save(config, prepared).unwrap_or(capture::State::Error);
