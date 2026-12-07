@@ -349,6 +349,35 @@ mod tests {
         assert_eq!(meta.bot_response_id.as_deref(), payload["response_id"].as_str());
     }
 
+    // Offline protobuf roundtrip. This proves serialization, not client rendering.
+    #[test]
+    fn html_profiles_preserve_payload_and_response_id_after_wire_roundtrip() {
+        use prost::Message as _;
+        let html = "<style>body{height:120px;color:#fff}</style><p>México 🌸</p>";
+        let inline = html_builder("Matter", "Test", html, None);
+        let native = html_builder("Matter", "Test", html, Some("https://example.com"));
+        let messages = [
+            (aura_presentation_message(&inline).unwrap(), false),
+            (aura_presentation_message(&native).unwrap(), false),
+            (embedded_sheet_message("Matter", "Test", html, "123@s.whatsapp.net").unwrap(), true),
+        ];
+        for (message, sheet) in messages {
+            let decoded = baileys_rs::proto::Message::decode(message.encode_to_vec().as_slice()).unwrap();
+            let rich = decoded.bot_forwarded_message.as_ref().unwrap().message.as_ref().unwrap().rich_response_message.as_ref().unwrap();
+            let data = rich.unified_response.as_ref().unwrap().data.as_ref().unwrap();
+            let payload: Value = serde_json::from_slice(data).unwrap();
+            let meta = decoded.message_context_info.as_ref().unwrap().bot_metadata.as_ref().unwrap();
+            assert_eq!(meta.bot_response_id.as_deref(), payload["response_id"].as_str());
+            let primitive = if sheet {
+                &payload["embedded_screens"][0]["content"][0]["tabs"][0]["sections"][0]["view_model"]["primitive"]
+            } else {
+                &payload["sections"][0]["view_model"]["primitive"]
+            };
+            assert_eq!(primitive["payload"].as_str(), Some(html));
+            assert_eq!(primitive["trusted_sources"], json!([]));
+        }
+    }
+
     #[test]
     fn embedded_sheet_control_is_bounded() {
         let config: Value =

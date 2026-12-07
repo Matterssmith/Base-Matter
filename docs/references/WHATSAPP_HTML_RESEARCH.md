@@ -55,3 +55,55 @@ Fecha: 2026-12-07.
 - Prioridad de pruebas: repetir inline y native tras CI; si no renderizan, aislar documento HTML estático de altura fija, primitivas y envoltorios. Probar por separado hoja sin URL externa y diferencia de step_entries. Conservar identidad Matter, datos offline y sesiones. No combinar cambios antes de obtener evidencia comparable.
 
 Estado final de esta fase: corrección de inconsistencia demostrable en código; render Android e iOS aún no confirmado.
+
+## Fase 3 — documentación de plataformas y pruebas comparables
+
+2026-12-07, revisión de partida b911edf5e1fa41f8adcfc9fde9b5ab75e780bfbb.
+
+### Fuentes adicionales verificadas
+
+- [Zaileys: HTML apps](https://zaileys.kejaa.id/messaging/html-app): describe HTML local en Android con altura fija, CSS, eventos y Canvas; indica ausencia de render iOS, Web y Desktop, y restricciones de red, almacenamiento y comunicación. Es información declarada por el mantenedor, no un ensayo de Matter ni garantía para Business.
+- [Zaileys: changelog](https://zaileys.kejaa.id/releases/changelog): el formato y sus restricciones cambian entre revisiones. No usar mecanismos para omitir advertencias de seguridad o consentimiento del cliente.
+- [Yudzxml: README](https://github.com/Yudzxml/Baileys/blob/68cd37932048a0b1ebf70d6f05fd84326b7d1d7e/README.md): confirma que su primitiva se dirige a Android y que iOS no se ha verificado. Las pruebas de ida y vuelta no son pruebas de pantalla. No trasladar configuraciones de origen externo.
+- [Meta: mensajes interactivos](https://developers.facebook.com/docs/whatsapp/guides/interactive-messages): documenta Flows y otros tipos interactivos; no se encontró una API pública de HTML arbitrario inline. No considerar Flows equivalentes al objetivo solicitado.
+- [X4R1S3: paquete](https://www.npmjs.com/package/@x4r1s3/baileys): documenta variantes Rich HTML y tabs, las denomina experimentales y dependientes del cliente. Falta auditar su código fijado.
+- [RennZSync: paquete](https://www.npmjs.com/package/@rennzsync/baileys): confirma que los nombres de primitivas no son contrato estable. El ejemplo externo no establece autorización para reproducir identidades de terceros.
+
+### Ensayos offline agregados
+
+El nuevo test html_profiles_preserve_payload_and_response_id_after_wire_roundtrip comprueba tres constructores (inline, native, sheet) mediante codificación y decodificación protobuf real, JSON válido, conservación del HTML original con caracteres Unicode, correspondencia entre identificadores y lista de fuentes vacía. No abre sesión, no usa credenciales, no transmite mensajes ni verifica render. El test no cambia el comportamiento del proveedor.
+
+### Protocolo visual con una variable por prueba
+
+Usar exclusivamente cuentas y chats de prueba autorizados. Primero validar la corrección de correlación de fase 2 sin cambiar el transporte. Mantener versiones del cliente y proveedor durante cada comparación.
+
+| ID | Acción Eval Rust | Contenido | Criterio |
+| --- | --- | --- | --- |
+| H01 | api::html | fragmento ASCII estático | texto dibujado dentro del HTML, no respuesta de Eval |
+| H02 | api::html | mismo fragmento con CSS y altura fija | color y fondo visibles |
+| H03 | api::html | mismo fragmento con Unicode | texto y acentos intactos |
+| H04 | api::native | mismo HTML estático | HTML visible en variante nativa |
+| H05 | api::sheet | mismo HTML estático | hoja visible y accesible |
+| H06 | variante ya verificada | botón local que cambia texto | interacción local sin red |
+
+Comandos de ejemplo (en mensajes separados, solo tras CI y activación verificada):
+
+```text
+=/>eval rust api::html("Matter H01","Control","<p>MATTER H01</p>")
+=/>eval rust api::html("Matter H02","Control","<style>body{margin:0;height:120px;background:#30104a;color:#fff}</style><p>MATTER H01</p>")
+=/>eval rust api::html("Matter H03","Control","<p>MATTER H01 — México</p>")
+=/>eval rust api::native("Matter H04","Control","<p>MATTER H01</p>","https://example.com","Matter")
+=/>eval rust api::sheet("Matter H05","Control","<p>MATTER H01</p>")
+```
+
+H04 usa la URL de ejemplo que exige actualmente la API; no carga recursos externos. No sustituir por URL de confianza ajena. H06 queda bloqueado hasta confirmar visualmente un HTML estático.
+
+Registrar para cada ID: SHA activo, cliente receptor y versión, normal/Business, privado/grupo, si se muestra texto de control, HTML, hoja, advertencia o nada; ACK y resultado visual por separado. Si el cliente requiere confirmación de seguridad, respetarla. No asumir ausencia de soporte a partir de una sola prueba negativa.
+
+### Estado CI
+
+La ejecución 47874383317 de 1f3cc806 fue cancelada al avanzar alpha por la política concurrency. La ejecución 47874508147 para b911edf5 estaba en curso al consultar. Una revisión nueva tendrá su propia ejecución. No declarar aprobado ningún SHA sin verificar su conclusión.
+
+### Próximo límite
+
+No hay prueba visual positiva de Matter. No se ha cambiado el transporte, el formato de hoja, permisos, sesiones ni Vault en esta fase. Aislar cambios de estructura solo después de confirmar el resultado de la corrección anterior. Se mantienen las cuatro combinaciones de plataforma como pendientes de prueba real.
