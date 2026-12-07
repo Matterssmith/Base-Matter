@@ -507,7 +507,7 @@ pub async fn run(messages: &MessagesSocket, chat: &str, original: &WaMessage, co
             }
             let html = rich_metadata::airich_html(&section)
                 .ok_or_else(|| anyhow!("AIRich: sección HTML inválida o fuera del límite"))?;
-            let builder = rich_metadata::html_builder(&title, &footer, html, None)
+            let builder = rich_metadata::html_builder_with_text_control(&title, &footer, html)
                 .bot_jid(opts.user_jid.clone().ok_or_else(|| anyhow!("Identidad del bot no disponible"))?);
             if !rich_metadata::within_budget(&builder) { bail!("Presupuesto Rich excedido"); }
             let raw = rich_metadata::aura_presentation_message(&builder)

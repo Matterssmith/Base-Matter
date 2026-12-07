@@ -88,6 +88,12 @@ pub fn html_builder(title: &str, footer: &str, html: &str, url: Option<&str>) ->
         .add_raw_section(html_section(html, url))
 }
 
+/// A fixed genuine text submessage, not a claim of HTML support.
+pub fn html_builder_with_text_control(title: &str, footer: &str, html: &str) -> AiRichBuilder {
+    html_builder(title, footer, html, None)
+        .add_fallback_text("Matter: alternativa textual de la prueba AIRich.")
+}
+
 /// Accept the original local JS adapter shape and the complete SDK shape.
 /// Rebuild from the extracted HTML; never forward the caller's raw section.
 pub fn airich_html(section: &Value) -> Option<&str> {
@@ -272,6 +278,17 @@ mod tests {
         let native = html_builder("Matter", "", "<p>Control</p>", Some("https://example.com"));
         let decoded: Value = serde_json::from_slice(&aura_presentation_json(&native.build_payload_value()).unwrap()).unwrap();
         assert_eq!(decoded["sections"][0]["view_model"]["primitive"]["url"], "https://example.com");
+    }
+
+    #[test]
+    fn aura_text_control_preserves_fallback_and_html() {
+        let builder = html_builder_with_text_control("Matter", "Control", "<p>Hola</p>");
+        let message = aura_presentation_message(&builder).unwrap();
+        let rich = message.bot_forwarded_message.as_ref().unwrap().message.as_ref().unwrap().rich_response_message.as_ref().unwrap();
+        assert_eq!(rich.submessages.len(), 1);
+        assert_eq!(rich.submessages[0].message_text.as_deref(), Some("Matter: alternativa textual de la prueba AIRich."));
+        let payload: Value = serde_json::from_slice(rich.unified_response.as_ref().unwrap().data.as_ref().unwrap()).unwrap();
+        assert_eq!(payload["sections"][0]["view_model"]["primitive"]["payload"], "<p>Hola</p>");
     }
 
     #[test]
