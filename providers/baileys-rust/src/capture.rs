@@ -117,8 +117,22 @@ struct Record {
 
 fn code_features(code: &str) -> BTreeSet<String> {
     let lower = code.to_ascii_lowercase();
-    ["html", "<style", "<script", "airich", "richresponse", "embedded_screens", "unifiedresponse", "serde_json", "relaymessage", "send_message", "fn ", "function ", "const ", "import ", "async "]
+    ["html", "<style", "<script", "airich", "richresponse", "embedded_screens", "unifiedresponse", "serde_json", "relaymessage", "send_message", "fn ", "function ", "const ", "import ", "async ", "let ", "def ", "func ", "class ", "package ", "return ", "console.log(", "print(", "println!(", "fmt.print", "cargo ", "npm ", "select ", "=>", "pub struct", "impl ", "#include", "using ", "export ", "require(", "document.", "window."]
         .into_iter().filter(|feature| lower.contains(feature)).map(str::to_owned).collect()
+}
+
+// The reply is the explicit archival request; default mode recognizes code
+// even if the sender did not format it as a fenced Markdown block.
+fn looks_like_code(code: &str) -> bool {
+    let lower = code.to_ascii_lowercase();
+    if code.starts_with("```") { return true; }
+    if lower.starts_with('<') && lower.contains('>') { return true; }
+    if (lower.starts_with('{') || lower.starts_with('[')) && serde_json::from_str::<Value>(code).is_ok() { return true; }
+    if ["console.log(", "print(", "println!(", "fmt.print", "require(", "document.", "window.", "relaymessage(", "send_message(", "api::", "#include "].iter().any(|x| lower.contains(x)) { return true; }
+    let declaration = ["fn ", "function ", "const ", "let ", "var ", "def ", "func ", "class ", "package ", "import ", "export ", "async ", "pub ", "impl ", "return ", "using ", "select ", "cargo ", "npm "].iter().any(|prefix| lower.lines().any(|line| line.trim_start().starts_with(prefix)));
+    let punctuation = ['=', '(', ')', '{', '}', ';', ':', '<', '>'].iter().any(|c| code.contains(*c));
+    declaration && (punctuation || code.contains('\n') || lower.starts_with("cargo ") || lower.starts_with("npm "))
+        || (lower.contains("=>") && punctuation)
 }
 
 fn code_from_quote(m: &Message) -> Result<String> {
@@ -130,7 +144,7 @@ fn code_from_quote(m: &Message) -> Result<String> {
     if ["password", "passwd", "secret", "api_key", "apikey", "api-key", "token", "authorization", "bearer ", "private key", "session", "credentials", "cookie", "-----begin", "sk-", "ghp_", "github_pat_"].iter().any(|x| lower.contains(x)) {
         bail!("Potential credential");
     }
-    if code_features(code).is_empty() && !code.starts_with("```") { bail!("Not recognizable code"); }
+    if !looks_like_code(code) { bail!("Not recognizable code"); }
     Ok(code.to_owned())
 }
 
@@ -229,12 +243,15 @@ pub fn run(config: &Config, chat: &str, message: &WaMessage, command: &str, cach
             if quote.is_some_and(restricted) { bail!("Restricted quote"); }
             let original = cache.get(chat, id);
             let quoted = quote.and_then(shape);
+            // A direct reply by the primary owner explicitly selects a source
+            // that they are authorized to retain. Do not scan or store raw
+            // unrelated messages, and never execute any captured fragment.
             let code = if words.len() == 2 {
-                // Explicitly authorized source capture only; never extract or
-                // persist code from arbitrary rich payloads or chat history.
                 Some(code_from_quote(quote.ok_or_else(|| anyhow!("Missing quote"))?)?)
-            } else { None };
-            if original.is_none() && quoted.is_none() && code.is_none() { bail!("No inspectable Rich message; for authorized text use capture code"); }
+            } else {
+                quote.and_then(|m| code_from_quote(m).ok())
+            };
+            if original.is_none() && quoted.is_none() && code.is_none() { bail!("No inspectable Rich message or recognized safe source"); }
             let features = schema_features(&original, &quoted, code.as_deref());
             let fingerprint = hex::encode(Sha256::digest(serde_json::to_vec(&(&original, &quoted, &code))?));
             if let Some(r) = records.iter().find(|r| r.fingerprint == fingerprint) {
@@ -250,6 +267,7 @@ pub fn run(config: &Config, chat: &str, message: &WaMessage, command: &str, cach
             Ok(if chat.ends_with("@g.us") { "Estado: Guardado\nVisibilidad: Privada\nAnálisis: registrado; consultar en privado".into() } else { format!("Estado: Guardado\nID: {}\nOriginal en RAM: {}\nCita Rich: {}\nCódigo autorizado: {}\nSimilares: {related}\nEjecución: no realizada", r.id, r.original.is_some(), r.quoted.is_some(), r.code.is_some()) })
         }
         _ if chat.ends_with("@g.us") => bail!("Private query required"),
+        ["=/>capture", "status"] => Ok(format!("Estado: Habilitado por defecto\nCaptura: respuesta explícita, Rich o código\nRegistros: {}/{}\nCache estructural: 120 / 15 min\nEjecución: deshabilitada\nAlmacenamiento: privado local", records.len(), LIMIT)),
         ["=/>capture", "list"] => {
             let ids = records.iter().take(16).map(|r|r.id.as_str()).collect::<Vec<_>>().join("\n");
             Ok(format!("Registros: {}\n{}\nPrimeros 16; contenido no mostrado.", records.len(), ids))
@@ -263,7 +281,9 @@ pub fn run(config: &Config, chat: &str, message: &WaMessage, command: &str, cach
                 common.retain(|f|r.features.contains(f));
                 pairs += records[..i].iter().filter(|x|similar(&x.features,&r.features)).count();
             }
-            Ok(format!("Registros: {}\nPares similares: {pairs}\nRasgos comunes: {}\nRasgos únicos combinados: {}\nAnálisis: estático; no se fusionó ni ejecutó código.",records.len(),common.len(),union.len()))
+            let common_labels = common.iter().map(String::as_str).collect::<Vec<_>>().join(", ");
+            let combined_labels = union.iter().map(String::as_str).collect::<Vec<_>>().join(", ");
+            Ok(format!("Registros: {}\nPares similares: {pairs}\nRasgos comunes: {}\nRasgos combinados: {}\nComunes: {common_labels}\nInventario combinado: {combined_labels}\nAnálisis: estático; no se fusionó ni ejecutó código.",records.len(),common.len(),union.len()))
         }
         ["=/>capture", "info" | "test", id] => {
             let r = records.iter().find(|r|r.id == *id).ok_or_else(||anyhow!("Unknown capture"))?;
@@ -297,6 +317,10 @@ mod tests {
     fn explicit_text_rejects_secret_and_noncode() {
         let message = |s: &str| Message { conversation: Some(s.into()), ..Default::default() };
         assert!(code_from_quote(&message("const x = 1;")).is_ok());
+        assert!(code_from_quote(&message("print(42)")).is_ok());
+        assert!(code_from_quote(&message("<h1>Hola</h1>")).is_ok());
+        assert!(code_from_quote(&message("fn main() { println!(\"ok\"); }")).is_ok());
+        assert!(code_from_quote(&message("Me gusta html")).is_err());
         assert!(code_from_quote(&message("const token = 'x';")).is_err());
         assert!(code_from_quote(&message("hello")).is_err());
         assert!(code_from_quote(&message("=/>eval rust 4")).is_err());

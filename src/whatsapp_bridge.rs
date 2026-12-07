@@ -637,8 +637,10 @@ impl WhatsAppControlBridge {
             };
             let allowed = match words.as_slice() {
                 ["=/>capture"] | ["=/>capture", "code"] => true,
-                ["=/>capture", "list" | "analyze" | "compare"] => group_id.is_none(),
-                ["=/>capture", "info" | "test" | "delete", id] => group_id.is_none() && valid_id(id),
+                ["=/>capture", "list" | "analyze" | "compare" | "status"] => group_id.is_none(),
+                ["=/>capture", "info" | "test" | "delete", id] => {
+                    group_id.is_none() && valid_id(id)
+                }
                 _ => false,
             };
             if !allowed {
