@@ -273,7 +273,9 @@ impl WhatsAppControlBridge {
                 let rank = if vault.require_global_owner(principal).is_ok() {
                     Some("owner-global".to_owned())
                 } else {
-                    vault.role_config(&frame.chat_jid, principal, principal, None).ok()
+                    vault
+                        .role_config(&frame.chat_jid, principal, principal, None)
+                        .ok()
                 };
                 ("Activo · autenticado", rank)
             }
