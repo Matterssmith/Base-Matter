@@ -28,10 +28,11 @@ mod api {
             write!(f, "MATTER_ACTION_V1:{}", self.0)
         }
     }
-    pub fn help() -> [&'static str; 4] {
+    pub fn help() -> [&'static str; 5] {
         ["api::html(title, footer, html)",
          "api::native(title, footer, html, url, disclaimer)",
          "api::selector(body, title, first, second, wrap)",
+         "api::sheet(title, tab, html)",
          "Imports: baileys_rs, matter_baileys_rust, matter_base, prost, tokio, serde_json"]
     }
     pub fn html(title: &str, footer: &str, html: &str) -> Action {
@@ -39,6 +40,9 @@ mod api {
     }
     pub fn native(title: &str, footer: &str, html: &str, url: &str, disclaimer: &str) -> Action {
         Action(json!({"kind":"native","title":title,"footer":footer,"html":html,"url":url,"disclaimer":disclaimer}))
+    }
+    pub fn sheet(title: &str, tab: &str, html: &str) -> Action {
+        Action(json!({"kind":"sheet","title":title,"tab":tab,"html":html}))
     }
     pub fn selector(body: &str, title: &str, first: &str, second: &str, wrap: bool) -> Action {
         Action(json!({"kind":"selector","body":body,"title":title,"first":first,"second":second,"wrap":wrap}))
@@ -196,7 +200,7 @@ fn parse_js_output(output: &[u8]) -> Result<Evaluated> {
         None => Ok(Evaluated::Text(bounded(&response.result))),
         Some(mut action) => {
             let object = action.as_object_mut().ok_or_else(|| anyhow!("Acción JavaScript inválida"))?;
-            if object.get("kind").and_then(Value::as_str) != Some("airich")
+            if !matches!(object.get("kind").and_then(Value::as_str), Some("airich" | "sheet"))
                 || object.contains_key("result") {
                 bail!("Acción JavaScript no permitida");
             }
@@ -281,6 +285,7 @@ fn evaluate_js(code: &str, group: bool, progress: tokio::sync::mpsc::Sender<Stri
 enum Action {
     Airich { title: String, footer: String, section: Value, result: String },
     Html { title: String, footer: String, html: String },
+    Sheet { title: String, tab: String, html: String, result: Option<String> },
     Native { title: String, footer: String, html: String, url: String, disclaimer: String },
     Selector { body: String, title: String, first: String, second: String, wrap: bool },
 }
@@ -548,6 +553,23 @@ pub async fn run(messages: &MessagesSocket, chat: &str, original: &WaMessage, co
                 .map_err(|_| anyhow!("SDK rechazó HTML nativo"))?;
             (sent, "HTML_NATIVE")
         }
+        Action::Sheet { title, tab, html, result } => {
+            if !html_enabled || !valid(&title,128) || !valid(&tab,128)
+                || !valid(&html,rich_metadata::eval_html_limit())
+                || result.as_ref().is_some_and(|value| value.len() > 1003) {
+                bail!("Embedded Screen deshabilitado o parámetros no válidos");
+            }
+            let jid = opts.user_jid.as_deref()
+                .ok_or_else(|| anyhow!("Identidad del bot no disponible"))?;
+            let payload = rich_metadata::embedded_sheet_message(&title, &tab, &html, jid)
+                .ok_or_else(|| anyhow!("Embedded Screen: serialización rechazada"))?;
+            let _ = progress.try_send("Embedded Screen: hoja validada; enviando mediante SDK Rust".into());
+            let sent = tokio::time::timeout(Duration::from_secs(20),
+                messages.send_message(chat, AnyMessageContent::Raw(payload), opts)).await?
+                .map_err(|_| anyhow!("SDK rechazó Embedded Screen"))?;
+            js_return = result;
+            (sent, "HTML_NATIVE")
+        }
         Action::Selector { body, title, first, second, wrap } => {
             if !buttons_enabled || !valid(&body,512) || !valid(&title,100)
                 || !valid(&first,100) || !valid(&second,100) {
@@ -658,6 +680,10 @@ mod tests {
         assert!(serde_json::from_value::<Action>(json!({"kind":"html","title":"a","footer":"b","html":"c"})).is_ok());
         assert!(serde_json::from_value::<Action>(json!({"kind":"html","title":"a","footer":"b","html":"c","target":"other"})).is_err());
         assert!(serde_json::from_value::<Action>(json!({"kind":"shell","command":"id"})).is_err());
+        assert!(serde_json::from_value::<Action>(json!({"kind":"sheet","title":"a","tab":"b","html":"<p>test</p>"})).is_ok());
+        assert!(serde_json::from_value::<Action>(json!({"kind":"sheet","title":"a","tab":"b","html":"c","botJid":"foreign@bot"})).is_err());
+        assert!(parse_js_output(br#"{"result":"ok","action":{"kind":"sheet","title":"a","tab":"b","html":"c"}}"#).is_ok());
+        assert!(parse_js_output(br#"{"result":"ok","action":{"kind":"sheet","title":"a","tab":"b","html":"c","verificationMetadata":{}}}"#).is_err());
         assert!(!valid("a\0b", 100));
         assert!(bounded(&"🌸".repeat(600)).len() <= 1003);
     }

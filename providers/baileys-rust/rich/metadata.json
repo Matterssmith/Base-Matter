@@ -20,7 +20,7 @@
     "wrap_single_select": true
   },
   "research": {
-    "sheet": "offline_only",
+    "sheet": "eval_experimental",
     "client_render": "unverified",
     "automatic_download": "unverified",
     "client_to_bot": "unverified"
