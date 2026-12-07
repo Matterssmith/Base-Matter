@@ -12,6 +12,7 @@ mod live_progress;
 mod reconnect_targets;
 mod role_mentions;
 mod capture;
+mod status_report;
 use live_progress::send_text;
 
 use anyhow::{anyhow, bail, Result};
@@ -1379,8 +1380,7 @@ async fn handle(
                 let device = capture::device_label(message.key.id.as_deref());
                 let capture = capture::status_report(config, global_owner, suspended);
                 let details = format!("Runtime global: {runtime}\nComandos: {commands}\nConexión WhatsApp: activa\nDevice (estimado por formato): {device}\n{capture}");
-                let footer = classic_template::expand("{{CLASSIC_CLOSE}}");
-                ControlAck::AppliedWithMessage(runtime_pause::append_status_details(&body, &details, &footer))
+                ControlAck::AppliedWithMessage(status_report::render(&body, &details))
             }
             other => other,
         }

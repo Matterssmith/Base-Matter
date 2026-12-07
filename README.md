@@ -3750,3 +3750,7 @@ Se incorpora `api::sheet(title, tab, html)` y un adaptador local restringido de 
 `=/>status` y `=/>estado` conservan el estado del chat y añaden antis, disponibilidad autenticada de Vault, rango del solicitante, runtime START/STOP, conexión y estado de Capture. Device es una estimación por formato del mensaje, no una identidad de hardware. Las estadísticas privadas de Capture solo se muestran tras verificación global positiva; las consultas con argumentos conservan sus ámbitos. STOP permite la consulta sin reactivar trabajo. No se modifican grants, roles, sesiones ni permisos. Pruebas añadidas; CI y validación real pendientes.
 
 Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+## 2026-12-07 — Status clásico de WhatsApp
+
+El proveedor Baileys presenta el status integral en el marco Matter clásico existente: secciones de sistema/usuario, configuración del chat, Antis y Capture; etiquetas con negritas nativas de WhatsApp. Antis se agrupa por estado y acción sin omitir reglas; los formatos plain o personalizados conservan su presentación. No se modifican datos, permisos ni controles. Pruebas visuales añadidas; CI y cliente real pendientes.
