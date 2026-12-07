@@ -304,6 +304,21 @@ fn menu_features(text: &str) -> Option<BTreeSet<String>> {
     Some(names)
 }
 
+// The pinned SDK classifies message-id formats, not hardware or verified OS.
+// Only fixed labels are retained in anonymous technical profiles.
+fn client_format(id: Option<&str>) -> &'static str {
+    let Some(id) = id.filter(|id| !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_hexdigit())) else {
+        return "client-format:unknown";
+    };
+    match baileys_rs::utils::get_device(id) {
+        "web" => "client-format:web",
+        "android" => "client-format:android",
+        "ios" => "client-format:ios",
+        "desktop" => "client-format:desktop",
+        _ => "client-format:unknown",
+    }
+}
+
 // Bot recognition is a short-lived, chat-local heuristic, not device identity.
 // A sender observed publishing a catalog can be a human; never retain raw content.
 #[derive(Default)]
@@ -324,20 +339,30 @@ impl BotObservations {
         if restricted(proto) { return None; }
         let bot_marker = proto.bot_forwarded_message.is_some()
             || proto.message_context_info.as_ref().is_some_and(|c| c.bot_metadata.is_some());
+        // Keep explicit Matter commands out of the passive reaction path.
+        let text = proto.conversation.as_deref().or_else(|| proto.extended_text_message.as_ref().and_then(|e| e.text.as_deref()));
+        if text.is_some_and(|t| t.trim_start().starts_with("=/>")) { return None; }
         let known = self.known(chat, sender);
         let technical = prepare_auto(message);
-        if bot_marker || technical.as_ref().is_some_and(|p| p.features.contains("auto:menu")) {
-            self.remember(chat, sender);
+        let catalog = technical.as_ref().is_some_and(|p| p.features.contains("auto:menu"));
+        if bot_marker || catalog { self.remember(chat, sender); }
+        let candidate = bot_marker || catalog || known;
+        let mut prepared = match technical {
+            Some(p) => p,
+            None if candidate => {
+                // Only fixed message-type names, never arbitrary payload extraction.
+                let features = bot_message_features(proto)?;
+                Prepared { original: None, quoted: None, code: None, features, partial: false }
+            }
+            None => return None,
+        };
+        if candidate {
+            prepared.features.insert("origin:bot-signal".into());
+            // Never classify ordinary messages solely because their ID looks like Web.
+            // Do not store IDs or associate the platform label with a sender.
+            prepared.features.insert(client_format(message.key.id.as_deref()).into());
         }
-        if let Some(mut prepared) = technical {
-            if bot_marker || known { prepared.features.insert("origin:bot-signal".into()); }
-            return Some(prepared);
-        }
-        if !bot_marker && !known { return None; }
-        // No reaction loops, receipts, protocol updates, user button responses
-        // or arbitrary payload extraction. Only fixed message-type names.
-        let features = bot_message_features(proto)?;
-        Some(Prepared { original: None, quoted: None, code: None, features, partial: false })
+        Some(prepared)
     }
 }
 
@@ -483,6 +508,32 @@ pub fn run_query(config: &Config, chat: &str, command: &str) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn client_format_uses_sdk_without_persisting_identifiers() {
+        let web = format!("3E{}", "A".repeat(20));
+        let ios = format!("3A{}", "B".repeat(18));
+        let android = "C".repeat(21);
+        let desktop = "D".repeat(18);
+        assert_eq!(client_format(Some(&web)), "client-format:web");
+        assert_eq!(client_format(Some(&ios)), "client-format:ios");
+        assert_eq!(client_format(Some(&android)), "client-format:android");
+        assert_eq!(client_format(Some(&desktop)), "client-format:desktop");
+        assert_eq!(client_format(Some("3Einvalid")), "client-format:unknown");
+        assert_eq!(client_format(None), "client-format:unknown");
+        let message = WaMessage {
+            key: baileys_rs::types::WaMessageKey { id: Some(web.clone()), ..Default::default() },
+            message: Some(Message { conversation: Some("ordinary text".into()), ..Default::default() }),
+            ..Default::default()
+        };
+        let mut bots = BotObservations::default();
+        assert!(bots.prepare("chat", "sender", &message).is_none());
+        bots.remember("chat", "sender");
+        let profile = bots.prepare("chat", "sender", &message).unwrap();
+        assert!(profile.features.contains("client-format:web"));
+        assert!(profile.code.is_none());
+        assert!(!serde_json::to_string(&profile.features).unwrap().contains(&web));
+    }
+
     #[test]
     fn bot_observations_are_chat_local_and_bounded() {
         let mut bots = BotObservations::default();

@@ -1061,10 +1061,10 @@ async fn handle(
         if !from_me && !activation_pending {
             if let Some(prepared) = diagnostics.capture_bots.prepare(&chat, &sender, &message) {
                 if let Some(key) = reaction_target(&message, &chat) {
-                    let _ = send_alert_reaction(messages, &chat, &key, capture::State::Detected.emoji(), None).await;
+                    let detected = timeout(Duration::from_secs(2), send_alert_reaction(messages, &chat, &key, capture::State::Detected.emoji(), None)).await.unwrap_or(false);
                     let state = capture::save(config, prepared).unwrap_or(capture::State::Error);
-                    let _ = send_alert_reaction(messages, &chat, &key, state.emoji(), None).await;
-                    println!("MATTER_CAPTURE_AUTO_STATE={state:?}");
+                    let final_reaction = timeout(Duration::from_secs(2), send_alert_reaction(messages, &chat, &key, state.emoji(), None)).await.unwrap_or(false);
+                    println!("MATTER_CAPTURE_AUTO_STATE={state:?}; DETECTED_SDK={detected}; FINAL_SDK={final_reaction}");
                 }
             }
         }
