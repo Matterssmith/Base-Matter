@@ -73,6 +73,23 @@ pub fn role_reply_command(message: &WaMessage, text: &str, chat: &str) -> Option
     }
 }
 
+/// Status reads the quoted message's ID and participant without changing the actor.
+pub fn status_quote(message: &WaMessage, chat: &str) -> Result<Option<(String, String)>> {
+    let Some(info) = message.message.as_ref()
+        .and_then(|proto| proto.extended_text_message.as_ref())
+        .and_then(|ext| ext.context_info.as_ref()) else { return Ok(None); };
+    if info.quoted_message.is_none() && info.stanza_id.is_none() && info.participant.is_none() {
+        return Ok(None);
+    }
+    anyhow::ensure!(info.remote_jid.as_deref().is_none_or(|jid| jid == chat), "Foreign status quote");
+    anyhow::ensure!(info.quoted_message.is_some(), "Missing quoted message");
+    let id = info.stanza_id.as_deref().filter(|id| !id.is_empty() && id.len() <= 256 && !id.chars().any(char::is_control))
+        .ok_or_else(|| anyhow::anyhow!("Missing status quote ID"))?;
+    let participant = info.participant.as_deref().and_then(canonical_user)
+        .ok_or_else(|| anyhow::anyhow!("Missing status quote participant"))?;
+    Ok(Some((id.to_owned(), participant)))
+}
+
 /// Explicit Eval replies use quoted code, never quoted identity or authority.
 /// A command with inline code always wins; bare commands without a quote are help.
 pub fn eval_reply_command(message: &WaMessage, text: &str, chat: &str) -> Result<Option<String>> {

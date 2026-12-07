@@ -1304,6 +1304,47 @@ async fn handle(
             }
         }
     }
+    // Sign only a provider-resolved status subject. The original actor and
+    // message ID remain intact for permissions, replay protection and Capture.
+    let full_status = normal && runtime_pause::bare_status_request(&frame.text);
+    let mut status_device = capture::device_label(message.key.id.as_deref());
+    let mut status_subject = "Ejecutor";
+    if full_status && replay.is_none() {
+        match matter_baileys_rust::admission::status_quote(&message, &chat) {
+            Ok(None) => {}
+            Ok(Some((id, participant))) => {
+                status_device = capture::device_label(Some(&id));
+                let own = participant == pn || lid.as_deref() == Some(participant.as_str());
+                status_subject = if own { "Mensaje citado · cuenta del bot" } else { "Mensaje citado" };
+                let target = if own && !chat.ends_with("@g.us") {
+                    Some(pn.clone())
+                } else if chat.ends_with("@g.us") {
+                    // Match only a unique member; never query an arbitrary ID.
+                    match timeout(Duration::from_secs(2), messages.socket.group_metadata(&chat)).await {
+                        Ok(Ok(metadata)) if metadata.id == chat => {
+                            let mut matches = metadata.participants.iter().filter(|p| {
+                                [Some(p.id.as_str()), p.phone_number.as_deref(), p.lid.as_deref()]
+                                    .into_iter().flatten().any(|jid| matter_baileys_rust::admission::canonical_user(jid).as_deref() == Some(participant.as_str()))
+                            });
+                            match (matches.next(), matches.next()) {
+                                (Some(p), None) => matter_baileys_rust::admission::canonical_user(p.lid.as_deref().unwrap_or(p.id.as_str())),
+                                _ => None,
+                            }
+                        }
+                        _ => None,
+                    }
+                } else if participant == chat { Some(participant) } else { None };
+                frame.text = format!("\u{001f}matter-status-reply:{}", target.as_deref().unwrap_or("unverified"));
+                frame.signature = matter_baileys_rust::control::sign_frame(&frame, &config.bridge_key)?;
+            }
+            Err(_) => {
+                status_device = "Desconocido";
+                status_subject = "Mensaje citado · no verificado";
+                frame.text = "\u{001f}matter-status-reply:unverified".to_owned();
+                frame.signature = matter_baileys_rust::control::sign_frame(&frame, &config.bridge_key)?;
+            }
+        }
+    }
     let trace = console::Trace::new(received_at);
     let key = reaction_target(&message, &chat);
     let mut global_owner = false;
@@ -1371,15 +1412,13 @@ async fn handle(
     }
     // Full status combines the admitted controller report with live local
     // state. STOP never discards the chat configuration or starts capture.
-    let full_status = normal && runtime_pause::bare_status_request(&frame.text);
     let ack = if full_status {
         match ack {
             ControlAck::AppliedWithMessage(body) => {
                 let runtime = if suspended { "Suspendido (STOP)" } else { "Activo (START)" };
                 let commands = if suspended { "Suspendidos globalmente" } else { "Según política del chat y rango" };
-                let device = capture::device_label(message.key.id.as_deref());
                 let capture = capture::status_report(config, global_owner, suspended);
-                let details = format!("Runtime global: {runtime}\nComandos: {commands}\nConexión WhatsApp: activa\nDevice (estimado por formato): {device}\n{capture}");
+                let details = format!("Runtime global: {runtime}\nComandos: {commands}\nConexión WhatsApp: activa\nConsulta: {status_subject}\nDevice (estimado por formato): {status_device}\n{capture}");
                 ControlAck::AppliedWithMessage(status_report::render(&body, &details))
             }
             other => other,

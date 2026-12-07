@@ -372,10 +372,7 @@ impl WhatsAppControlIpc {
             .or(message)
             .map(|body| {
                 if matches!(&outcome, ControlIpcOutcome::Applied)
-                    && matches!(
-                        frame.text.split_whitespace().collect::<Vec<_>>().as_slice(),
-                        ["=/>status" | "=/>estado"]
-                    )
+                    && crate::whatsapp_bridge::full_status_text(&frame.text)
                 {
                     format!("{body}\n{}", self.bridge.status_details(frame))
                 } else {
@@ -384,7 +381,7 @@ impl WhatsAppControlIpc {
             })
             .and_then(|body| {
                 let status = ping_frame.is_some_and(|frame| {
-                    matches!(
+                    crate::whatsapp_bridge::full_status_text(&frame.text) || matches!(
                         frame.text.split_whitespace().next(),
                         Some("=/>status" | "=/>estado")
                     )
@@ -571,10 +568,7 @@ impl WhatsAppControlIpc {
         // Bare status also uses this verified bit to gate private Capture totals.
         let full_status = matches!(result, ControlIpcOutcome::Applied)
             && response_frame.as_ref().is_some_and(|frame| {
-                matches!(
-                    frame.text.split_whitespace().collect::<Vec<_>>().as_slice(),
-                    ["=/>status" | "=/>estado"]
-                )
+                crate::whatsapp_bridge::full_status_text(&frame.text)
             });
         if (self.console_rank || full_status)
             && matches!(

@@ -240,8 +240,8 @@ impl WhatsAppControlBridge {
             .is_some_and(|vault| vault.console_global_owner(principal))
     }
 
-    /// Read-only details for an already admitted bare status request.
-    /// The role is the signed caller's own rank, never a quoted participant.
+    /// Read-only details for an already admitted status request.
+    /// The signed caller authorizes the lookup, not the quoted participant.
     pub(crate) fn status_details(&self, frame: &WhatsAppControlFrame) -> String {
         let Ok((is_owner, _)) = self.verify_frame(frame) else {
             return "Vault-Matter: no verificado\nRango: no verificado".into();
@@ -250,6 +250,12 @@ impl WhatsAppControlBridge {
             self.config.owner_jid.as_str()
         } else {
             frame.actor_id.as_str()
+        };
+        let quoted = frame.text.strip_prefix("\u{001f}matter-status-reply:");
+        let target = match quoted {
+            None => Some(principal),
+            Some(id) if valid_user_jid(id) => Some(id),
+            _ => None,
         };
         let group = valid_group_jid(&frame.chat_jid).then_some(frame.chat_jid.as_str());
         let kind = if group.is_some() {
@@ -270,13 +276,13 @@ impl WhatsAppControlBridge {
                 ("No disponible o autorización denegada", None)
             }
             Some(vault) => {
-                let rank = if vault.require_global_owner(principal).is_ok() {
-                    Some("owner-global".to_owned())
-                } else {
-                    vault
-                        .role_config(&frame.chat_jid, principal, principal, None)
-                        .ok()
-                };
+                let rank = target.and_then(|subject| {
+                    if subject == principal && vault.require_global_owner(principal).is_ok() {
+                        Some("owner-global".to_owned())
+                    } else {
+                        vault.role_config(&frame.chat_jid, principal, subject, None).ok()
+                    }
+                });
                 ("Activo · autenticado", rank)
             }
         };
@@ -291,9 +297,10 @@ impl WhatsAppControlBridge {
             Some("member") => "member",
             Some("restricted") => "restricted",
             Some("banned") => "banned",
+            _ if quoted.is_some() => "No verificado",
             _ => "user (efectivo; asignación no verificada)",
         };
-        let socket_role = if is_owner {
+        let socket_role = if is_owner && quoted.is_none() {
             "\nOwner del socket: sí"
         } else {
             ""
@@ -340,6 +347,29 @@ impl WhatsAppControlBridge {
                     output: token.into(),
                 },
             ));
+        }
+
+        // Internal status reply requests are signed after provider quote validation.
+        // Keep the original caller for read-only admission and all Vault checks.
+        if let Some(target) = frame.text.strip_prefix("\u{001f}matter-status-reply:") {
+            let group = valid_group_jid(&frame.chat_jid).then_some(frame.chat_jid.as_str());
+            if target != "unverified" && (!valid_user_jid(target)
+                || (group.is_none() && target != frame.chat_jid && target != self.config.owner_jid)) {
+                bail!("Invalid status reply subject");
+            }
+            let kind = if group.is_some() { "group" } else if is_owner { "self" } else { "private" };
+            if !self.replay.claim("whatsapp", &self.config.socket_id, &frame.message_id)? {
+                return Ok(WhatsAppBridgeOutcome::Duplicate);
+            }
+            if !self.control.chat_command_allowed(&self.config.socket_id, group, kind, "=/>status")? {
+                return Ok(WhatsAppBridgeOutcome::Dispatched(DispatchResult::Inactive));
+            }
+            let outcome = if is_public_reader {
+                self.control.dispatch_public_readonly(&self.config.socket_id, &frame.actor_id, &frame.chat_jid, group, "=/>status")?
+            } else {
+                self.control.dispatch(&self.config.socket_id, &self.config.owner_actor_id, &frame.chat_jid, group, "=/>status")?
+            };
+            return Ok(WhatsAppBridgeOutcome::Dispatched(outcome));
         }
 
         // Anti observations have a separate signed, read-only path.
@@ -1507,6 +1537,12 @@ impl WhatsAppControlBridge {
         )?;
         Ok(WhatsAppBridgeOutcome::Dispatched(outcome))
     }
+}
+
+pub(crate) fn full_status_text(text: &str) -> bool {
+    matches!(text.split_whitespace().collect::<Vec<_>>().as_slice(), ["=/>status" | "=/>estado"])
+        || text.strip_prefix("\u{001f}matter-status-reply:")
+            .is_some_and(|target| target == "unverified" || valid_user_jid(target))
 }
 
 fn valid_user_jid(value: &str) -> bool {
