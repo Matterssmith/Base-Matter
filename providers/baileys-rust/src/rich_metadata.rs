@@ -255,7 +255,9 @@ pub fn aura_presentation_message(builder: &AiRichBuilder) -> Option<baileys_rs::
         if meta.message_disclaimer_text.as_deref().unwrap_or_default().is_empty() {
             meta.message_disclaimer_text = payload.get("title").and_then(Value::as_str).map(str::to_owned);
         }
-        meta.bot_response_id = builder.build_payload_value()["response_id"].as_str().map(str::to_owned);
+        // Keep the response identifier already generated for this exact payload.
+        // A second builder call can generate a different UUID.
+        meta.bot_response_id = Some(payload.get("response_id")?.as_str()?.to_owned());
     }
     Some(message)
 }
@@ -344,7 +346,7 @@ mod tests {
             "primitive": {"__typename": "FOAHtmlPrimitiveDemoDONOTUSE", "trusted_sources": [], "payload": "<p>Control</p>"}
         }}));
         assert_eq!(payload["sections"][1]["view_model"]["primitive"]["__typename"], "GenAIMetadataTextPrimitive");
-        assert_ne!(meta.bot_response_id.as_deref(), payload["response_id"].as_str());
+        assert_eq!(meta.bot_response_id.as_deref(), payload["response_id"].as_str());
     }
 
     #[test]
