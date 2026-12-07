@@ -1175,7 +1175,7 @@ async fn handle(
     if text_fallback.is_some() {
         println!("MATTER_BAILEYS_SELECTION=UI_TEXT_FALLBACK_UNVERIFIED");
     }
-    if (!normal && !pilot_readonly(text)) || (chat.ends_with("@g.us") && text.split_whitespace().next() == Some("=/>vault")) {
+    if (!normal && (!pilot_readonly(text) || text.split_whitespace().next() == Some("=/>all"))) || (chat.ends_with("@g.us") && text.split_whitespace().next() == Some("=/>vault")) {
         return Ok(());
     }
     let contextual_help = if replay.is_none() { response_help::lookup(&message, text, &chat) } else { None };
@@ -1735,7 +1735,7 @@ async fn handle(
         _ => return Ok(AlertKind::Admission),
     };
 
-    if normal && matter_baileys_rust::admission::all_menus_request(text) && frame.text == "=/>menu buttons" {
+    if normal && matter_baileys_rust::admission::full_menus_request(text) && frame.text == "=/>menu buttons" {
         // One admitted root menu snapshot, no settings changes or fabricated
         // IPC requests. The first menu and terminal diagnostic quote the command.
         let quote_options = || MessageGenerationOptions {
@@ -1807,7 +1807,7 @@ async fn handle(
         let summary = format!("Menús disponibles\n{}\nConfiguración predeterminada: sin cambios.", report.join("\n"));
         response_help::send(&trace, &chat, text, "TEXTO", Duration::from_secs(5),
             messages.send_message(&chat, AnyMessageContent::Text(summary), quote_options())).await?
-            .map_err(|_| anyhow!("All menus summary rejected"))?;
+            .map_err(|_| anyhow!("Full menus summary rejected"))?;
         buttons_sent = accepted_cards > 0;
         return Ok(if failed { AlertKind::Error } else if html { AlertKind::HtmlUnverified } else { AlertKind::Success });
     }

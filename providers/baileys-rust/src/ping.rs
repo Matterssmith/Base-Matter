@@ -43,7 +43,12 @@ pub enum PingMode {
 /// Only exact, read-only Ping spellings are normalized before signing.
 pub fn ping_request(text: &str) -> Option<PingMode> {
     let mut words = text.split_whitespace();
-    if !words.next()?.eq_ignore_ascii_case("=/>ping") {
+    let first = words.next()?;
+    if first == "=/>all" {
+        if words.next()? != "ping" {
+            return None;
+        }
+    } else if !first.eq_ignore_ascii_case("=/>ping") {
         return None;
     }
     match (words.next(), words.next()) {
@@ -60,7 +65,12 @@ pub fn ping_request(text: &str) -> Option<PingMode> {
 /// Explicit requests always override the socket default.
 pub fn effective_ping_mode(text: &str, level: Option<u8>) -> Option<PingMode> {
     let mode = ping_request(text)?;
-    if text.split_whitespace().count() != 1 {
+    let default_words = if text.split_whitespace().next() == Some("=/>all") {
+        2
+    } else {
+        1
+    };
+    if text.split_whitespace().count() != default_words {
         return Some(mode);
     }
     Some(match level {
@@ -215,6 +225,11 @@ mod tests {
         assert_eq!(effective_ping_mode("=/>ping 3", None), Some(PingMode::Advanced));
         assert!(ping_request("=/>ping 5").is_none());
         assert!(ping_request("=/>ping 2 extra").is_none());
+        assert_eq!(effective_ping_mode("=/>all ping", Some(4)), Some(PingMode::Detail));
+        assert_eq!(effective_ping_mode("=/>all ping 2", Some(4)), Some(PingMode::General));
+        assert!(ping_request("=/>all ping 2 extra").is_none());
+        assert!(ping_request("=/>all menus").is_none());
+        assert!(ping_request("=/>all restart").is_none());
     }
 
     #[test]

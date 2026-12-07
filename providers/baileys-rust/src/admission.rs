@@ -353,8 +353,13 @@ pub fn admit_effective_text(
         validate_execute_command(replay)?;
         replay
     } else if ui_probe_active { ui_probe_text(text).unwrap_or(text) } else { text };
-    // Baileys only exposes family-scoped ACKs and the canonical HTML name.
+    // Broadcast Ping must originate in a fresh live group command. Other
+    // all commands are reserved until their socket dispatch is implemented.
     let words: Vec<_> = text.split_whitespace().collect();
+    if words.first() == Some(&"=/>all") && (!is_group || replay.is_some() || ping_request(text).is_none()) {
+        return Ok(None);
+    }
+    // Baileys only exposes family-scoped ACKs and the canonical HTML name.
     if matches!(words.as_slice(), ["=/>test", "html", "nativo"] | ["=/>test", "ack", "a" | "b" | "one" | "two" | "audio" | "mp4" | "link"]) {
         return Ok(None);
     }
@@ -363,7 +368,7 @@ pub fn admit_effective_text(
     let help = response_family.filter(|_| matches!(text.trim(), "=/>help" | "=/>h" | "=/>ayuda"))
         .map(|family| format!("=/>help --quoted {}", URL_SAFE_NO_PAD.encode(family)))
         .or_else(|| if replay.is_none() { help_from_quote(message, text, &chat) } else { None });
-    let text = if all_menus_request(text) {
+    let text = if full_menus_request(text) {
         "=/>menu buttons"
     } else if ping_request(text).is_some() {
         "=/>ping"
@@ -388,11 +393,10 @@ pub fn admit_effective_text(
     }
 }
 
-/// Both aliases share the existing read-only menu authorization and descriptors.
-/// Do not normalize any other all command or the existing menu all catalog.
-pub fn all_menus_request(text: &str) -> bool {
-    matches!(text.split_whitespace().collect::<Vec<_>>().as_slice(),
-        ["=/>all", "menu" | "menus"])
+/// The single full menus command shares the existing read-only authorization.
+/// Keep all reserved for socket scope and preserve the menu all catalog.
+pub fn full_menus_request(text: &str) -> bool {
+    text.split_whitespace().eq(["=/>full", "menus"])
 }
 
 #[cfg(test)]
@@ -400,13 +404,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn all_menu_aliases_are_exact_and_distinct_from_catalog() {
-        assert!(all_menus_request("=/>all menu"));
-        assert!(all_menus_request("=/>all menus"));
-        assert!(!all_menus_request("=/>menu all"));
-        assert!(!all_menus_request("=/>all"));
-        assert!(!all_menus_request("=/>all menus extra"));
-        assert!(!all_menus_request("=/>all restart"));
+    fn full_menus_is_exact_and_distinct_from_socket_scope() {
+        assert!(full_menus_request("=/>full menus"));
+        for text in ["=/>full menu", "=/>all menus", "=/>all menu", "=/>menu all", "=/>more menus", "=/>full menus extra", "=/>all ping"] {
+            assert!(!full_menus_request(text));
+        }
     }
 
     #[test]
