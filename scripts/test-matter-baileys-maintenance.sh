@@ -83,6 +83,8 @@ printf '%s\n' 'private /home/example/token' 'MATTER_CARGO_FAILURE_DETAIL=TEST:1:
 printf '%s\n' 'MATTER_EVAL_BUNDLE_FAILED=/private/path' > "$recovery/update.log"
 [[ "$(stage_detail SNAPSHOT "$recovery/update.log" 2>&1)" == 'MATTER_UPDATE_DETAIL=EVAL_BUNDLE' ]]
 [[ -z "$(stage_detail BUILD "$recovery/update.log" 2>&1)" ]]
+printf '%s\n' 'MATTER_CARGO_FAILURE_DETAIL=TEST:1:OTHER' 'MATTER_CARGO_FAILURE_CONTEXT=TEST:ASSERTION:status_works_while_off_and_global_defaults_are_not_masked_by_power' 'MATTER_CARGO_FAILURE_CONTEXT=TEST:PANIC:/private/path' > "$recovery/update.log"
+[[ "$(stage_detail BUILD "$recovery/update.log" 2>&1)" == "$(printf '%s\n' 'MATTER_UPDATE_DETAIL=TEST:1:OTHER' 'MATTER_UPDATE_CONTEXT=TEST:ASSERTION:status_works_while_off_and_global_defaults_are_not_masked_by_power')" ]]
 # The full failure protocol must preserve both the candidate and the typed detail.
 printf '%s\n' 'MATTER_CARGO_FAILURE_DETAIL=RUSTC:E0432' 'MATTER_CARGO_FAILURE_DETAIL=RUSTC:E0432/private' > "$recovery/update.log"
 code=0

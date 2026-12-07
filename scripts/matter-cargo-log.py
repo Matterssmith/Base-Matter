@@ -63,6 +63,23 @@ def sdk_diagnostic(event, root):
     return re.fullmatch(r"baileys-rs [^ ]+ \(https://github\.com/LuferOS/Baileys-Rust(?:\.git)?(?:[?#][^)]*)?\)", package) is not None
 
 
+def public_test_names(root, candidates):
+    """Export only bounded identifiers that occur as functions in tracked source."""
+    names = []
+    for name in sorted(candidates):
+        if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,95}", name):
+            continue
+        found = subprocess.run(
+            ["git", "-C", str(root), "grep", "-q", "-F", "fn " + name + "(", "HEAD", "--", "src", "tests", "providers"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False,
+        )
+        if found.returncode == 0:
+            names.append(name)
+        if len(names) == 3:
+            break
+    return names
+
+
 def run(args):
     root = Path(__file__).resolve().parent.parent
     path, log = private_log(root, "baileys-build.log")
@@ -76,6 +93,9 @@ def run(args):
     error_codes = set()
     failed_tests = 0
     template_failed = False
+    test_candidates = set()
+    assertion_failed = False
+    test_panicked = False
     failures = []
     eval_manifest = os.environ.get("MATTER_EVAL_ARTIFACTS")
     eval_externs = {}
@@ -162,9 +182,16 @@ def run(args):
         worker.start()
         try:
             for line in proc.stdout:
-                # Only fixed-format libtest summaries and an allowlisted
-                # public code symbol cross the private-log boundary.
+                # Keep only bounded libtest identifiers and fixed categories.
+                # Never export assertion values or panic message text.
                 clean = ANSI.sub(b"", line).strip()
+                failed = re.fullmatch(rb"test ((?:[A-Za-z_][A-Za-z0-9_]*::){0,8}[A-Za-z_][A-Za-z0-9_]{0,95}) \.\.\. FAILED", clean)
+                if failed and len(test_candidates) < 64:
+                    test_candidates.add(failed.group(1).decode("ascii").split("::")[-1])
+                if clean.startswith(b"assertion ") and clean.endswith(b"failed"):
+                    assertion_failed = True
+                if re.match(rb"thread '[^'\r\n]{1,200}'(?: \([0-9]+\))? panicked at ", clean):
+                    test_panicked = True
                 summary = re.fullmatch(rb"test result: FAILED\. [0-9]+ passed; ([0-9]{1,6}) failed; .*", clean)
                 if summary:
                     failed_tests = min(999999, failed_tests + int(summary.group(1)))
@@ -226,6 +253,15 @@ def run(args):
             else:
                 detail = "CARGO"
             print(f"MATTER_CARGO_FAILURE_DETAIL={detail}", file=sys.stderr, flush=True)
+            if failed_tests and not counts["error"]:
+                names = public_test_names(root, test_candidates)
+                cause = "ASSERTION" if assertion_failed else "PANIC" if test_panicked else "UNKNOWN"
+                if names:
+                    print(f"MATTER_CARGO_FAILURE_CONTEXT=TEST:{cause}:{','.join(names)}",
+                          file=sys.stderr, flush=True)
+                else:
+                    print(f"MATTER_CARGO_FAILURE_CONTEXT=TEST:{cause}:UNKNOWN",
+                          file=sys.stderr, flush=True)
             print(f"error: Cargo terminó con código {status}; "
                   f"consulta {path}", file=sys.stderr, flush=True)
         if status == 0 and eval_target is not None:

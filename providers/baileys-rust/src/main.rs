@@ -675,6 +675,23 @@ fn update_error_detail(value: &str, phase: &str) -> Option<String> {
     None
 }
 
+fn update_test_context(value: &str) -> Option<String> {
+    let (cause, names) = value.strip_prefix("TEST:")?.split_once(':')?;
+    let cause = match cause {
+        "ASSERTION" => "Una aserción no coincide con el resultado esperado",
+        "PANIC" => "Una prueba produjo un panic",
+        "UNKNOWN" => "Causa específica no clasificada",
+        _ => return None,
+    };
+    let names = names.split(',').collect::<Vec<_>>();
+    if names.is_empty() || names.len() > 3 || names.iter().any(|name| {
+        name.is_empty() || name.len() > 96 || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            || !name.as_bytes()[0].is_ascii_alphabetic() && name.as_bytes()[0] != b'_'
+    }) { return None; }
+    let tests = if names == ["UNKNOWN"] { "No identificado".to_owned() } else { names.join(", ") };
+    Some(format!("Prueba(s): {tests}\nCausa: {cause}"))
+}
+
 fn parse_stage_failure(stderr: &[u8], code: Option<i32>) -> StageFailure {
     let mut failure = StageFailure { phase: "Preflight / verificación", code, candidate: None, detail: None };
     let text = String::from_utf8_lossy(stderr);
@@ -694,6 +711,14 @@ fn parse_stage_failure(stderr: &[u8], code: Option<i32>) -> StageFailure {
     if failure.candidate.is_some() {
         failure.detail = text.lines().filter_map(|line| line.strip_prefix("MATTER_UPDATE_DETAIL="))
             .filter_map(|value| update_error_detail(value, failure.phase)).last();
+        if failure.phase == "Pruebas / compilación" && failure.detail.as_deref().is_some_and(|d| d.contains("prueba(s) fallida(s)")) {
+            if let Some(context) = text.lines().filter_map(|line| line.strip_prefix("MATTER_UPDATE_CONTEXT=")).filter_map(update_test_context).last() {
+                if let Some(detail) = &mut failure.detail {
+                    detail.push('\n');
+                    detail.push_str(&context);
+                }
+            }
+        }
     }
     failure
 }
@@ -2247,6 +2272,10 @@ mod tests {
         assert!(detailed.detail.as_deref().unwrap().contains("maintenance_reports_use_the_compact_matter_design"));
         assert_eq!(update_error_detail("RUSTC:E0308", "Pruebas / compilación").as_deref(), Some("Error del compilador Rust E0308"));
         assert!(update_error_detail("TEST:1:/private/path", "Pruebas / compilación").is_none());
+        assert!(update_test_context("TEST:ASSERTION:status_works_while_off_and_global_defaults_are_not_masked_by_power").unwrap().contains("aserción"));
+        assert!(update_test_context("TEST:PANIC:/private/path").is_none());
+        let input = format!("MATTER_UPDATE_FAILURE=BUILD:{candidate}\nMATTER_UPDATE_DETAIL=TEST:1:OTHER\nMATTER_UPDATE_CONTEXT=TEST:ASSERTION:status_works_while_off_and_global_defaults_are_not_masked_by_power\n");
+        assert!(parse_stage_failure(input.as_bytes(), Some(101)).detail.unwrap().contains("Prueba(s): status_works_while_off"));
         assert!(update_error_detail("RUSTC:E0308", "Integridad / snapshot").is_none());
         let failure = parse_stage_failure(b"MATTER_UPDATE_FAILURE=BUILD:/private/file", Some(1));
         assert!(failure.candidate.is_none());

@@ -186,6 +186,15 @@ impl WhatsAppControlIpc {
                 )),
             ),
             Ok(WhatsAppBridgeOutcome::Dispatched(DispatchResult::BotGlobalStatus {
+                socket_powered, ..
+            })) if frame.chat_jid.ends_with("@g.us") => (
+                ControlIpcOutcome::Applied,
+                Some(format!(
+                    "Socket: {}\nLas políticas internas se consultan en privado.",
+                    if socket_powered { "ENCENDIDO" } else { "APAGADO" }
+                )),
+            ),
+            Ok(WhatsAppBridgeOutcome::Dispatched(DispatchResult::BotGlobalStatus {
                 socket_powered, default_policy, group_policy,
                 private_policy, channel_policy, community_policy,
             })) => (

@@ -1168,7 +1168,8 @@ impl ControlDispatcher {
                     if group.is_some() {
                         return Ok(DispatchResult::Extension {
                             command: "status".to_owned(),
-                            output: "Las políticas internas del socket se consultan en privado.".to_owned(),
+                            output: "Las políticas internas del socket se consultan en privado."
+                                .to_owned(),
                         });
                     }
                     let defaults = self
@@ -1185,12 +1186,6 @@ impl ControlDispatcher {
                 }
                 ["status" | "estado", "--global" | "global"]
                 | ["status" | "estado", "--global", "--debug"] => {
-                    if group.is_some() {
-                        return Ok(DispatchResult::Extension {
-                            command: "status".to_owned(),
-                            output: self.global_default_status().to_owned(),
-                        });
-                    }
                     let defaults = self
                         .activation
                         .inspect_bot_defaults(receiving_socket, actor)?;

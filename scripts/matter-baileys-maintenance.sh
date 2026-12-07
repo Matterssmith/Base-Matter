@@ -94,6 +94,13 @@ stage_detail() {
       detail="$(grep -Ex 'MATTER_CARGO_FAILURE_DETAIL=(RUSTC:(E[0-9]{4}|NONE)|TEST:[1-9][0-9]{0,5}:(CLASSIC_TEMPLATE|OTHER)|CARGO)' "$log" | tail -n 1)" || true
       if [[ -n "$detail" ]]; then
         printf 'MATTER_UPDATE_DETAIL=%s\n' "${detail#MATTER_CARGO_FAILURE_DETAIL=}" >&2
+        if [[ "$detail" == MATTER_CARGO_FAILURE_DETAIL=TEST:* ]]; then
+          local context
+          context="$(grep -Ex 'MATTER_CARGO_FAILURE_CONTEXT=TEST:(ASSERTION|PANIC|UNKNOWN):[A-Za-z_][A-Za-z0-9_]{0,95}(,[A-Za-z_][A-Za-z0-9_]{0,95}){0,2}' "$log" | tail -n 1)" || true
+          if [[ -n "$context" ]]; then
+            printf 'MATTER_UPDATE_CONTEXT=%s\n' "${context#MATTER_CARGO_FAILURE_CONTEXT=}" >&2
+          fi
+        fi
       fi
       ;;
     SNAPSHOT)

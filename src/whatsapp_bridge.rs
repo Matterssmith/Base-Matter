@@ -690,8 +690,7 @@ impl WhatsAppControlBridge {
                 .ok_or_else(|| anyhow!("Vault capture authority unavailable"))?;
             if matches!(
                 words.as_slice(),
-                ["=/>capture", "list" | "analyze" | "compare"]
-                    | ["=/>capture", "info" | "test", _]
+                ["=/>capture", "list" | "analyze" | "compare"] | ["=/>capture", "info" | "test", _]
             ) {
                 vault.require_global_owner(principal)?;
             } else {
