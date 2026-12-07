@@ -33,7 +33,7 @@ pub fn styled(title: &str, body: &str, plain: bool) -> Result<String> {
 
 /// Milestones describe preparation only, not bytes downloaded, Cargo units
 /// or successful activation. Never infer completion from elapsed time.
-pub const UPDATE_PROGRESS_INTERVAL_MS: u64 = 250;
+pub const UPDATE_PROGRESS_INTERVAL_MS: u64 = 3750;
 
 pub fn update_duration(elapsed_ms: u64) -> String {
     format!("{}.{:03}s ({elapsed_ms} ms)", elapsed_ms / 1000, elapsed_ms % 1000)
@@ -360,13 +360,13 @@ mod tests {
         assert_eq!(update_failure_percent("Pruebas / compilación"), 40);
         assert_eq!(update_failure_percent("Integridad / snapshot"), 80);
         assert!(update_start("123abcd", "manual").unwrap().contains(&update_progress_bar(0)));
-        assert_eq!(UPDATE_PROGRESS_INTERVAL_MS, 250);
+        assert_eq!(UPDATE_PROGRESS_INTERVAL_MS, 3750);
         assert_eq!(update_duration(1234), "1.234s (1234 ms)");
-        let first = update_progress("123abcd", "manual", "BUILD", 250, None).unwrap();
-        let next = update_progress("123abcd", "manual", "BUILD", 500, None).unwrap();
+        let first = update_progress("123abcd", "manual", "BUILD", 3750, None).unwrap();
+        let next = update_progress("123abcd", "manual", "BUILD", 7500, None).unwrap();
         assert!(first.contains("⠙"));
         assert!(next.contains("⠹"));
-        assert!(next.contains("0.500s (500 ms)"));
+        assert!(next.contains("7.500s (7500 ms)"));
         for field in ["Versión:", "Commits aplicados:", "Archivos modificados:", "𝗖𝗮𝗺𝗯𝗶𝗼𝘀", "𝗩𝗲𝗿𝗶𝗳𝗶𝗰𝗮𝗰𝗶ó𝗻", "Sesión:", "Bot: Activo"] {
             assert!(next.contains(field), "missing {field}");
         }
