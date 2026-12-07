@@ -409,7 +409,7 @@ fn read_deferred_update(dir: &std::path::Path, target: &MaintenanceTarget) -> Op
 
 struct UpdateJob {
     target: MaintenanceTarget,
-    notice: live_progress::Notice,
+    notice: live_progress::UpdateNotice,
     task: tokio::task::JoinHandle<Result<UpdateReport>>,
     phase: PathBuf,
     last_phase: String,
@@ -856,7 +856,7 @@ async fn authorize_activation(messages: &MessagesSocket, config: &Config, pendin
     code
 }
 
-async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: MaintenanceTarget, mut notice: live_progress::Notice, result: Result<UpdateReport>, last_phase: &str) -> Option<PendingActivation> {
+async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: MaintenanceTarget, mut notice: live_progress::UpdateNotice, result: Result<UpdateReport>, last_phase: &str) -> Option<PendingActivation> {
     let active = active_revision();
     let mut activate = 0;
     let mut deferred_body = None;
@@ -951,14 +951,14 @@ async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: M
         // The main event loop remains live while we wait for the actual
         // message ACK. Do not persist pending.json or disconnect on SDK return.
         if let (Some((update_body, candidate)), Ok(message)) = (deferred_body, body) {
-            if let Ok(key) = notice.publish(messages, &target.chat, &message, "=/>update", false).await {
+            if let Ok((key, fresh)) = notice.terminal(messages, &target.chat, &message).await {
                 if key.from_me == Some(true) && key.remote_jid.as_deref() == Some(target.chat.as_str()) {
                     if let Some(notice_id) = key.id.filter(|id| !id.is_empty() && id.len() <= 256 && !id.chars().any(char::is_control)) {
                         println!("MATTER_BAILEYS_UPDATE_REPORT=WAITING_SERVER_ACK");
                         return Some(PendingActivation {
                             target, update_body, candidate, notice_id, code: activate,
                             deadline: tokio::time::Instant::now() + Duration::from_secs(20),
-                            final_message: message, continued: false,
+                            final_message: message, continued: fresh,
                         });
                     }
                 }
@@ -967,10 +967,21 @@ async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: M
         activation_failed(messages, config, target, "No se pudo verificar el envío del informe Update.").await;
         return None;
     }
-    let sent = match body { Ok(body) => notice.finish(messages, &target.chat, &body, "=/>update").await.is_ok(), Err(_) => false };
+    let (sent, fresh) = match body {
+        Ok(body) => match notice.finish(messages, &target.chat, &body).await {
+            Ok((_, fresh)) => (true, fresh),
+            Err(_) => (false, false),
+        },
+        Err(_) => (false, false),
+    };
     if activate == 0 {
-        // A fresh message notifies the group; the edited full report remains intact.
-        let notified = !terminal_notice.is_empty() && report_text(messages, &target.chat, "Update", &terminal_notice, false).await.is_ok();
+        // A fresh full report already notifies the group. Otherwise send one
+        // short independent notice, without a blank placeholder or edit.
+        let notified = fresh || (!terminal_notice.is_empty() &&
+            match maintenance_report::styled("Update", &terminal_notice, false) {
+                Ok(body) => live_progress::update_message(messages, &target.chat, &body).await.is_ok(),
+                Err(_) => false,
+            });
         println!("MATTER_BAILEYS_UPDATE_NOTIFICATION={}", if notified { "SDK_RETURNED" } else { "UNCONFIRMED" });
         command_alert(messages, config, &target.chat, &target.key, if sent { kind } else { AlertKind::Error }, &mut target.processing, None).await;
     }
@@ -1424,7 +1435,7 @@ async fn handle(
                 // If sending fails, never start an invisible maintenance job.
                 let policy = maintenance_report::update_policy(&config.session_db).unwrap_or_default();
                 let body = maintenance_report::update_start(short_revision(&target.previous), &policy)?;
-                let notice = live_progress::Notice::start(messages, &chat, body, "=/>update").await?;
+                let notice = live_progress::UpdateNotice::start(messages, &chat, body).await?;
                 println!("MATTER_BAILEYS_UPDATE_START=SDK_RETURNED");
                 command_alert(messages, config, &chat, &target.key, AlertKind::Processing, &mut target.processing, Some(&trace)).await;
                 let phase = maintenance_dir(config)?.join("update.phase");
@@ -2054,10 +2065,8 @@ async fn run() -> Result<u8> {
                                     if restart_code != 0 { break Ok(()); }
                                 } else if !pending.continued {
                                     let mut pending = pending;
-                                    let continuation = format!("Continuación Update\n{}", pending.final_message);
-                                    match live_progress::new_page(&messages, &pending.target.chat, continuation, MessageGenerationOptions::default()).await {
-                                        Ok((sent, wire)) => {
-                                            response_help::remember(&pending.target.chat, "=/>update", &sent);
+                                    match live_progress::update_message(&messages, &pending.target.chat, &pending.final_message).await {
+                                        Ok(wire) => {
                                             if let Some(id) = wire.id {
                                                 pending.notice_id = id;
                                                 pending.continued = true;
