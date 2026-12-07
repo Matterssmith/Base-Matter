@@ -292,7 +292,8 @@ impl ControlDispatcher {
         let status = matches!(
             message.split_whitespace().next(),
             Some("=/>status" | "=/>estado")
-        );
+        )
+            || message.split_whitespace().eq(["=/>capture", "status"]);
         Ok(status || admission.decision.enabled)
     }
 

@@ -277,10 +277,8 @@ fn signed_owner_group_bot_controls_are_scoped_and_replayed_once() {
     sign(&mut socket_status, &SECRET);
     assert!(matches!(
         bridge.ingest(&socket_status).unwrap(),
-        WhatsAppBridgeOutcome::Dispatched(DispatchResult::BotGlobalStatus {
-            socket_powered: true,
-            ..
-        })
+        WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension { command, output })
+            if command == "status" && output == "Las políticas internas del socket se consultan en privado."
     ));
     let mut global_on = frame("group-3", "=/>bot --mod on");
     global_on.chat_jid = group.chat_jid.clone();
@@ -298,6 +296,38 @@ fn signed_owner_group_bot_controls_are_scoped_and_replayed_once() {
     forged.message_id = "group-5".into();
     forged.signature = "00".repeat(32);
     assert!(bridge.ingest(&forged).is_err());
+}
+
+#[test]
+fn capture_status_aliases_work_with_socket_powered_off() {
+    let (bridge, _) = fixture();
+    for (index, text) in ["=/>status capture", "=/>estado capture", "=/>capture status"]
+        .into_iter()
+        .enumerate()
+    {
+        let mut query = frame(&format!("capture-off-{index}"), text);
+        query.chat_jid = "120363555@g.us".into();
+        sign(&mut query, &SECRET);
+        assert_eq!(
+            bridge.ingest(&query).unwrap(),
+            WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension {
+                command: "capture-status".into(),
+                output: "MATTER_CAPTURE_STATUS_PUBLIC_V1".into(),
+            })
+        );
+    }
+    let mut query = frame("capture-public-off", "=/>status capture");
+    query.chat_jid = "120363555@g.us".into();
+    query.actor_id = "5215550000000@s.whatsapp.net".into();
+    query.from_me = false;
+    sign(&mut query, &SECRET);
+    assert_eq!(
+        bridge.ingest(&query).unwrap(),
+        WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension {
+            command: "capture-status".into(),
+            output: "MATTER_CAPTURE_STATUS_PUBLIC_V1".into(),
+        })
+    );
 }
 
 #[test]

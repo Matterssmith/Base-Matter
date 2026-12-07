@@ -469,11 +469,12 @@ pub fn is_status(command: &str) -> bool {
         ["=/>status" | "=/>estado", "capture"] | ["=/>capture", "status"])
 }
 
-pub fn status_report(config: &Config, detailed: bool) -> String {
+pub fn status_report(config: &Config, detailed: bool, suspended: bool) -> String {
     let records = directory(config).and_then(|dir| load(&dir));
-    let state = if records.is_ok() { "Operativo" } else { "Almacenamiento no disponible" };
+    let state = if suspended { "Suspendido (STOP)" } else if records.is_ok() { "Operativo" } else { "Almacenamiento no disponible" };
     let mut body = format!("Módulo: Capture\nEstado: {state}\nModo: Automático\nDetección: bots, menús, Rich y perfiles técnicos\nEjecución externa: deshabilitada");
     if detailed {
+        if suspended { body.push_str("\nCaptura automática: pausada"); }
         if let Ok(records) = records {
             let automatic = records.iter().filter(|r| r.features.iter().any(|f| f.starts_with("auto:"))).count();
             let count = |label: &str| records.iter().filter(|r| r.features.contains(label)).count();

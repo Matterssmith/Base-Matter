@@ -158,10 +158,8 @@ fn group_switch_does_not_disable_another_group() {
     ));
     assert!(matches!(
         command(&control, a, "=/>status --mod").unwrap(),
-        DispatchResult::BotGlobalStatus {
-            socket_powered: true,
-            ..
-        }
+        DispatchResult::Extension { command, output }
+            if command == "status" && output == "Las políticas internas del socket se consultan en privado."
     ));
     assert!(command(&control, a, "=/>bot --mod on").is_err());
     assert!(control

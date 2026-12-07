@@ -8,6 +8,10 @@ fn marker(session: &Path) -> Result<PathBuf> {
 }
 
 /// The only direct command families admitted while suspended.
+pub fn bare_status_request(text: &str) -> bool {
+    matches!(text.trim(), "=/>status" | "=/>estado")
+}
+
 pub fn status_request(text: &str) -> bool {
     matches!(text.split_whitespace().collect::<Vec<_>>().as_slice(),
         ["=/>status" | "=/>estado"] | ["=/>status" | "=/>estado", "capture" | "chat" | "socket" | "global" | "mod" | "--global" | "--mod"]
@@ -57,7 +61,11 @@ pub fn set(session: &Path, suspend: bool) -> Result<()> {
 mod tests {
     use super::*;
     #[test]
-    fn pause_admits_only_direct_controls_and_owner_status() {
+    fn pause_admits_only_direct_controls_and_read_only_status() {
+        assert!(bare_status_request("=/>status"));
+        assert!(bare_status_request("=/>estado"));
+        assert!(!bare_status_request("=/>status capture"));
+        assert!(!bare_status_request("=/>capture status"));
         for text in ["=/>start", "=/>stop", "=/>status", "=/>estado"] {
             assert!(allows_command(text));
         }

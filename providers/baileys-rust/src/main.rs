@@ -1029,7 +1029,7 @@ async fn handle(
 ) -> Result<()> {
     let received_at = Instant::now();
     let status_probe = message_text(&message)
-        .is_some_and(|text| matches!(text.trim(), "=/>status" | "=/>estado" | "=/>start"));
+        .is_some_and(|text| runtime_pause::status_request(text) || text.trim() == "=/>start");
     if is_offline {
         if status_probe { eprintln!("MATTER_BAILEYS_STATUS_ADMISSION=OFFLINE_HISTORY"); }
         return Ok(());
@@ -1160,22 +1160,17 @@ async fn handle(
     } else if frame.text.split_whitespace().take(2).eq(["=/>roles", "--members"]) {
         return Ok(());
     }
-    if direct_power || paused_status {
-        let action = if paused_status { "status" } else if raw_text.trim() == "=/>stop" { "stop" } else { "start" };
+    if direct_power {
+        let action = if raw_text.trim() == "=/>stop" { "stop" } else { "start" };
         frame.text = format!("\u{001f}matter-runtime-power:{action}");
         frame.signature = matter_baileys_rust::control::sign_frame(&frame, &config.bridge_key)?;
         let ack = deliver(config.bridge_addr, &frame, None, None, None).await;
         let token = match action {
-            "status" => "MATTER_RUNTIME_STATUS_AUTHORIZED_V1",
             "stop" => "MATTER_RUNTIME_STOP_AUTHORIZED_V1",
             _ => "MATTER_RUNTIME_START_AUTHORIZED_V1",
         };
         if !matches!(ack, Ok(ControlAck::AppliedWithMessage(value)) if value == token) {
             // Suspended runtime stays silent for unauthorized requests.
-            return Ok(());
-        }
-        if paused_status {
-            let _ = report_text(messages, &chat, "Status", "Estado: Suspendido (STOP)", false).await;
             return Ok(());
         }
         let title = if action == "stop" { "Stop" } else { "Start" };
@@ -1286,16 +1281,32 @@ async fn handle(
             _ => return Ok(()),
         };
         let group = chat.ends_with("@g.us");
-        let body = capture::status_report(config, detailed && !group);
+        let body = capture::status_report(config, detailed && !group, paused_status);
         let _ = report_text(messages, &chat, "Status", &body, plain).await;
         if detailed && group {
             // Vault authorized this exact signed requester. Use the signed
             // owner's private JID for self, otherwise the verified actor JID.
             let destination = if frame.from_me { config.owner_jid.as_str() } else { frame.actor_id.as_str() };
             if let Some(private) = matter_baileys_rust::admission::canonical_user(destination) {
-                let details = capture::status_report(config, true);
+                let details = capture::status_report(config, true, paused_status);
                 let _ = report_text(messages, &private, "Status", &details, plain).await;
             }
+        }
+        return Ok(());
+    }
+    // STOP suspends work, not authenticated read-only status. Keep the
+    // original bare STOP notice; modular status preserves the authorized report.
+    if paused_status {
+        let body = match ack {
+            ControlAck::AppliedWithMessage(body) => body,
+            ControlAck::Applied => "Consulta disponible.".to_owned(),
+            _ => return Ok(()),
+        };
+        if runtime_pause::bare_status_request(raw_text) {
+            let _ = report_text(messages, &chat, "Status", "Estado: Suspendido (STOP)", false).await;
+        } else {
+            let body = format!("{body}\nRuntime: Suspendido (STOP)");
+            let _ = maintenance_reply(messages, &chat, body, raw_text).await;
         }
         return Ok(());
     }
@@ -2016,7 +2027,7 @@ async fn run() -> Result<u8> {
                         ).await;
                     }
                     if let RecvEvent::MessageUpsert { message, is_offline } = event {
-                        if message_text(&message).is_some_and(|text| matches!(text.trim(), "=/>status" | "=/>estado" | "=/>start")) {
+                        if message_text(&message).is_some_and(|text| runtime_pause::status_request(text) || text.trim() == "=/>start") {
                             println!("MATTER_BAILEYS_STATUS_RECEIVED={}", if is_offline { "OFFLINE" } else { "LIVE" });
                         }
                         // Original incoming text only; never store command bodies, offline history,
