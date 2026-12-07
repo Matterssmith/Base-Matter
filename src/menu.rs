@@ -143,7 +143,7 @@ pub static CATEGORIES: &[Category] = &[
                 name: "ping",
                 es: "Medir respuesta del controlador",
                 en: "Measure controller response latency",
-                usages: &["ping"],
+                usages: &["ping", "all ping"],
                 implemented: true,
             },
             navigation::credits::COMMAND,

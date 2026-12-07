@@ -650,6 +650,42 @@ fn git_report(root: &std::path::Path, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+// Compare committed descriptors, not commit subjects or the mutable worktree.
+// Run only after a verified activation; failure to read the catalog never
+// changes the maintenance result or the authenticated connection.
+fn revision_command_catalog(root: &std::path::Path, revision: &str) -> Result<std::collections::BTreeSet<String>> {
+    if !valid_revision(revision) {
+        bail!("Invalid catalog revision");
+    }
+    let paths = git_report(root, &["ls-tree", "-r", "--name-only", revision, "--", "src/menu.rs", "src/menu/"])?;
+    let objects: Vec<String> = paths.lines().filter(|path| {
+        path.ends_with(".rs")
+            && path.bytes().all(|b| b.is_ascii_alphanumeric() || b"/_.-".contains(&b))
+    }).map(|path| format!("{revision}:{path}")).collect();
+    if objects.is_empty() || objects.len() > 256 {
+        bail!("Catalog unavailable");
+    }
+    let mut args = vec!["--no-pager", "show", "--no-ext-diff", "--no-textconv"];
+    args.extend(objects.iter().map(String::as_str));
+    let source = git_report(root, &args)?;
+    let usages = maintenance_report::implemented_usages(&source);
+    if usages.is_empty() {
+        bail!("Catalog has no implemented usages");
+    }
+    Ok(usages)
+}
+
+fn new_revision_commands(root: &std::path::Path, previous: &str, active: &str) -> Result<Vec<String>> {
+    if !root.is_absolute() || std::fs::canonicalize(root)? != root
+        || !valid_revision(previous) || !valid_revision(active) || previous == active
+        || !fixed_command("git", root).args(["merge-base", "--is-ancestor", previous, active]).status()?.success() {
+        bail!("Unverified command catalog range");
+    }
+    let before = revision_command_catalog(root, previous)?;
+    let after = revision_command_catalog(root, active)?;
+    Ok(after.difference(&before).cloned().collect())
+}
+
 #[derive(Debug)]
 struct StageFailure {
     phase: &'static str,
@@ -1059,7 +1095,24 @@ async fn report_restart(messages: &MessagesSocket, config: &Config) -> Result<()
                 state.trim(), update.candidate.as_deref(), &revision, &target.previous, &target.operation,
             );
             kind = if verified { AlertKind::Success } else if matches!(state.trim(), "failed" | "recovered") { AlertKind::Error } else { AlertKind::Admission };
-            match maintenance_report::styled(title, confirmation, false) {
+            let rendered = if verified && state.trim() == "restarted" && target.operation == "restart" {
+                let previous = target.previous.clone();
+                let active = revision.clone();
+                let commands = match env::var_os("MATTER_WA_BAILEYS_ROOT") {
+                    Some(root) => {
+                        let task = tokio::task::spawn_blocking(move || new_revision_commands(&PathBuf::from(root), &previous, &active));
+                        match timeout(Duration::from_secs(4), task).await {
+                            Ok(Ok(Ok(commands))) => Some(commands),
+                            _ => None,
+                        }
+                    }
+                    None => None,
+                };
+                maintenance_report::completed_update(commands.as_deref())
+            } else {
+                maintenance_report::styled(title, confirmation, false)
+            };
+            match rendered {
                 Ok(report) => maintenance_reply(messages, &target.chat, report, "=/>update").await.is_ok(),
                 Err(_) => false,
             }

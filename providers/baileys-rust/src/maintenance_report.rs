@@ -191,6 +191,56 @@ pub fn short_activation_confirmation(
     }
 }
 
+/// Extract only registered implemented command usages from committed Rust
+/// descriptors. These are catalog entries, not proof of client rendering.
+pub fn implemented_usages(source: &str) -> std::collections::BTreeSet<String> {
+    let mut result = std::collections::BTreeSet::new();
+    for spec in source.split("CommandSpec {").skip(1) {
+        let Some((_, tail)) = spec.split_once("usages: &[") else { continue; };
+        let Some((usages, rest)) = tail.split_once("],") else { continue; };
+        if !rest.trim_start().starts_with("implemented: true,") { continue; }
+        for usage in usages.split('"').skip(1).step_by(2) {
+            if safe_command_usage(usage) {
+                result.insert(usage.to_owned());
+            }
+        }
+    }
+    result
+}
+
+fn safe_command_usage(usage: &str) -> bool {
+    !usage.is_empty() && usage.len() <= 96
+        && usage.as_bytes()[0].is_ascii_alphabetic()
+        && usage.bytes().all(|b| b.is_ascii_alphanumeric() || b" _-<>[]|./:=".contains(&b))
+}
+
+/// The second, post-reconnect message is independent of the live Update report.
+/// Only the caller's verified restart branch may invoke this renderer.
+pub fn completed_update(commands: Option<&[String]>) -> Result<String> {
+    let mut children = Vec::new();
+    match commands {
+        Some(commands) => {
+            let safe: Vec<_> = commands.iter().filter(|usage| safe_command_usage(usage)).collect();
+            if safe.is_empty() {
+                children.push("_Sin nuevas sintaxis registradas._".to_owned());
+            } else {
+                children.extend(safe.iter().take(16).map(|usage| format!("`=/> {usage}`").replace("=/> ", "=/>")));
+                if safe.len() > 16 {
+                    children.push(format!("_{} más; consulta =/>menu all._", safe.len() - 16));
+                }
+            }
+        }
+        None => children.push("_No se pudo comparar el catálogo._".to_owned()),
+    }
+    let rows = vec![
+        ReportRow::line("Estado: ✅ *Actualización completada*"),
+        ReportRow::line("Bot: _Reiniciado y conectado_"),
+        ReportRow::line("Cambios: aplicados"),
+        ReportRow { text: "*Comandos nuevos*", children: children.iter().map(String::as_str).collect() },
+    ];
+    render_update_blocks(&[ReportBlock { title: "Restart", rows }], false)
+}
+
 /// The execution path, not the wording of a notice, decides which blocks exist.
 pub enum UpdateAction {
     None,
@@ -458,6 +508,30 @@ mod tests {
             assert!(!start.contains(premature));
         }
         assert!(!update_start("123abcd", "manual").unwrap().contains("𝗥𝗲𝘀𝘁𝗮𝗿𝘁"));
+    }
+
+    #[test]
+    fn completed_update_lists_only_safe_implemented_new_usages() {
+        let source = r#"CommandSpec { name: "menu", usages: &["menu", "full menus"], implemented: true, }
+            CommandSpec { name: "future", usages: &["future"], implemented: false, }
+            CommandSpec { name: "ping", usages: &["all ping", "menu"], implemented: true, }"#;
+        let usages = implemented_usages(source);
+        assert_eq!(usages.into_iter().collect::<Vec<_>>(), ["all ping", "full menus", "menu"]);
+        let before = implemented_usages(r#"CommandSpec { usages: &["menu"], implemented: true, }"#);
+        let after = implemented_usages(source);
+        let added: Vec<_> = after.difference(&before).cloned().collect();
+        let output = completed_update(Some(&added)).unwrap();
+        assert!(output.contains("*Actualización completada*"));
+        assert!(output.contains("_Reiniciado y conectado_"));
+        assert!(output.contains("*Comandos nuevos*"));
+        assert!(output.contains("`=/>all ping`"));
+        assert!(output.contains("`=/>full menus`"));
+        assert!(!output.contains("`=/>menu`"));
+        assert!(!output.contains("future"));
+        assert!(completed_update(Some(&[])).unwrap().contains("Sin nuevas sintaxis"));
+        assert!(completed_update(None).unwrap().contains("No se pudo comparar"));
+        let many = (0..30).map(|n| format!("example{n}")).collect::<Vec<_>>();
+        assert!(completed_update(Some(&many)).unwrap().contains("14 más"));
     }
 
     #[test]
