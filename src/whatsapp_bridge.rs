@@ -671,9 +671,13 @@ impl WhatsAppControlBridge {
             let allowed = match words.as_slice() {
                 ["=/>capture"] | ["=/>capture", "code"] => true,
                 ["=/>capture", "help" | "list" | "analyze" | "compare"] => true,
-                ["=/>capture", "list", page] => page.parse::<usize>().is_ok_and(|n| (1..=128).contains(&n)),
+                ["=/>capture", "list", page] => {
+                    page.parse::<usize>().is_ok_and(|n| (1..=128).contains(&n))
+                }
                 ["=/>capture", "info" | "test" | "analyze" | "delete" | "show", id] => valid_id(id),
-                ["=/>capture", "show", id, page] => valid_id(id) && page.parse::<usize>().is_ok_and(|n| (1..=128).contains(&n)),
+                ["=/>capture", "show", id, page] => {
+                    valid_id(id) && page.parse::<usize>().is_ok_and(|n| (1..=128).contains(&n))
+                }
                 ["=/>capture", "compare", a, b] => valid_id(a) && valid_id(b),
                 _ => false,
             };

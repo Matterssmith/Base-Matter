@@ -315,6 +315,15 @@ async fn command_alert(
     }
 }
 
+fn maintenance_ipc_reason(error: &anyhow::Error) -> (&'static str, &'static str) {
+    match ipc_alert(error) {
+        AlertKind::Denied => ("DENIED", "El controlador denegó la solicitud; verifica Owner global y autoridad Vault."),
+        AlertKind::Admission => ("TIMEOUT", "Tiempo de espera agotado al consultar el controlador o Vault."),
+        _ if error.downcast_ref::<std::io::Error>().is_some() => ("TRANSPORT", "Conexión local al controlador fallida."),
+        _ => ("INVALID_REPLY", "Respuesta del controlador no disponible o inválida."),
+    }
+}
+
 fn ipc_alert(error: &anyhow::Error) -> AlertKind {
     if error.to_string() == "Controller denied the operation" {
         AlertKind::Denied
@@ -1312,7 +1321,10 @@ async fn handle(
             }
             if normal && matches!(frame.text.trim(), "=/>update" | "=/>restart" | "=/>reload") {
                 let title = match frame.text.trim() { "=/>update" => "Update", "=/>reload" => "Reload", _ => "Restart" };
-                let _ = report_text(messages, &chat, title, "Estado: Bloqueado\nMotivo: autorización o controlador no disponible.\nNo se inició el mantenimiento.", false).await;
+                let (category, reason) = maintenance_ipc_reason(&error);
+                eprintln!("MATTER_MAINTENANCE_ADMISSION={category}; IPC_MS={ipc_elapsed_on_error}");
+                let body = format!("Estado: Bloqueado\nMotivo: {reason}\nIPC: {ipc_elapsed_on_error} ms\nNo se inició el mantenimiento.");
+                let _ = report_text(messages, &chat, title, &body, false).await;
             }
             if normal && matches!(frame.text.split_whitespace().next(), Some("=/>exec" | "=/>eval")) {
                 let exec = frame.text.split_whitespace().next() == Some("=/>exec");
@@ -2292,6 +2304,8 @@ mod tests {
     fn ipc_denial_and_transport_error_have_distinct_alerts() {
         assert_eq!(ipc_alert(&anyhow!("Controller denied the operation")), AlertKind::Denied);
         assert_eq!(ipc_alert(&anyhow!("Transport failed")), AlertKind::Error);
+        assert_eq!(maintenance_ipc_reason(&anyhow!("Controller denied the operation")).0, "DENIED");
+        assert_eq!(maintenance_ipc_reason(&std::io::Error::from(std::io::ErrorKind::ConnectionRefused).into()).0, "TRANSPORT");
     }
 
     #[test]

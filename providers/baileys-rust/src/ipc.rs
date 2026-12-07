@@ -57,6 +57,14 @@ pub async fn deliver(
         // Both owner-linked and external verified-owner private messages
         // require a private Vault authority check before any command.
         Duration::from_secs(12)
+    } else if matches!(
+        frame.text.split_whitespace().next(),
+        Some("=/>update" | "=/>restart" | "=/>reload" | "=/>capture" | "=/>exec")
+    ) || frame.text.split_whitespace().eq(["=/>status", "capture"])
+    {
+        // Vault's authorization may take up to five seconds per operation.
+        // The transport must not expire before the authority can respond.
+        Duration::from_secs(15)
     } else if frame.text.split_whitespace().next() == Some("=/>eval") {
         Duration::from_secs(30)
     } else if frame.text == "=/>set"
