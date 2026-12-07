@@ -446,10 +446,13 @@ mod tests {
             }.into()),
             ..Default::default()
         };
+        assert_eq!(status_quote(&message, chat).unwrap(), Some(("quoted".into(), "123456789012@lid".into())));
+        assert!(status_quote(&message, "999999999999@g.us").is_err());
         assert_eq!(role_reply_command(&message, "=/>role", chat).as_deref(), Some("=/>role 123456789012@lid"));
         assert_eq!(role_reply_command(&message, "=/>set role admin", chat).as_deref(), Some("=/>set role 123456789012@lid admin"));
         assert_eq!(role_reply_command(&message, "=/>role", "999999999999@g.us").as_deref(), Some("=/>role --invalid-quote"));
         message.message = None;
+        assert_eq!(status_quote(&message, chat).unwrap(), None);
         assert_eq!(role_reply_command(&message, "=/>set role admin", chat).as_deref(), Some("=/>set role"));
     }
 

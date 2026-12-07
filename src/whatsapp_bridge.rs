@@ -1590,3 +1590,19 @@ fn validate_owner_jid(value: &str) -> Result<()> {
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod status_reply_grammar_tests {
+    use super::full_status_text;
+
+    #[test]
+    fn status_reply_is_separate_from_public_arguments() {
+        assert!(full_status_text("=/>status"));
+        assert!(full_status_text("=/>estado"));
+        assert!(full_status_text("\u{001f}matter-status-reply:123456789012@lid"));
+        assert!(full_status_text("\u{001f}matter-status-reply:unverified"));
+        assert!(!full_status_text("=/>status --reply 123456789012@lid"));
+        assert!(!full_status_text("=/>status capture"));
+        assert!(!full_status_text("\u{001f}matter-status-reply:123456789012@g.us"));
+    }
+}
