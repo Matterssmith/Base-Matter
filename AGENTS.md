@@ -1,3 +1,7 @@
+## 2026-12-07 — Diagnóstico separado Embedded Screen
+
+El propietario aporta registro idkbot con SHA activo b346aa717f16f2d2139ba2899039044eed64bfbc y múltiples PARTICIPANT_RECEIPT bajo HTML_NATIVE. No prueba render ni distingue hoja de HTML nativo porque ambas acciones comparten etiqueta. Se separa HTML_SHEET para Eval Rust y JS, se informa formato en respuesta y SDK_RETURNED en consola al correlacionar envío propio. Se añade regresión de rechazo correlacionado; sin cambiar payload, identidad, permisos, sandbox, sesiones ni transporte. La causa visual permanece sin confirmar; CI y prueba real de esta revisión pendientes. README revisados: 2/2. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-07 — Verificación Embedded Screen y continuidad
 
 El propietario informa que la prueba aún no funciona, sin reporte de Eval ni ACK de esta revisión. CI b346aa7 (47856679468): proveedor LuferOS offline 45 + 44 + 18 pruebas aprobadas, incluidas embedded_sheet_wire_payload_preserves_schema y validates_action_boundary; Windows y núcleo aprobados; gate documental fallido por AGENTS.md y DECISION_LOG.md omitidos. Se completa el registro, sin alterar transporte, permisos, sesión ni afirmar render. Próximo diagnóstico: confirmar SHA activo, salida del Eval y ACK/recepción de la hoja. README revisados: 2/2. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

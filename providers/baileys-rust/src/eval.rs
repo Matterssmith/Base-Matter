@@ -568,7 +568,7 @@ pub async fn run(messages: &MessagesSocket, chat: &str, original: &WaMessage, co
                 messages.send_message(chat, AnyMessageContent::Raw(payload), opts)).await?
                 .map_err(|_| anyhow!("SDK rechazó Embedded Screen"))?;
             js_return = result;
-            (sent, "HTML_NATIVE")
+            (sent, "HTML_SHEET")
         }
         Action::Selector { body, title, first, second, wrap } => {
             if !buttons_enabled || !valid(&body,512) || !valid(&title,100)
@@ -594,6 +594,9 @@ pub async fn run(messages: &MessagesSocket, chat: &str, original: &WaMessage, co
         }
     };
     let mut report = "Estado: SDK aceptó el envío\nResultado: ACK y visualización sin verificar".to_owned();
+    if family == "HTML_SHEET" {
+        report.push_str("\nFormato: Embedded Screen (HTML_SHEET)");
+    }
     if let Some(value) = js_return {
         report.push_str(&format!("\nRetorno JavaScript: {value}"));
     }

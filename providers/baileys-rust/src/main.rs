@@ -210,6 +210,7 @@ impl RichDiagnostics {
                 let label = match kind {
                     "HTML_TEST" => "HTML experimental",
                     "HTML_NATIVE" => "HTML nativo",
+                    "HTML_SHEET" => "Pantalla HTML embebida",
                     "HTML_MENU" => "Menú web",
                     "BUTTONS" => "Botones nativos",
                     "UI_TEST" => "Prueba UI nativa",
@@ -514,6 +515,9 @@ async fn finish_developer(messages: &MessagesSocket, config: &Config,
             let kind = if let Some((sent, family)) = outcome.sent {
                 if sent.key.from_me == Some(true) && sent.key.remote_jid.as_deref() == Some(job.target.chat.as_str()) {
                     if let Some(id) = sent.key.id.as_deref() { diagnostics.remember(&job.target.chat, id, family); }
+                    if family == "HTML_SHEET" {
+                        println!("MATTER_BAILEYS_RICH=HTML_SHEET:SDK_RETURNED; RENDER_UNVERIFIED");
+                    }
                     if family == "UI_TEST" { diagnostics.remember_ui_probe(&job.target.chat, &job.sender, Instant::now()); }
                 }
                 AlertKind::HtmlUnverified
@@ -2184,6 +2188,8 @@ mod tests {
             Some(("a".into(), "HTML experimental · WhatsApp rechazó el envío (ACK: 479).".into()))
         );
         assert!(d.observe(&ack("a", true, "479")).is_none());
+        d.remember("a", "id", "HTML_SHEET");
+        assert_eq!(d.observe(&ack("a", true, "479")), Some(("a".into(), "Pantalla HTML embebida · WhatsApp rechazó el envío (ACK: 479).".into())));
         assert_eq!(rich_error_code("secret\n"), "UNKNOWN");
         assert_eq!(rich_error_code("123456789"), "UNKNOWN");
     }
