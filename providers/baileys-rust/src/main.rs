@@ -1227,6 +1227,10 @@ async fn handle(
         Ok(ack) => ack,
         Err(error) => {
             let ipc_elapsed_on_error = ipc_started.elapsed().as_millis();
+            // No text fallback or status disclosure before Capture authorization.
+            if frame.text.split_whitespace().next() == Some("=/>capture") {
+                return Err(error);
+            }
             if normal && matches!(frame.text.trim(), "=/>update" | "=/>restart" | "=/>reload") {
                 let title = match frame.text.trim() { "=/>update" => "Update", "=/>reload" => "Reload", _ => "Restart" };
                 let _ = report_text(messages, &chat, title, "Estado: Bloqueado\nMotivo: autorización o controlador no disponible.\nNo se inició el mantenimiento.", false).await;
@@ -1266,14 +1270,31 @@ async fn handle(
         if !matches!(&ack, ControlAck::AppliedWithMessage(value) if value == "MATTER_CAPTURE_PRIMARY_AUTHORIZED_V1") {
             return Ok(());
         }
-        let result = capture::run(config, &chat, &message, &frame.text, &mut diagnostics.capture_cache);
-        let (body, kind) = match result {
-            Ok(report) => (report, AlertKind::Success),
-            Err(_) => ("Estado: Bloqueado\nMotivo: cita, límites o almacenamiento privado no válidos. No se publicó contenido.".into(), AlertKind::Error),
-        };
-        report_text(messages, &chat, "Capture", &body, plain).await?;
-        if let Some(key) = &key {
-            command_alert(messages, config, &chat, key, kind, &mut processing, Some(&trace)).await;
+        let Some(key) = &key else { return Ok(()); };
+        if capture::is_capture(&frame.text) {
+            let state = match capture::prepare(&chat, &message, &frame.text, &diagnostics.capture_cache) {
+                Ok(prepared) => {
+                    let _ = send_alert_reaction(messages, &chat, key, capture::State::Detected.emoji(), Some(&trace)).await;
+                    capture::save(config, prepared).unwrap_or(capture::State::Error)
+                }
+                Err(_) => capture::State::Warning,
+            };
+            // Capture has a dedicated reaction-only protocol independent of
+            // other alert settings. Never send a text fallback on failure.
+            let _ = send_alert_reaction(messages, &chat, key, state.emoji(), Some(&trace)).await;
+            println!("MATTER_CAPTURE_STATE={state:?}");
+        } else {
+            // Explicit private queries may show bounded metadata, never source.
+            match capture::run_query(config, &chat, &frame.text) {
+                Ok(body) => {
+                    let sent = report_text(messages, &chat, "Capture", &body, plain).await.is_ok();
+                    let state = if sent { capture::State::Notice } else { capture::State::Error };
+                    let _ = send_alert_reaction(messages, &chat, key, state.emoji(), Some(&trace)).await;
+                }
+                Err(_) => {
+                    let _ = send_alert_reaction(messages, &chat, key, capture::State::Error.emoji(), Some(&trace)).await;
+                }
+            }
         }
         return Ok(());
     }

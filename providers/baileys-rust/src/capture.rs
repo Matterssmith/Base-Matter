@@ -230,43 +230,90 @@ fn similar(a: &BTreeSet<String>, b: &BTreeSet<String>) -> bool {
     union > 0 && a.intersection(b).count()*100 >= union*60
 }
 
-pub fn run(config: &Config, chat: &str, message: &WaMessage, command: &str, cache: &mut Cache) -> Result<String> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    Detected,
+    Saved,
+    Warning,
+    Error,
+    Notice,
+}
+impl State {
+    pub fn emoji(self) -> &'static str {
+        match self {
+            Self::Detected => "🔵",
+            Self::Saved => "🟢",
+            Self::Warning => "🟡",
+            Self::Error => "🔴",
+            Self::Notice => "🟣",
+        }
+    }
+}
+
+pub fn is_capture(command: &str) -> bool {
+    matches!(command.split_whitespace().collect::<Vec<_>>().as_slice(),
+        ["=/>capture"] | ["=/>capture", "code"])
+}
+
+pub struct Prepared {
+    original: Option<Shape>,
+    quoted: Option<Shape>,
+    code: Option<String>,
+    features: BTreeSet<String>,
+    partial: bool,
+}
+
+// Validation happens before a detection reaction. No source text is returned
+// to the caller or logged, and only an explicitly authorized quote qualifies.
+pub fn prepare(chat: &str, message: &WaMessage, command: &str, cache: &Cache) -> Result<Prepared> {
+    if !is_capture(command) { bail!("Invalid capture request"); }
+    let context = message.message.as_ref().and_then(|m| m.extended_text_message.as_ref()).and_then(|e| e.context_info.as_ref()).ok_or_else(|| anyhow!("Reply required"))?;
+    if context.remote_jid.as_deref().is_some_and(|remote| remote != chat) { bail!("Foreign quote"); }
+    let id = context.stanza_id.as_deref().filter(|id| !id.is_empty() && id.len() <= 256 && !id.chars().any(char::is_control)).ok_or_else(|| anyhow!("Missing quote ID"))?;
+    let quote = context.quoted_message.as_deref();
+    if quote.is_some_and(restricted) { bail!("Restricted quote"); }
+    let original = cache.get(chat, id);
+    let quoted = quote.and_then(shape);
+    let code = if command.split_whitespace().count() == 2 {
+        Some(code_from_quote(quote.ok_or_else(|| anyhow!("Missing quote"))?)?)
+    } else {
+        quote.and_then(|m| code_from_quote(m).ok())
+    };
+    if original.is_none() && quoted.is_none() && code.is_none() {
+        bail!("No inspectable Rich message or recognized safe source");
+    }
+    let features = schema_features(&original, &quoted, code.as_deref());
+    let partial = original.as_ref().is_some_and(|s| s.limited)
+        || quoted.as_ref().is_some_and(|s| s.limited)
+        || (original.is_none() && quoted.is_some() && code.is_none());
+    Ok(Prepared { original, quoted, code, features, partial })
+}
+
+// Return green only after the normalized static profile has been saved.
+// This never executes external code or merges unreviewed source into Matter.
+pub fn save(config: &Config, prepared: Prepared) -> Result<State> {
+    let dir = directory(config)?;
+    let records = load(&dir)?;
+    let Prepared { original, quoted, code, features, partial } = prepared;
+    let fingerprint = hex::encode(Sha256::digest(serde_json::to_vec(&(&original, &quoted, &code))?));
+    if records.iter().any(|r| r.fingerprint == fingerprint) {
+        return Ok(State::Notice);
+    }
+    if records.len() >= LIMIT { return Ok(State::Warning); }
+    let mut random = [0u8;8];
+    rand::rngs::OsRng.fill_bytes(&mut random);
+    let id = format!("CAP-{}", hex::encode_upper(random));
+    let r = Record { version: 1, id, fingerprint, original, quoted, code, features };
+    store(&dir, &r)?;
+    Ok(if partial { State::Warning } else { State::Saved })
+}
+
+pub fn run_query(config: &Config, chat: &str, command: &str) -> Result<String> {
     let words: Vec<_> = command.split_whitespace().collect();
+    if chat.ends_with("@g.us") { bail!("Private query required"); }
     let dir = directory(config)?;
     let records = load(&dir)?;
     match words.as_slice() {
-        ["=/>capture"] | ["=/>capture", "code"] => {
-            let context = message.message.as_ref().and_then(|m| m.extended_text_message.as_ref()).and_then(|e| e.context_info.as_ref()).ok_or_else(|| anyhow!("Reply required"))?;
-            if context.remote_jid.as_deref().is_some_and(|remote| remote != chat) { bail!("Foreign quote"); }
-            let id = context.stanza_id.as_deref().filter(|id| !id.is_empty() && id.len() <= 256 && !id.chars().any(char::is_control)).ok_or_else(|| anyhow!("Missing quote ID"))?;
-            let quote = context.quoted_message.as_deref();
-            if quote.is_some_and(restricted) { bail!("Restricted quote"); }
-            let original = cache.get(chat, id);
-            let quoted = quote.and_then(shape);
-            // A direct reply by the primary owner explicitly selects a source
-            // that they are authorized to retain. Do not scan or store raw
-            // unrelated messages, and never execute any captured fragment.
-            let code = if words.len() == 2 {
-                Some(code_from_quote(quote.ok_or_else(|| anyhow!("Missing quote"))?)?)
-            } else {
-                quote.and_then(|m| code_from_quote(m).ok())
-            };
-            if original.is_none() && quoted.is_none() && code.is_none() { bail!("No inspectable Rich message or recognized safe source"); }
-            let features = schema_features(&original, &quoted, code.as_deref());
-            let fingerprint = hex::encode(Sha256::digest(serde_json::to_vec(&(&original, &quoted, &code))?));
-            if let Some(r) = records.iter().find(|r| r.fingerprint == fingerprint) {
-                return Ok(if chat.ends_with("@g.us") { "Estado: Ya registrado\nContenido: privado".into() } else { format!("Estado: Ya registrado\nID: {}", r.id) });
-            }
-            if records.len() >= LIMIT { bail!("Capture archive full"); }
-            let mut random = [0u8;8];
-            rand::rngs::OsRng.fill_bytes(&mut random);
-            let id = format!("CAP-{}", hex::encode_upper(random));
-            let related = records.iter().filter(|r| similar(&features, &r.features)).count();
-            let r = Record { version: 1, id, fingerprint, original, quoted, code, features };
-            store(&dir, &r)?;
-            Ok(if chat.ends_with("@g.us") { "Estado: Guardado\nVisibilidad: Privada\nAnálisis: registrado; consultar en privado".into() } else { format!("Estado: Guardado\nID: {}\nOriginal en RAM: {}\nCita Rich: {}\nCódigo autorizado: {}\nSimilares: {related}\nEjecución: no realizada", r.id, r.original.is_some(), r.quoted.is_some(), r.code.is_some()) })
-        }
-        _ if chat.ends_with("@g.us") => bail!("Private query required"),
         ["=/>capture", "status"] => Ok(format!("Estado: Habilitado por defecto\nCaptura: respuesta explícita, Rich o código\nRegistros: {}/{}\nCache estructural: 120 / 15 min\nEjecución: deshabilitada\nAlmacenamiento: privado local", records.len(), LIMIT)),
         ["=/>capture", "list"] => {
             let ids = records.iter().take(16).map(|r|r.id.as_str()).collect::<Vec<_>>().join("\n");
@@ -305,6 +352,17 @@ pub fn run(config: &Config, chat: &str, message: &WaMessage, command: &str, cach
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reaction_states_are_distinct() {
+        assert_eq!(State::Detected.emoji(), "🔵");
+        assert_eq!(State::Saved.emoji(), "🟢");
+        assert_eq!(State::Warning.emoji(), "🟡");
+        assert_eq!(State::Error.emoji(), "🔴");
+        assert_eq!(State::Notice.emoji(), "🟣");
+        assert!(is_capture("=/>capture"));
+        assert!(is_capture("=/>capture code"));
+        assert!(!is_capture("=/>capture list"));
+    }
     #[test]
     fn rich_shape_never_contains_user_payload() {
         let msg = baileys_rs::utils::AiRichBuilder::new().bot_jid("").add_html_section("<p>PRIVATE_TEXT</p>",Vec::new()).build_message();
