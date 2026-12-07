@@ -627,7 +627,7 @@ impl WhatsAppControlBridge {
             return Ok(WhatsAppBridgeOutcome::Dispatched(DispatchResult::Inactive));
         }
         // Capture status uses the same read-only admission as other status routes.
-        // A group response never contains sensitive research diagnostics.
+        // Explicit status reports contain only bounded, normalized metadata.
         let capture_status = matches!(
             frame.text.split_whitespace().collect::<Vec<_>>().as_slice(),
             ["=/>status", "capture"]
@@ -670,14 +670,12 @@ impl WhatsAppControlBridge {
             };
             let allowed = match words.as_slice() {
                 ["=/>capture"] | ["=/>capture", "code"] => true,
-                ["=/>capture", "list" | "analyze" | "compare"] => group_id.is_none(),
-                ["=/>capture", "info" | "test" | "delete", id] => {
-                    group_id.is_none() && valid_id(id)
-                }
+                ["=/>capture", "help" | "list" | "analyze" | "compare"] => true,
+                ["=/>capture", "info" | "test" | "delete", id] => valid_id(id),
                 _ => false,
             };
             if !allowed {
-                bail!("Invalid capture request or private chat required");
+                bail!("Invalid capture request");
             }
             let principal = if is_owner {
                 self.config.owner_jid.as_str()
@@ -690,7 +688,8 @@ impl WhatsAppControlBridge {
                 .ok_or_else(|| anyhow!("Vault capture authority unavailable"))?;
             if matches!(
                 words.as_slice(),
-                ["=/>capture", "list" | "analyze" | "compare"] | ["=/>capture", "info" | "test", _]
+                ["=/>capture", "help" | "list" | "analyze" | "compare"]
+                    | ["=/>capture", "info" | "test", _]
             ) {
                 vault.require_global_owner(principal)?;
             } else {

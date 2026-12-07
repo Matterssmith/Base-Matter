@@ -1305,18 +1305,9 @@ async fn handle(
             ControlAck::AppliedWithMessage(value) if value == "MATTER_CAPTURE_STATUS_GLOBAL_V1" => true,
             _ => return Ok(()),
         };
-        let group = chat.ends_with("@g.us");
-        let body = capture::status_report(config, detailed && !group, paused_status);
+        // Explicit authorized queries respond in the originating chat only.
+        let body = capture::status_report(config, detailed, paused_status);
         let _ = report_text(messages, &chat, "Status", &body, plain).await;
-        if detailed && group {
-            // Vault authorized this exact signed requester. Use the signed
-            // owner's private JID for self, otherwise the verified actor JID.
-            let destination = if frame.from_me { config.owner_jid.as_str() } else { frame.actor_id.as_str() };
-            if let Some(private) = matter_baileys_rust::admission::canonical_user(destination) {
-                let details = capture::status_report(config, true, paused_status);
-                let _ = report_text(messages, &private, "Status", &details, plain).await;
-            }
-        }
         return Ok(());
     }
     // STOP suspends work, not authenticated read-only status. Keep the
@@ -1340,7 +1331,7 @@ async fn handle(
             return Ok(());
         }
         let Some(key) = &key else { return Ok(()); };
-        if capture::is_capture(&frame.text) {
+        if capture::is_capture(&frame.text) && !capture::is_help(&frame.text, capture::has_quote(&message)) {
             let state = match capture::prepare(&chat, &message, &frame.text, &diagnostics.capture_cache) {
                 Ok(prepared) => {
                     let _ = send_alert_reaction(messages, &chat, key, capture::State::Detected.emoji(), Some(&trace)).await;
@@ -1353,8 +1344,8 @@ async fn handle(
             let _ = send_alert_reaction(messages, &chat, key, state.emoji(), Some(&trace)).await;
             println!("MATTER_CAPTURE_STATE={state:?}");
         } else {
-            // Explicit private queries may show bounded metadata, never source.
-            match capture::run_query(config, &chat, &frame.text) {
+            // Explicit queries may show bounded metadata in the originating chat, never source.
+            match capture::run_query(config, &frame.text) {
                 Ok(body) => {
                     let sent = report_text(messages, &chat, "Capture", &body, plain).await.is_ok();
                     let state = if sent { capture::State::Notice } else { capture::State::Error };

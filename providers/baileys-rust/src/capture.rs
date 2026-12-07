@@ -408,6 +408,22 @@ pub fn is_capture(command: &str) -> bool {
         ["=/>capture"] | ["=/>capture", "code"])
 }
 
+pub fn has_quote(message: &WaMessage) -> bool {
+    message.message.as_ref().and_then(|m| m.extended_text_message.as_ref())
+        .and_then(|e| e.context_info.as_ref()).and_then(|c| c.stanza_id.as_deref())
+        .is_some_and(|id| !id.is_empty())
+}
+
+pub fn is_help(command: &str, quoted: bool) -> bool {
+    match command.split_whitespace().collect::<Vec<_>>().as_slice() {
+        ["=/>capture"] => !quoted,
+        ["=/>capture", "help"] => true,
+        _ => false,
+    }
+}
+
+const CAPTURE_HELP: &str = "Modo: Automático, reacciones silenciosas\n=/>status capture — estado\n=/>capture — ayuda o captura al responder\n=/>capture code — responder a código autorizado\n=/>capture list — registros\n=/>capture analyze — análisis\n=/>capture compare — similitud\n=/>capture info CAP-ID — metadatos\n=/>capture test CAP-ID — prueba estática\n=/>capture delete CAP-ID — borrar (Owner principal)\nConsultas: grupos y privados; no se muestran fuentes.";
+
 pub struct Prepared {
     original: Option<Shape>,
     quoted: Option<Shape>,
@@ -487,9 +503,9 @@ pub fn status_report(config: &Config, detailed: bool, suspended: bool) -> String
     body
 }
 
-pub fn run_query(config: &Config, chat: &str, command: &str) -> Result<String> {
+pub fn run_query(config: &Config, command: &str) -> Result<String> {
+    if is_help(command, false) { return Ok(CAPTURE_HELP.into()); }
     let words: Vec<_> = command.split_whitespace().collect();
-    if chat.ends_with("@g.us") { bail!("Private query required"); }
     let dir = directory(config)?;
     let records = load(&dir)?;
     match words.as_slice() {
@@ -593,6 +609,15 @@ mod tests {
         assert!(!is_status("=/>capture status"));
         assert!(!is_status("=/>status capture --global"));
         assert!(!is_status("=/>capture list"));
+    }
+    #[test]
+    fn capture_help_distinguishes_queries_from_replies() {
+        assert!(is_help("=/>capture", false));
+        assert!(!is_help("=/>capture", true));
+        assert!(is_help("=/>capture help", true));
+        assert!(!is_help("=/>capture code", false));
+        assert!(!is_help("=/>capture list", false));
+        assert!(CAPTURE_HELP.contains("grupos y privados"));
     }
     #[test]
     fn reaction_states_are_distinct() {
