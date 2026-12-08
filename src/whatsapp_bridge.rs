@@ -1361,7 +1361,12 @@ impl WhatsAppControlBridge {
         let special_words: Vec<_> = frame.text.split_whitespace().collect();
         if matches!(
             special_words.as_slice(),
-            ["=/>profile" | "=/>missions" | "=/>achievements" | "=/>badges" | "=/>rewards" | "=/>vip"]
+            ["=/>profile"
+                | "=/>missions"
+                | "=/>achievements"
+                | "=/>badges"
+                | "=/>rewards"
+                | "=/>vip"]
                 | ["=/>missions", "claim", "welcome"]
         ) {
             if !self
@@ -1396,10 +1401,12 @@ impl WhatsAppControlBridge {
                     "Perfil no verificado: Vault no disponible o consulta denegada."
                 })
             );
-            return Ok(WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension {
-                command: command.into(),
-                output,
-            }));
+            return Ok(WhatsAppBridgeOutcome::Dispatched(
+                DispatchResult::Extension {
+                    command: command.into(),
+                    output,
+                },
+            ));
         }
         // Roles are global; participant queries retain authenticated chat boundaries. Never substitute
         // a quoted participant for the actual caller; Vault checks every write.

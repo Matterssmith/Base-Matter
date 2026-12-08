@@ -278,9 +278,16 @@ fn incoming_private_chat_can_read_but_cannot_change_any_policy() {
         WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension { output, .. })
             if output.contains("Acceso restringido")
     ));
-    for (index, command) in ["profile", "missions", "achievements", "badges", "rewards", "vip"]
-        .iter()
-        .enumerate()
+    for (index, command) in [
+        "profile",
+        "missions",
+        "achievements",
+        "badges",
+        "rewards",
+        "vip",
+    ]
+    .iter()
+    .enumerate()
     {
         let incoming = frame(
             &format!("personal-{index}"),

@@ -4461,3 +4461,8 @@ Aplicadas las tres diferencias exactas de rustfmt del job 147217440965 (6883a94)
 ## 2026-12-07 — Consultas personales de progresión
 
 Se añaden profile, missions, achievements, badges, rewards y vip al menú Perfil y a la admisión autenticada; no consultan otros sujetos. La única reclamación autónoma es missions claim welcome y Vault comprueba identidad, idempotencia, restricciones y auditoría. El catálogo de VIP no vende ni promete beneficios. CI anterior 2294ce7: Linux principal, Baileys adapter y proveedor aprobados al revisar; Windows aún en curso. Nuevo CI pendiente; no desplegar. README revisados: 2/2 (también Baileys).
+
+
+## 2026-12-07 — Formato de comandos de perfil
+
+Aplicadas las tres diferencias de rustfmt reportadas en el job 147220198981. CI anterior 2294ce7 principal aprobado, nueva revisión pendiente. Vault 08439cc mantiene fallo sin acceso a los registros (404). No desplegar ni afirmar interoperabilidad. README revisados: 2/2.
