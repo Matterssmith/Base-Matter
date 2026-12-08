@@ -41,8 +41,39 @@ fn role_details(rank: &str) -> (&'static str, &'static str) {
     ROLE_LEVELS
         .iter()
         .find(|(name, _, _)| *name == rank || (rank == "Owner global" && *name == "owner-global"))
-        .map_or(("No verificado", "Función no reconocida."), |(_, level, description)| (*level, *description))
+        .map_or(
+            ("No verificado", "Función no reconocida."),
+            |(_, level, description)| (*level, *description),
+        )
 }
+
+// Special ranks are independent of administrative authority. This catalog
+// never grants entitlements or claims that a payment or mission was verified.
+const SPECIAL_RANK_CATALOG: &str = concat!(
+    "\n\n*Membresías comerciales (P)* — mayor a menor\n",
+    "P5 · VIP Supreme: máxima categoría.\n",
+    "P4 · VIP Elite: funciones avanzadas.\n",
+    "P3 · VIP Premium: beneficios ampliados.\n",
+    "P2 · VIP+: capacidad y personalización.\n",
+    "P1 · VIP: membresía básica.\n",
+    "P0 · Free: acceso gratuito.\n",
+    "_P1–P5 requieren compra verificada; precios y beneficios pendientes._\n\n",
+    "*Progresión por misiones (M)* — mayor a menor\n",
+    "M7 · Mythic: objetivos extraordinarios.\n",
+    "M6 · Legendary: logros de máxima dificultad.\n",
+    "M5 · Master: dominio de varias áreas.\n",
+    "M4 · Expert: misiones avanzadas.\n",
+    "M3 · Adventurer: desafíos intermedios.\n",
+    "M2 · Explorer: exploración y objetivos.\n",
+    "M1 · Rookie: misiones iniciales.\n",
+    "M0 · Novice: inicio.\n\n",
+    "*Distinciones acumulables*\n",
+    "founder: fundador; pioneer: pionero; alpha-tester / beta-tester: pruebas; ",
+    "contributor: aportes; developer: aportes técnicos; guardian: seguridad; ",
+    "ambassador: comunidad; event-exclusive: eventos; veteran: trayectoria.\n",
+    "_Catálogo en preparación: sin compras ni misiones activas. Ningún rango ",
+    "especial concede autoridad, eval, exec ni acceso a Vault._"
+);
 
 pub(crate) fn role_catalog_text() -> String {
     let assignable = ROLE_LEVELS
@@ -56,7 +87,9 @@ pub(crate) fn role_catalog_text() -> String {
         .map(|(name, level, description)| format!("*{level}* · `{name}` — {description}"))
         .collect::<Vec<_>>()
         .join("\n");
-    format!("*Rangos asignables (mayor a menor)*\n{assignable}\n\n*Niveles de autoridad y funciones*\n{details}\n\n_owner-global es protegido y no se asigna con set role. Los niveles son informativos; las funciones delegadas requieren permisos efectivos implementados y verificados por Vault._")
+    let mut catalog = format!("*Rangos asignables (mayor a menor)*\n{assignable}\n\n*Niveles de autoridad y funciones*\n{details}\n\n_owner-global es protegido y no se asigna con set role. Los niveles son informativos; las funciones delegadas requieren permisos efectivos implementados y verificados por Vault._");
+    catalog.push_str(SPECIAL_RANK_CATALOG);
+    catalog
 }
 
 fn role_row_with_level(line: &str) -> String {
@@ -67,7 +100,6 @@ fn role_row_with_level(line: &str) -> String {
         line.to_owned()
     }
 }
-
 
 fn device_from_message_id(id: &str) -> &'static str {
     if id.starts_with("3A") && id.len() == 20 {
@@ -2144,15 +2176,28 @@ mod role_level_tests {
     fn hierarchy_is_display_only_and_owner_is_not_assignable() {
         let catalog = role_catalog_text();
         let assignable = catalog.lines().nth(1).unwrap();
-        assert_eq!(assignable, "co-owner, admin, moderator, operator, trusted, member, user, restricted, banned");
+        assert_eq!(
+            assignable,
+            "co-owner, admin, moderator, operator, trusted, member, user, restricted, banned"
+        );
         assert!(!assignable.contains("owner-global"));
         assert_eq!(ROLE_LEVELS.len(), 10);
+        assert!(catalog.contains("P5 · VIP Supreme"));
+        assert!(catalog.contains("M7 · Mythic"));
+        assert!(catalog.contains("sin compras ni misiones activas"));
+        assert!(catalog.len() < 2800);
+        assert!(!assignable.contains("VIP"));
+        assert!(!assignable.contains("Mythic"));
+        assert_eq!(role_details("VIP").0, "No verificado");
         assert_eq!(role_details("owner-global").0, "SSS+");
         assert_eq!(role_details("co-owner").0, "SS+");
         assert_eq!(role_details("admin").0, "S+");
         assert!(role_details("admin").1.contains("sin eval ni exec"));
         assert_eq!(role_details("banned").0, "F");
         assert_eq!(role_details("unknown").0, "No verificado");
-        assert_eq!(role_row_with_level("123@lid: co-owner"), "123@lid: co-owner · SS+");
+        assert_eq!(
+            role_row_with_level("123@lid: co-owner"),
+            "123@lid: co-owner · SS+"
+        );
     }
 }

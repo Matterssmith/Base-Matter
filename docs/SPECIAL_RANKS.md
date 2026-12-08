@@ -1,0 +1,16 @@
+# Special ranks — Matter Ecosystem v1
+
+Status: catalog and integration contract only; no checkout, mission verifier or effective premium entitlements deployed.
+
+Authority (existing SSS+–F) is independent from three special dimensions:
+- Commercial membership P0 Free, P1 VIP, P2 VIP+, P3 VIP Premium, P4 VIP Elite, P5 VIP Supreme. One active tier per authenticated subject; default Free. Paid levels require independently verified Marketplace settlement and valid coverage; expiry, refund and chargeback revoke paid benefits. No prices or benefits are activated by this contract.
+- Earned progression M0 Novice, M1 Rookie, M2 Explorer, M3 Adventurer, M4 Expert, M5 Master, M6 Legendary, M7 Mythic. One current level; earned only through server-verified mission events, never paid XP or purchase. Revocation/correction for fraud; no message flooding or forced personal data as missions.
+- Distinctions: founder, pioneer, alpha-tester, beta-tester, contributor, developer, guardian, ambassador, event-exclusive, veteran. Accumulative, independently verified; may be revoked for invalid evidence. No staff or repository access follows from a badge.
+
+Vault is authoritative for effective special-rank records, separate from administrative roles. Marketplace handles purchases and signed payment lifecycle events. Bot, App, Web, AI, API and Server consume narrowly scoped verified entitlements, not money or identity records. Automation may submit independently validated mission events; MSEL may describe mission rules without bypassing authorization.
+
+No special rank can grant eval, exec, Codex, owner/admin, role writes, private repositories, credentials, Vault access, or bypass bans, chat activation, provider or resource policy. A tier is not a permission. Do not store special ranks in the existing role_config record. Missing/unverified state must be reported as unknown, not an earned or paid rank. No automatic renewal or real-money checkout before explicit commercial policy, user consent and verified payment integration.
+
+Next: implement authenticated event issuers and idempotent Vault receipt handling; independent read-only special profile query; actual mission engine and benefits; then expose profile, missions, VIP and checkout commands after end-to-end tests.
+
+Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
