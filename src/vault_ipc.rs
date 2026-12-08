@@ -334,6 +334,7 @@ impl VaultClient {
                     | "presentation_config"
                     | "role_config"
                     | "role_list"
+                    | "special_profile"
             )
             || value.is_some_and(|bytes| bytes.len() > MAX_VALUE)
         {
@@ -623,6 +624,23 @@ impl VaultClient {
         Ok(std::str::from_utf8(&data)?.to_owned())
     }
 
+    pub(crate) fn special_profile(
+        &self,
+        chat: &str,
+        actor: &str,
+        target: &str,
+        value: Option<&str>,
+    ) -> Result<String> {
+        let payload = serde_json::to_vec(&serde_json::json!({
+            "chat": chat, "actor": actor, "target": target, "value": value,
+        }))?;
+        let result = self.invoke("special_profile", "special-profile-v1", None, Some(&payload))?;
+        let data = result
+            .value
+            .ok_or_else(|| anyhow::anyhow!("missing_special_profile_response"))?;
+        Ok(std::str::from_utf8(&data)?.to_owned())
+    }
+
     /// Co-owner grants are tenant-global; the receiving chat is authenticated context.
     /// Never use an offline snapshot or the role of a quoted participant.
     pub(crate) fn require_eval_authority(&self, chat: &str, actor: &str) -> Result<()> {
@@ -729,6 +747,7 @@ impl VaultClient {
             && operation != "presentation_config"
             && operation != "role_config"
             && operation != "role_list"
+            && operation != "special_profile"
             && (expected_revision.is_some() || value.is_some()))
             || (operation == "put" && value.is_none())
             || (operation == "owner_check"
@@ -743,6 +762,10 @@ impl VaultClient {
                     || value.is_none_or(|payload| payload.len() > 1024)))
             || (operation == "role_config"
                 && (record != "role-v2"
+                    || expected_revision.is_some()
+                    || value.is_none_or(|payload| payload.is_empty() || payload.len() > 1536)))
+            || (operation == "special_profile"
+                && (record != "special-profile-v1"
                     || expected_revision.is_some()
                     || value.is_none_or(|payload| payload.is_empty() || payload.len() > 1536)))
             || (operation == "role_list"

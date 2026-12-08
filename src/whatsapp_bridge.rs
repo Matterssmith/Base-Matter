@@ -68,11 +68,14 @@ const SPECIAL_RANK_CATALOG: &str = concat!(
     "M1 · Rookie: misiones iniciales.\n",
     "M0 · Novice: inicio.\n\n",
     "*Distinciones acumulables*\n",
-    "founder: fundador; pioneer: pionero; alpha-tester / beta-tester: pruebas; ",
+    "tester: pruebas generales; founder: fundador; pioneer: pionero; alpha-tester / beta-tester: pendientes; ",
     "contributor: aportes; developer: aportes técnicos; guardian: seguridad; ",
     "ambassador: comunidad; event-exclusive: eventos; veteran: trayectoria.\n",
-    "_Catálogo en preparación: sin compras ni misiones activas. Ningún rango ",
-    "especial concede autoridad, eval, exec ni acceso a Vault._"
+    "_Piloto: misiones y distinciones mediante validación de Owner global; compras desactivadas. ",
+    "Ningún rango especial concede autoridad, eval, exec ni acceso a Vault._\n",
+    "Owner: responde con =/>set role badge:tester o mission:welcome. ",
+    "Revoca con unbadge:tester o unmission:welcome.\n",
+    "Misiones piloto: welcome, feedback, bug-report, documentation, test-case, community, contribution, milestone."
 );
 
 pub(crate) fn role_catalog_text() -> String {
@@ -1472,6 +1475,33 @@ impl WhatsAppControlBridge {
                 _ => return reply(format!("Usa =/>roles o responde a un mensaje con =/>role.\nPara asignar: =/>set role <rango>.\nNo se realizó ningún cambio.\n\n{catalog}")),
             };
             let vault = self.global_vault.as_ref();
+            if value.is_some_and(|rank| {
+                matches!(
+                    rank.split_once(':').map(|(action, _)| action),
+                    Some("badge" | "unbadge" | "mission" | "unmission")
+                )
+            }) {
+                let Some(client) = vault else {
+                    return reply("Vault no disponible. No se confirmó ningún cambio.".into());
+                };
+                return reply(match client.special_profile(&frame.chat_jid, principal, target, value) {
+                    Ok(profile) => format!("*Perfil especial*\n{profile}"),
+                    Err(_) => "Perfil especial denegado o no disponible. Consulta el perfil antes de reintentar.".into(),
+                });
+            }
+            let profile = || {
+                if value.is_some() || (target != principal
+                    && !vault.is_some_and(|client| client.require_global_owner(principal).is_ok()))
+                {
+                    return String::new();
+                }
+                match vault.and_then(|client| {
+                    client.special_profile(&frame.chat_jid, principal, target, None).ok()
+                }) {
+                    Some(profile) => format!("\n\n*Perfil especial*\n{profile}"),
+                    None => "\n\nPerfil especial: no verificado.".into(),
+                }
+            };
             // Global owner checks already exist in older deployed Vault versions.
             // Use positive verification only, never infer user rank from an IPC error.
             if value.is_none()
@@ -1479,7 +1509,7 @@ impl WhatsAppControlBridge {
                 && vault.is_some_and(|client| client.require_global_owner(principal).is_ok())
             {
                 return reply(
-                    format!("Rol: Owner global\nNivel: SSS+\nFunción: {}\nÁmbito: global\nOrigen: autoridad autenticada de Vault-Matter.", role_details("owner-global").1),
+                    format!("Rol: Owner global\nNivel: SSS+\nFunción: {}\nÁmbito: global\nOrigen: autoridad autenticada de Vault-Matter.{}", role_details("owner-global").1, profile()),
                 );
             }
             let result = match vault.map(|client| {
@@ -1501,7 +1531,7 @@ impl WhatsAppControlBridge {
                 Some(Err(error)) => return Err(error),
                 None => bail!("Vault role authority unavailable"),
             };
-            return reply(result);
+            return reply(format!("{result}{}", profile()));
         }
         // Root settings in a group default to the authenticated chat.
         // The provider turns a verified quote of its own message into --mod.
@@ -2184,8 +2214,8 @@ mod role_level_tests {
         assert_eq!(ROLE_LEVELS.len(), 10);
         assert!(catalog.contains("P5 · VIP Supreme"));
         assert!(catalog.contains("M7 · Mythic"));
-        assert!(catalog.contains("sin compras ni misiones activas"));
-        assert!(catalog.len() < 2800);
+        assert!(catalog.contains("compras desactivadas"));
+        assert!(catalog.len() < 3000);
         assert!(!assignable.contains("VIP"));
         assert!(!assignable.contains("Mythic"));
         assert_eq!(role_details("VIP").0, "No verificado");
