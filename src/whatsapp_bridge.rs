@@ -1357,6 +1357,50 @@ impl WhatsAppControlBridge {
                 },
             ));
         }
+        // Personal views never enumerate other members or reveal audit actors.
+        let special_words: Vec<_> = frame.text.split_whitespace().collect();
+        if matches!(
+            special_words.as_slice(),
+            ["=/>profile" | "=/>missions" | "=/>achievements" | "=/>badges" | "=/>rewards" | "=/>vip"]
+                | ["=/>missions", "claim", "welcome"]
+        ) {
+            if !self
+                .replay
+                .claim("whatsapp", &self.config.socket_id, &frame.message_id)?
+            {
+                return Ok(WhatsAppBridgeOutcome::Duplicate);
+            }
+            let principal = if is_owner {
+                self.config.owner_jid.as_str()
+            } else {
+                frame.actor_id.as_str()
+            };
+            let command = special_words[0].trim_start_matches("=/>");
+            let claim = (special_words.len() == 3).then_some("claim:welcome");
+            let profile = self.global_vault.as_ref().and_then(|client| {
+                client
+                    .special_profile(&frame.chat_jid, principal, principal, claim)
+                    .ok()
+            });
+            let detail = match command {
+                "missions" => "\n\n*Misiones piloto*\nwelcome · 100 XP (reclama con =/>missions claim welcome)\nfeedback · 150 XP\nbug-report · 200 XP\ndocumentation · 250 XP\ntest-case · 300 XP\ncommunity · 350 XP\ncontribution · 500 XP\nmilestone · 650 XP\nLas demás requieren validación del Owner.",
+                "vip" => "\n\n*Catálogo VIP*\nP5 · VIP Supreme\nP4 · VIP Elite\nP3 · VIP Premium\nP2 · VIP+\nP1 · VIP\nP0 · Free\nCompras y beneficios comerciales desactivados.",
+                "rewards" => "\n\nLas misiones acreditan XP. No hay recompensas monetarias ni beneficios VIP activos.",
+                _ => "",
+            };
+            let output = format!(
+                "*Perfil especial*\n{}{detail}",
+                profile.as_deref().unwrap_or(if claim.is_some() {
+                    "No se confirmó la reclamación. Consulta el perfil antes de reintentar."
+                } else {
+                    "Perfil no verificado: Vault no disponible o consulta denegada."
+                })
+            );
+            return Ok(WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension {
+                command: command.into(),
+                output,
+            }));
+        }
         // Roles are global; participant queries retain authenticated chat boundaries. Never substitute
         // a quoted participant for the actual caller; Vault checks every write.
         let role_words: Vec<_> = frame.text.split_whitespace().collect();

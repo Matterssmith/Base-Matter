@@ -1927,3 +1927,8 @@ Se incorpora la consulta privada de perfil a role y las operaciones badge/unbadg
 ## 2026-12-07 — Formato de IPC de perfiles
 
 Aplicadas las tres diferencias exactas de rustfmt del job 147217440965 (6883a94); no se cambia la autorización ni el protocolo. CI nuevo pendiente. Vault 268d8cd falló sin registros disponibles (404 del proveedor); no se confirma integración ni despliegue. README revisados: 2/2.
+
+
+## 2026-12-07 — Consultas personales de progresión
+
+Se añaden profile, missions, achievements, badges, rewards y vip al menú Perfil y a la admisión autenticada; no consultan otros sujetos. La única reclamación autónoma es missions claim welcome y Vault comprueba identidad, idempotencia, restricciones y auditoría. El catálogo de VIP no vende ni promete beneficios. CI anterior 2294ce7: Linux principal, Baileys adapter y proveedor aprobados al revisar; Windows aún en curso. Nuevo CI pendiente; no desplegar. README revisados: 2/2 (también Baileys).

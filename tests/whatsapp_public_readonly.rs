@@ -278,6 +278,35 @@ fn incoming_private_chat_can_read_but_cannot_change_any_policy() {
         WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension { output, .. })
             if output.contains("Acceso restringido")
     ));
+    for (index, command) in ["profile", "missions", "achievements", "badges", "rewards", "vip"]
+        .iter()
+        .enumerate()
+    {
+        let incoming = frame(
+            &format!("personal-{index}"),
+            &format!("=/>{command}"),
+            READER,
+            READER,
+            false,
+        );
+        assert!(matches!(
+            bridge.ingest(&incoming).unwrap(),
+            WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension { output, .. })
+                if output.contains("Perfil no verificado")
+        ));
+    }
+    let claim = frame(
+        "welcome-claim",
+        "=/>missions claim welcome",
+        READER,
+        READER,
+        false,
+    );
+    assert!(matches!(
+        bridge.ingest(&claim).unwrap(),
+        WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension { output, .. })
+            if output.contains("No se confirmó la reclamación")
+    ));
     let wrong_chat = frame("wrong-1", "=/>menu", READER, OWNER_JID, false);
     assert!(bridge.ingest(&wrong_chat).is_err());
     let mut forged = frame("wrong-2", "=/>menu", READER, GROUP, false);
