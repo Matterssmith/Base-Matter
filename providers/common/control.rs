@@ -314,7 +314,12 @@ impl Config {
         // A group command is an owner-authored, explicitly scoped control.
         // No ordinary bot handler or third-party message is enabled here.
         let command = event.text.split_whitespace().next().unwrap_or_default();
-        if command == "=/>ranking" && event.text.split_whitespace().any(|word| word.starts_with("--")) {
+        if command == "=/>ranking"
+            && event
+                .text
+                .split_whitespace()
+                .any(|word| word.starts_with("--"))
+        {
             return Ok(None);
         }
         let allowed = if event.is_group {
@@ -542,7 +547,9 @@ impl Config {
             | "=/>vip"]
             | ["=/>missions", "claim", "welcome"] => true,
             ["=/>ranking"] | ["=/>ranking", "on" | "off"] => event.is_group,
-            ["=/>ranking", page] => event.is_group && page.parse::<usize>().is_ok_and(|n| (1..=1000).contains(&n)),
+            ["=/>ranking", page] => {
+                event.is_group && page.parse::<usize>().is_ok_and(|n| (1..=1000).contains(&n))
+            }
             ["=/>missions", "request", "feedback" | "bug-report" | "documentation" | "test-case" | "community"
             | "contribution" | "milestone"] => true,
             ["=/>ping"]

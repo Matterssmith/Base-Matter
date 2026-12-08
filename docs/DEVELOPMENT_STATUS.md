@@ -4486,3 +4486,8 @@ Aplicadas cuatro diferencias exactas de rustfmt de CI bb950b3 (jobs 147222985092
 ## 2026-12-07 — Clasificación por experiencia con consentimiento
 
 Ranking, ranking <página>, ranking on/off se incorporan al menú Perfil y al proveedor Baileys mediante lista actual autenticada, máximo 20 miembros por página. Vault ordena solo participantes que han consentido en ese grupo, excluye restricted/banned, no expone datos privados de auditoría ni declara posiciones globales. Menciones nativas limitadas al roster; el transporte legacy no genera ranking sin roster. CI pendiente; no desplegar. README revisados: 2/2, sin cambios de arranque.
+
+
+## 2026-12-07 — Formato del proveedor legacy para ranking
+
+Aplicadas las dos diferencias exactas de rustfmt de CI 5c449af, job 147224851244. Trabajo principal (formato, compilación, tests y Clippy) de esa revisión aprobado, restantes sin conclusión al revisar. Vault 8fbf0d4 aún falla. Nuevo CI pendiente. No desplegar. README revisados: 2/2, sin cambios de arranque.
