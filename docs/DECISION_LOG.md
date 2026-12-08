@@ -1519,3 +1519,8 @@ Ranking, ranking <página>, ranking on/off se incorporan al menú Perfil y al pr
 ## 2026-12-07 — Formato del proveedor legacy para ranking
 
 Aplicadas las dos diferencias exactas de rustfmt de CI 5c449af, job 147224851244. Trabajo principal (formato, compilación, tests y Clippy) de esa revisión aprobado, restantes sin conclusión al revisar. Vault 8fbf0d4 aún falla. Nuevo CI pendiente. No desplegar. README revisados: 2/2, sin cambios de arranque.
+
+
+## 2026-12-07 — Distinciones Alpha/Beta en el catálogo de perfiles
+
+Se distinguen pruebas generales, Alpha y Beta como badges acumulables, incluso dentro del mismo grupo de testers. Owner global autentica la asignación/revocación explícita tras revisar participación real en la rama correspondiente; no se asigna automáticamente por pertenencia al grupo. Se utiliza la ruta special_profile existente, sin cambios de autoridad ni XP. Founder permanece pendiente. Requiere Vault alpha 0217ea2 o compatible y CI de ambos; no desplegar. Se añade regresión de catálogo y separación de roles. CI anterior c8360a2 aprobó sus cuatro trabajos; CI de esta revisión pendiente. README revisados: 2/2, sin cambios de arranque. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
