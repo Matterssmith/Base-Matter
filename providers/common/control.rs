@@ -533,7 +533,8 @@ impl Config {
             // Sign the real private sender, not an owner claim. Vault must
             // independently verify the primary owner before any Codex effect.
             ["=/>codex", ..] => !event.is_group,
-            ["=/>profile" | "=/>missions" | "=/>achievements" | "=/>badges" | "=/>rewards" | "=/>vip"]
+            ["=/>profile" | "=/>missions" | "=/>achievements" | "=/>badges" | "=/>rewards"
+            | "=/>vip"]
             | ["=/>missions", "claim", "welcome"] => true,
             ["=/>ping"]
             | ["=/>status" | "=/>estado"]

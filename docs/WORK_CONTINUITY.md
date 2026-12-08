@@ -1937,3 +1937,8 @@ Se añaden profile, missions, achievements, badges, rewards y vip al menú Perfi
 ## 2026-12-07 — Formato de comandos de perfil
 
 Aplicadas las tres diferencias de rustfmt reportadas en el job 147220198981. CI anterior 2294ce7 principal aprobado, nueva revisión pendiente. Vault 08439cc mantiene fallo sin acceso a los registros (404). No desplegar ni afirmar interoperabilidad. README revisados: 2/2.
+
+
+## 2026-12-07 — Contrato del menú Perfil
+
+CI 5ff9741: Linux/Windows fallaron por contrato de 10 categorías visibles frente a 11; el perfil ahora es visible y se añade a la plantilla canónica y prueba de orden, conservando las 20 categorías definidas. Se aplica el cambio exacto de rustfmt del proveedor legacy. Baileys y adapter habían aprobado. CI de esta revisión pendiente. No desplegar hasta aprobar Base y Vault. README revisados: 2/2 (sin cambios en arranque).
