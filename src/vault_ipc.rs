@@ -634,7 +634,12 @@ impl VaultClient {
         let payload = serde_json::to_vec(&serde_json::json!({
             "chat": chat, "actor": actor, "target": target, "value": value,
         }))?;
-        let result = self.invoke("special_profile", "special-profile-v1", None, Some(&payload))?;
+        let result = self.invoke(
+            "special_profile",
+            "special-profile-v1",
+            None,
+            Some(&payload),
+        )?;
         let data = result
             .value
             .ok_or_else(|| anyhow::anyhow!("missing_special_profile_response"))?;

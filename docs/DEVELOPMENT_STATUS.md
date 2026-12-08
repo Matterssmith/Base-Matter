@@ -4451,3 +4451,8 @@ El propietario informa rechazo de f07f4c3 en idkbot por subprocess_streams_norma
 ## 2026-12-07 — Perfiles especiales, piloto autenticado
 
 Se incorpora la consulta privada de perfil a role y las operaciones badge/unbadge/mission/unmission al set role sobre participante verificado por el proveedor y Owner global autorizado por Vault. Catálogo de 8 misiones con XP derivada e idempotente en Vault; tester general separado de alpha/beta pendientes. Sin cobros, privilegios adicionales, automatización de misiones, fundador automático ni ranking público. IPC special_profile v1 requiere el nuevo Vault; fallo cerrado sin fallback ni escrituras de roles. CI anterior bf43e29: compilación, tests y Clippy aprobados; bloqueo por registros de continuidad. Nuevo CI pendiente; no se despliega. README revisados: 2/2 (también Baileys).
+
+
+## 2026-12-07 — Formato de IPC de perfiles
+
+Aplicadas las tres diferencias exactas de rustfmt del job 147217440965 (6883a94); no se cambia la autorización ni el protocolo. CI nuevo pendiente. Vault 268d8cd falló sin registros disponibles (404 del proveedor); no se confirma integración ni despliegue. README revisados: 2/2.

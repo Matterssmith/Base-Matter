@@ -1490,13 +1490,17 @@ impl WhatsAppControlBridge {
                 });
             }
             let profile = || {
-                if value.is_some() || (target != principal
-                    && !vault.is_some_and(|client| client.require_global_owner(principal).is_ok()))
+                if value.is_some()
+                    || (target != principal
+                        && !vault
+                            .is_some_and(|client| client.require_global_owner(principal).is_ok()))
                 {
                     return String::new();
                 }
                 match vault.and_then(|client| {
-                    client.special_profile(&frame.chat_jid, principal, target, None).ok()
+                    client
+                        .special_profile(&frame.chat_jid, principal, target, None)
+                        .ok()
                 }) {
                     Some(profile) => format!("\n\n*Perfil especial*\n{profile}"),
                     None => "\n\nPerfil especial: no verificado.".into(),
