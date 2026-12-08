@@ -1368,6 +1368,7 @@ impl WhatsAppControlBridge {
                 | "=/>rewards"
                 | "=/>vip"]
                 | ["=/>missions", "claim", "welcome"]
+                | ["=/>missions", "request", "feedback" | "bug-report" | "documentation" | "test-case" | "community" | "contribution" | "milestone"]
         ) {
             if !self
                 .replay
@@ -1381,22 +1382,26 @@ impl WhatsAppControlBridge {
                 frame.actor_id.as_str()
             };
             let command = special_words[0].trim_start_matches("=/>");
-            let claim = (special_words.len() == 3).then_some("claim:welcome");
+            let action = match special_words.as_slice() {
+                ["=/>missions", "claim", "welcome"] => Some("claim:welcome".to_owned()),
+                ["=/>missions", "request", id] => Some(format!("request:{id}")),
+                _ => None,
+            };
             let profile = self.global_vault.as_ref().and_then(|client| {
                 client
-                    .special_profile(&frame.chat_jid, principal, principal, claim)
+                    .special_profile(&frame.chat_jid, principal, principal, action.as_deref())
                     .ok()
             });
             let detail = match command {
-                "missions" => "\n\n*Misiones piloto*\nwelcome · 100 XP (reclama con =/>missions claim welcome)\nfeedback · 150 XP\nbug-report · 200 XP\ndocumentation · 250 XP\ntest-case · 300 XP\ncommunity · 350 XP\ncontribution · 500 XP\nmilestone · 650 XP\nLas demás requieren validación del Owner.",
-                "vip" => "\n\n*Catálogo VIP*\nP5 · VIP Supreme\nP4 · VIP Elite\nP3 · VIP Premium\nP2 · VIP+\nP1 · VIP\nP0 · Free\nCompras y beneficios comerciales desactivados.",
-                "rewards" => "\n\nLas misiones acreditan XP. No hay recompensas monetarias ni beneficios VIP activos.",
+                "missions" => "\n\n*Misiones piloto*\nwelcome · 100 XP (reclama con =/>missions claim welcome)\nfeedback · 150 XP\nbug-report · 200 XP\ndocumentation · 250 XP\ntest-case · 300 XP\ncommunity · 350 XP\ncontribution · 500 XP\nmilestone · 650 XP\nLas demás requieren validación del Owner. Solicita revisión con =/>missions request <misión>.",
+                "vip" => "\n\n*Catálogo VIP*\nP5 · VIP Supreme\nP4 · VIP Elite\nP3 · VIP Premium\nP2 · VIP+\nP1 · VIP\nP0 · Free\nCompras y beneficios comerciales desactivados. VIP promocional P1 por 7 días, sin cobro, autorizado por Owner.",
+                "rewards" => "\n\nLas misiones acreditan XP y desbloquean logros: first-step, mission-trio, xp-1000 y all-pilot-missions. No hay recompensas monetarias.",
                 _ => "",
             };
             let output = format!(
                 "*Perfil especial*\n{}{detail}",
-                profile.as_deref().unwrap_or(if claim.is_some() {
-                    "No se confirmó la reclamación. Consulta el perfil antes de reintentar."
+                profile.as_deref().unwrap_or(if action.is_some() {
+                    "No se confirmó la reclamación o solicitud. Consulta el perfil antes de reintentar."
                 } else {
                     "Perfil no verificado: Vault no disponible o consulta denegada."
                 })
@@ -1529,7 +1534,7 @@ impl WhatsAppControlBridge {
             if value.is_some_and(|rank| {
                 matches!(
                     rank.split_once(':').map(|(action, _)| action),
-                    Some("badge" | "unbadge" | "mission" | "unmission")
+                    Some("badge" | "unbadge" | "mission" | "unmission" | "reject" | "trial" | "untrial")
                 )
             }) {
                 let Some(client) = vault else {

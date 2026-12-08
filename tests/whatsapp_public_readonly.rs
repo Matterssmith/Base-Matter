@@ -314,6 +314,18 @@ fn incoming_private_chat_can_read_but_cannot_change_any_policy() {
         WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension { output, .. })
             if output.contains("No se confirmó la reclamación")
     ));
+    let request = frame(
+        "mission-request",
+        "=/>missions request bug-report",
+        READER,
+        READER,
+        false,
+    );
+    assert!(matches!(
+        bridge.ingest(&request).unwrap(),
+        WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension { output, .. })
+            if output.contains("No se confirmó la reclamación o solicitud")
+    ));
     let wrong_chat = frame("wrong-1", "=/>menu", READER, OWNER_JID, false);
     assert!(bridge.ingest(&wrong_chat).is_err());
     let mut forged = frame("wrong-2", "=/>menu", READER, GROUP, false);

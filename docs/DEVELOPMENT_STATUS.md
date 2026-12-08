@@ -4471,3 +4471,8 @@ Aplicadas las tres diferencias de rustfmt reportadas en el job 147220198981. CI 
 ## 2026-12-07 — Contrato del menú Perfil
 
 CI 5ff9741: Linux/Windows fallaron por contrato de 10 categorías visibles frente a 11; el perfil ahora es visible y se añade a la plantilla canónica y prueba de orden, conservando las 20 categorías definidas. Se aplica el cambio exacto de rustfmt del proveedor legacy. Baileys y adapter habían aprobado. CI de esta revisión pendiente. No desplegar hasta aprobar Base y Vault. README revisados: 2/2 (sin cambios en arranque).
+
+
+## 2026-12-07 — Misiones revisables y promoción VIP
+
+Las consultas personales permiten solicitar revisión de una misión fija sin conceder XP por declaración propia. Owner acepta con set role mission:ID o rechaza con reject:ID sobre mensaje del participante. El perfil Vault calcula cuatro logros por objetivos y experiencia. Owner puede asignar trial:P1 o revocar untrial:P1, prueba de siete días sin cobro; no se habilitan beneficios comerciales ni P2–P5. Se mantiene el contrato de 11 categorías visibles y 20 definidas. CI pendiente de Base y Vault; no desplegar. README revisados: 2/2 (sin cambios en arranque).
