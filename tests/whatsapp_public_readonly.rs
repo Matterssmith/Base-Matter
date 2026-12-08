@@ -258,7 +258,10 @@ fn incoming_private_chat_can_read_but_cannot_change_any_policy() {
     assert!(matches!(
         bridge.ingest(&frame("public-roles", "=/>roles", READER, READER, false)).unwrap(),
         WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension { command, output })
-            if command == "roles" && output.contains("user, co-owner")
+            if command == "roles"
+                && output.contains("co-owner, admin, moderator, operator, trusted, member, user, restricted, banned")
+                && output.contains("SSS+")
+                && output.contains("sin eval ni exec")
     ));
     assert!(matches!(
         bridge.ingest(&frame("public-role-self", "=/>role", READER, READER, false)).unwrap(),

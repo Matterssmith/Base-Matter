@@ -911,6 +911,10 @@ pub fn render_help(query: &str, options: Preferences) -> Result<String> {
     }
     lines.push(String::new());
     lines.push(full_help_note(command.name, options.language).to_owned());
+    if options.language == Language::Es && matches!(command.name, "roles" | "set role") {
+        lines.push(String::new());
+        lines.push(crate::whatsapp_bridge::role_catalog_text());
+    }
     let output = lines.join("\n");
     if output.len() > 3450 {
         bail!("Ayuda del comando demasiado extensa");

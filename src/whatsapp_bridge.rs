@@ -23,6 +23,52 @@ const EVAL_ENGINE_RECORD: &str = "eval-engine-v1";
 const OFFICIAL_LINKS_RECORD: &str = "official-links-v1";
 const DEVICE_MENU_RECORD: &str = "device-menu-v1";
 
+// Display-only hierarchy. Vault remains the sole authority for actual capabilities.
+const ROLE_LEVELS: &[(&str, &str, &str)] = &[
+    ("owner-global", "SSS+", "Máxima autoridad global protegida; asigna rangos y autoriza controles de propietario, incluido exec."),
+    ("co-owner", "SS+", "Colaborador técnico de confianza; eval autorizado, sin exec ni asignación de rangos."),
+    ("admin", "S+", "Administración y organización del ecosistema; sin eval ni exec."),
+    ("moderator", "S", "Moderación de usuarios, convivencia y sanciones; sin ejecución de código."),
+    ("operator", "A", "Operación, supervisión y mantenimiento ordinario; sin ejecución de código."),
+    ("trusted", "B", "Usuario de confianza para funciones delegadas de bajo riesgo."),
+    ("member", "C", "Miembro reconocido para participación y funciones de comunidad."),
+    ("user", "D", "Usuario predeterminado; funciones públicas según la política del chat."),
+    ("restricted", "E", "Acceso previsto limitado por restricciones o sanciones."),
+    ("banned", "F", "Bloqueo previsto del acceso al ecosistema."),
+];
+
+fn role_details(rank: &str) -> (&'static str, &'static str) {
+    ROLE_LEVELS
+        .iter()
+        .find(|(name, _, _)| *name == rank || (rank == "Owner global" && *name == "owner-global"))
+        .map_or(("No verificado", "Función no reconocida."), |(_, level, description)| (*level, *description))
+}
+
+pub(crate) fn role_catalog_text() -> String {
+    let assignable = ROLE_LEVELS
+        .iter()
+        .skip(1)
+        .map(|(name, _, _)| *name)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let details = ROLE_LEVELS
+        .iter()
+        .map(|(name, level, description)| format!("*{level}* · `{name}` — {description}"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    format!("*Rangos asignables (mayor a menor)*\n{assignable}\n\n*Niveles de autoridad y funciones*\n{details}\n\n_owner-global es protegido y no se asigna con set role. Los niveles son informativos; las funciones delegadas requieren permisos efectivos implementados y verificados por Vault._")
+}
+
+fn role_row_with_level(line: &str) -> String {
+    if let Some((_, rank)) = line.rsplit_once(": ") {
+        let (level, _) = role_details(rank);
+        format!("{line} · {level}")
+    } else {
+        line.to_owned()
+    }
+}
+
+
 fn device_from_message_id(id: &str) -> &'static str {
     if id.starts_with("3A") && id.len() == 20 {
         "ios"
@@ -1299,8 +1345,7 @@ impl WhatsAppControlBridge {
                 frame.actor_id.as_str()
             };
             let scope = "global";
-            let catalog =
-                "user, co-owner, admin, moderator, operator, trusted, member, restricted, banned";
+            let catalog = role_catalog_text();
             let reply = |output: String| {
                 Ok(WhatsAppBridgeOutcome::Dispatched(
                     DispatchResult::Extension {
@@ -1328,6 +1373,7 @@ impl WhatsAppControlBridge {
                                     line.rsplit_once(": ")
                                         .is_some_and(|(_, rank)| rank != "user")
                                 })
+                                .map(role_row_with_level)
                                 .collect::<Vec<_>>()
                                 .join("\n");
                             let body = if assigned.is_empty() {
@@ -1335,18 +1381,18 @@ impl WhatsAppControlBridge {
                             } else {
                                 assigned
                             };
-                            format!("Rangos globales de miembros del grupo · página {page}/{pages}\n{body}\nPredeterminado: user (sin asignación).\nConsulta: =/>roles <página>")
+                            format!("Rangos globales de miembros del grupo · página {page}/{pages}\n{body}\nPredeterminado: user · D (sin asignación).\nConsulta: =/>roles <página>\n\n{catalog}")
                         }
                         None => {
                             let known = if members.contains(&principal)
                                 && self.global_vault.as_ref().is_some_and(|vault| {
                                     vault.require_global_owner(principal).is_ok()
                                 }) {
-                                format!("{principal}: Owner global\n")
+                                format!("{principal}: Owner global · SSS+\n")
                             } else {
                                 String::new()
                             };
-                            format!("Rangos globales de miembros del grupo · consulta parcial\n{known}Predeterminado operativo: user.\nNo se pudieron verificar las demás asignaciones de Vault-Matter; actualiza el servicio.")
+                            format!("Rangos globales de miembros del grupo · consulta parcial\n{known}Predeterminado operativo: user · D (no confirmado).\nNo se pudieron verificar las demás asignaciones de Vault-Matter; actualiza el servicio.\n\n{catalog}")
                         }
                     });
                 }
@@ -1358,7 +1404,7 @@ impl WhatsAppControlBridge {
                                 .is_ok_and(|rank| rank == "co-owner")
                     });
                     return reply(if privileged {
-                        format!("Rangos globales de autoridad: Owner global principal y Owner global secundario.\nRangos configurables: {catalog}.\nNo se divulgan identidades privadas de owners.")
+                        format!("Rangos globales de autoridad: Owner global principal y Owner global secundario.\nNo se divulgan identidades privadas de owners.\n\n{catalog}")
                     } else {
                         "Acceso restringido: Owner o co-owner verificado.".into()
                     });
@@ -1387,11 +1433,11 @@ impl WhatsAppControlBridge {
                     .require_global_owner(principal)?;
             }
             let (target, value) = match role_words.as_slice() {
-                ["=/>roles"] => return reply(format!("Roles disponibles: {catalog}.\nÁmbito: {scope}.\nConsulta: responde con =/>role.\nAsignación: responde con =/>set role <rango>. Solo Owner global.")),
+                ["=/>roles"] => return reply(format!("Ámbito: {scope}.\nConsulta: responde con =/>role.\nAsignación: responde con =/>set role <rango>. Solo Owner global.\n\n{catalog}")),
                 ["=/>role"] => (principal, None),
                 ["=/>role", target] if valid_user_jid(target) => (*target, None),
                 ["=/>set", "role", target, value] if valid_user_jid(target) => (*target, Some(*value)),
-                _ => return reply(format!("Usa =/>roles o responde a un mensaje con =/>role.\nPara asignar: =/>set role <rango>.\nRangos: {catalog}.\nNo se realizó ningún cambio.")),
+                _ => return reply(format!("Usa =/>roles o responde a un mensaje con =/>role.\nPara asignar: =/>set role <rango>.\nNo se realizó ningún cambio.\n\n{catalog}")),
             };
             let vault = self.global_vault.as_ref();
             // Global owner checks already exist in older deployed Vault versions.
@@ -1401,7 +1447,7 @@ impl WhatsAppControlBridge {
                 && vault.is_some_and(|client| client.require_global_owner(principal).is_ok())
             {
                 return reply(
-                    "Rol: Owner global\nÁmbito: global\nOrigen: autoridad autenticada de Vault-Matter.".into(),
+                    format!("Rol: Owner global\nNivel: SSS+\nFunción: {}\nÁmbito: global\nOrigen: autoridad autenticada de Vault-Matter.", role_details("owner-global").1),
                 );
             }
             let result = match vault.map(|client| {
@@ -1416,9 +1462,10 @@ impl WhatsAppControlBridge {
                     } else {
                         "Consulta autenticada de Vault-Matter."
                     };
-                    format!("Rol: {label}\nÁmbito: {scope}\n{source}")
+                    let (level, description) = role_details(&role);
+                    format!("Rol: {label}\nNivel: {level}\nFunción: {description}\nÁmbito: {scope}\n{source}\n_Funciones sujetas a permisos efectivos de Vault._")
                 }
-                _ if value.is_none() => "Rol efectivo: user (predeterminado)\nAsignación en Vault-Matter: No verificado.\nSin privilegios adicionales mientras la consulta no pueda confirmarse.".into(),
+                _ if value.is_none() => "Rol efectivo: user (predeterminado)\nNivel operativo: D (asignación no confirmada)\nAsignación en Vault-Matter: No verificado.\nSin privilegios adicionales mientras la consulta no pueda confirmarse.".into(),
                 Some(Err(error)) => return Err(error),
                 None => bail!("Vault role authority unavailable"),
             };
@@ -2086,5 +2133,26 @@ mod official_link_tests {
         assert!(!official_url(
             "https://chat.whatsapp.com.evil.example/ABCdef"
         ));
+    }
+}
+
+#[cfg(test)]
+mod role_level_tests {
+    use super::{role_catalog_text, role_details, role_row_with_level, ROLE_LEVELS};
+
+    #[test]
+    fn hierarchy_is_display_only_and_owner_is_not_assignable() {
+        let catalog = role_catalog_text();
+        let assignable = catalog.lines().nth(1).unwrap();
+        assert_eq!(assignable, "co-owner, admin, moderator, operator, trusted, member, user, restricted, banned");
+        assert!(!assignable.contains("owner-global"));
+        assert_eq!(ROLE_LEVELS.len(), 10);
+        assert_eq!(role_details("owner-global").0, "SSS+");
+        assert_eq!(role_details("co-owner").0, "SS+");
+        assert_eq!(role_details("admin").0, "S+");
+        assert!(role_details("admin").1.contains("sin eval ni exec"));
+        assert_eq!(role_details("banned").0, "F");
+        assert_eq!(role_details("unknown").0, "No verificado");
+        assert_eq!(role_row_with_level("123@lid: co-owner"), "123@lid: co-owner · SS+");
     }
 }
