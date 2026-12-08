@@ -1242,10 +1242,12 @@ async fn handle(
     if normal && chat.ends_with("@g.us") {
         let words: Vec<_> = frame.text.split_whitespace().collect();
         let role_family = matches!(words.as_slice(),
-            ["=/>roles", ..] | ["=/>role", ..] | ["=/>set", "role", ..]);
+            ["=/>roles", ..] | ["=/>ranking", ..] | ["=/>role", ..] | ["=/>set", "role", ..]);
         if role_family {
             let command = match words.as_slice() {
-                ["=/>roles"] | ["=/>roles", _] => {
+                ["=/>ranking", "on" | "off"] => frame.text.clone(),
+                ["=/>roles"] | ["=/>roles", _] | ["=/>ranking"] | ["=/>ranking", _] => {
+                    let verb = words[0];
                     let page = if words.len() == 1 { Some(1usize) } else { words[1].parse::<usize>().ok().filter(|n| (1..=1000).contains(n)) };
                     if words.as_slice() == ["=/>roles", "--global"] {
                         "=/>roles --global".to_owned()
@@ -1258,14 +1260,14 @@ async fn handle(
                                 members.sort();
                                 members.dedup();
                                 let pages = members.len().div_ceil(20).max(1);
-                                if page > pages { "=/>roles --invalid-page".to_owned() } else {
+                                if page > pages { format!("{verb} --invalid-page") } else {
                                     let ids = members.iter().skip((page - 1) * 20).take(20).cloned().collect::<Vec<_>>().join(" ");
-                                    format!("=/>roles --members {page} {pages} {ids}")
+                                    format!("{verb} --members {page} {pages} {ids}")
                                 }
                             }
-                            _ => "=/>roles --unverified".to_owned(),
+                            _ => format!("{verb} --unverified"),
                         }
-                    } else { "=/>roles --invalid-page".to_owned() }
+                    } else { format!("{verb} --invalid-page") }
                 }
                 ["=/>role", target] | ["=/>set", "role", target, _] => {
                     match timeout(Duration::from_secs(2), messages.socket.group_metadata(&chat)).await {

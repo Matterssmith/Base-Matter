@@ -335,6 +335,7 @@ impl VaultClient {
                     | "role_config"
                     | "role_list"
                     | "special_profile"
+                    | "special_ranking"
             )
             || value.is_some_and(|bytes| bytes.len() > MAX_VALUE)
         {
@@ -659,6 +660,27 @@ impl VaultClient {
         bail!("eval_authority_denied");
     }
 
+    pub(crate) fn special_ranking(
+        &self,
+        chat: &str,
+        actor: &str,
+        members: &[&str],
+    ) -> Result<String> {
+        let payload = serde_json::to_vec(&serde_json::json!({
+            "chat": chat, "actor": actor, "members": members,
+        }))?;
+        let result = self.invoke(
+            "special_ranking",
+            "special-ranking-v1",
+            None,
+            Some(&payload),
+        )?;
+        let data = result
+            .value
+            .ok_or_else(|| anyhow::anyhow!("missing_special_ranking_response"))?;
+        Ok(std::str::from_utf8(&data)?.to_owned())
+    }
+
     pub(crate) fn role_list(&self, chat: &str, actor: &str, members: &[&str]) -> Result<String> {
         let payload = serde_json::to_vec(&serde_json::json!({
             "chat": chat, "actor": actor, "members": members,
@@ -753,6 +775,7 @@ impl VaultClient {
             && operation != "role_config"
             && operation != "role_list"
             && operation != "special_profile"
+            && operation != "special_ranking"
             && (expected_revision.is_some() || value.is_some()))
             || (operation == "put" && value.is_none())
             || (operation == "owner_check"
@@ -773,6 +796,10 @@ impl VaultClient {
                 && (record != "special-profile-v1"
                     || expected_revision.is_some()
                     || value.is_none_or(|payload| payload.is_empty() || payload.len() > 1536)))
+            || (operation == "special_ranking"
+                && (record != "special-ranking-v1"
+                    || expected_revision.is_some()
+                    || value.is_none_or(|payload| payload.is_empty() || payload.len() > 3072)))
             || (operation == "role_list"
                 && (record != "role-list-v2"
                     || expected_revision.is_some()

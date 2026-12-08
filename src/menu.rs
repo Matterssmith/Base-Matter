@@ -236,6 +236,13 @@ pub static CATEGORIES: &[Category] = &[
                 implemented: true,
             },
             CommandSpec {
+                name: "ranking",
+                es: "Clasificación voluntaria de XP por página del grupo",
+                en: "Opt-in group XP ranking by roster page",
+                usages: &["ranking", "ranking <página>", "ranking on", "ranking off"],
+                implemented: true,
+            },
+            CommandSpec {
                 name: "vip",
                 es: "Consultar catálogo VIP; compras desactivadas",
                 en: "Inspect VIP catalog; purchases disabled",

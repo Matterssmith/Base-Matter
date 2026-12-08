@@ -1423,6 +1423,52 @@ impl WhatsAppControlBridge {
                 },
             ));
         }
+        // Only the authenticated provider supplies the current group roster.
+        if special_words.first() == Some(&"=/>ranking") {
+            if !self
+                .replay
+                .claim("whatsapp", &self.config.socket_id, &frame.message_id)?
+            {
+                return Ok(WhatsAppBridgeOutcome::Duplicate);
+            }
+            let principal = if is_owner {
+                self.config.owner_jid.as_str()
+            } else {
+                frame.actor_id.as_str()
+            };
+            let output = match special_words.as_slice() {
+                ["=/>ranking", "on" | "off"] if group_id.is_some() => {
+                    let action = format!("ranking:{}", special_words[1]);
+                    self.global_vault.as_ref().and_then(|vault| {
+                        vault.special_profile(&frame.chat_jid, principal, principal, Some(&action)).ok()
+                    }).unwrap_or_else(|| "No se confirmó el cambio de participación.".into())
+                }
+                ["=/>ranking", "--members", page, pages, members @ ..]
+                    if group_id.is_some()
+                        && members.len() <= 20
+                        && members.iter().all(|id| valid_user_jid(id))
+                        && page.parse::<usize>().is_ok_and(|n| n > 0)
+                        && pages.parse::<usize>().is_ok_and(|n| n > 0) =>
+                {
+                    match self.global_vault.as_ref().and_then(|vault| {
+                        vault.special_ranking(&frame.chat_jid, principal, members).ok()
+                    }) {
+                        Some(rows) => {
+                            let body = if rows.is_empty() { "Nadie ha aceptado participar en esta página." } else { &rows };
+                            format!("*Ranking de XP del grupo* · página {page}/{pages}\n{body}\n_Orden por XP dentro de esta página, no posición global._\nParticipación voluntaria: =/>ranking on | off.")
+                        }
+                        None => "Ranking no verificado: Vault no disponible.".into(),
+                    }
+                }
+                _ => "Usa =/>ranking [página], =/>ranking on o =/>ranking off en un grupo con lista de miembros verificada.".into(),
+            };
+            return Ok(WhatsAppBridgeOutcome::Dispatched(
+                DispatchResult::Extension {
+                    command: "ranking".into(),
+                    output,
+                },
+            ));
+        }
         // Roles are global; participant queries retain authenticated chat boundaries. Never substitute
         // a quoted participant for the actual caller; Vault checks every write.
         let role_words: Vec<_> = frame.text.split_whitespace().collect();

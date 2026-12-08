@@ -2140,3 +2140,8 @@ Las consultas personales permiten solicitar revisión de una misión fija sin co
 ## 2026-12-07 — Correcciones de formato de misiones y VIP
 
 Aplicadas cuatro diferencias exactas de rustfmt de CI bb950b3 (jobs 147222985092 y 147222875463). El trabajo principal de 33bc0ef había aprobado; los demás fueron cancelados por nueva revisión. Vault 36f7eb6 falla y la consulta de logs da 404. No se confirma despliegue ni compras. README revisados: 2/2, sin cambios de arranque.
+
+
+## 2026-12-07 — Clasificación por experiencia con consentimiento
+
+Ranking, ranking <página>, ranking on/off se incorporan al menú Perfil y al proveedor Baileys mediante lista actual autenticada, máximo 20 miembros por página. Vault ordena solo participantes que han consentido en ese grupo, excluye restricted/banned, no expone datos privados de auditoría ni declara posiciones globales. Menciones nativas limitadas al roster; el transporte legacy no genera ranking sin roster. CI pendiente; no desplegar. README revisados: 2/2, sin cambios de arranque.

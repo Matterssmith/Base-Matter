@@ -18,7 +18,7 @@ fn mention_token(jid: &str) -> Option<&str> {
 /// Keep the actual JID in metadata, never infer a phone number from a LID.
 pub fn render(body: String, signed_command: &str) -> (String, Vec<String>) {
     let mut words = signed_command.split_whitespace();
-    if words.next() != Some("=/>roles")
+    if !matches!(words.next(), Some("=/>roles" | "=/>ranking"))
         || words.next() != Some("--members")
         || !words.next().is_some_and(|v| v.parse::<usize>().is_ok_and(|n| n > 0))
         || !words.next().is_some_and(|v| v.parse::<usize>().is_ok_and(|n| n > 0))
@@ -70,6 +70,13 @@ mod tests {
         let (text, mentions) = render(body.into(), "=/>roles --members 1 1 123@lid 456@s.whatsapp.net 789@lid");
         assert_eq!(text, "Control\n@123: owner-global\n@456: co-owner\nPredeterminado: user\n");
         assert_eq!(mentions, vec!["123@lid", "456@s.whatsapp.net"]);
+    }
+
+    #[test]
+    fn ranking_mentions_are_bound_to_the_verified_roster() {
+        let (text, mentions) = render("123@lid: 100 XP\n999@lid: 200 XP".into(), "=/>ranking --members 1 1 123@lid");
+        assert_eq!(text, "@123: 100 XP\n[Usuario no verificado]: 200 XP");
+        assert_eq!(mentions, vec!["123@lid"]);
     }
 
     #[test]
