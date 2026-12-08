@@ -68,14 +68,14 @@ const SPECIAL_RANK_CATALOG: &str = concat!(
     "M1 · Rookie: misiones iniciales.\n",
     "M0 · Novice: inicio.\n\n",
     "*Distinciones acumulables*\n",
-    "tester: pruebas generales; founder: pendiente; pioneer: pionero; ",
+    "tester: pruebas generales; founder: fundador honorífico verificado; pioneer: pionero; ",
     "alpha-tester: pruebas Alpha; beta-tester: pruebas Beta; pueden coexistir. ",
     "contributor: aportes; developer: aportes técnicos; guardian: seguridad; ",
     "ambassador: comunidad; event-exclusive: eventos; veteran: trayectoria.\n",
     "_Piloto: misiones y distinciones mediante validación de Owner global; compras desactivadas. ",
     "Ningún rango especial concede autoridad, eval, exec ni acceso a Vault._\n",
     "Owner: responde con =/>set role badge:tester o mission:welcome. ",
-    "Alpha/Beta: badge:alpha-tester o badge:beta-tester, tras revisión; revoca con unbadge:ID.\n",
+    "Alpha/Beta: badge:alpha-tester o badge:beta-tester, tras revisión. Founder: badge:founder, con evidencia de fundación; revoca con unbadge:ID.\n",
     "Revoca misiones con unmission:ID.\n",
     "Misiones piloto: welcome, feedback, bug-report, documentation, test-case, community, contribution, milestone."
 );
@@ -2343,6 +2343,9 @@ mod role_level_tests {
         assert!(catalog.contains("compras desactivadas"));
         assert!(catalog.contains("badge:alpha-tester"));
         assert!(catalog.contains("badge:beta-tester"));
+        assert!(catalog.contains("badge:founder"));
+        assert!(!assignable.contains("founder"));
+        assert_eq!(role_details("founder").0, "No verificado");
         assert!(!assignable.contains("tester"));
         assert_eq!(role_details("alpha-tester").0, "No verificado");
         assert_eq!(role_details("beta-tester").0, "No verificado");
