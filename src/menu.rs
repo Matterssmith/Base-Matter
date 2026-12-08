@@ -207,7 +207,11 @@ pub static CATEGORIES: &[Category] = &[
                 name: "missions",
                 es: "Misiones y reclamación de bienvenida",
                 en: "Missions and welcome claim",
-                usages: &["missions", "missions claim welcome", "missions request <misión>"],
+                usages: &[
+                    "missions",
+                    "missions claim welcome",
+                    "missions request <misión>",
+                ],
                 implemented: true,
             },
             CommandSpec {

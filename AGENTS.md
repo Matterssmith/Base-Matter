@@ -2135,3 +2135,8 @@ CI 5ff9741: Linux/Windows fallaron por contrato de 10 categorías visibles frent
 ## 2026-12-07 — Misiones revisables y promoción VIP
 
 Las consultas personales permiten solicitar revisión de una misión fija sin conceder XP por declaración propia. Owner acepta con set role mission:ID o rechaza con reject:ID sobre mensaje del participante. El perfil Vault calcula cuatro logros por objetivos y experiencia. Owner puede asignar trial:P1 o revocar untrial:P1, prueba de siete días sin cobro; no se habilitan beneficios comerciales ni P2–P5. Se mantiene el contrato de 11 categorías visibles y 20 definidas. CI pendiente de Base y Vault; no desplegar. README revisados: 2/2 (sin cambios en arranque).
+
+
+## 2026-12-07 — Correcciones de formato de misiones y VIP
+
+Aplicadas cuatro diferencias exactas de rustfmt de CI bb950b3 (jobs 147222985092 y 147222875463). El trabajo principal de 33bc0ef había aprobado; los demás fueron cancelados por nueva revisión. Vault 36f7eb6 falla y la consulta de logs da 404. No se confirma despliegue ni compras. README revisados: 2/2, sin cambios de arranque.

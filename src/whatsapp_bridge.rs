@@ -1368,7 +1368,17 @@ impl WhatsAppControlBridge {
                 | "=/>rewards"
                 | "=/>vip"]
                 | ["=/>missions", "claim", "welcome"]
-                | ["=/>missions", "request", "feedback" | "bug-report" | "documentation" | "test-case" | "community" | "contribution" | "milestone"]
+                | [
+                    "=/>missions",
+                    "request",
+                    "feedback"
+                        | "bug-report"
+                        | "documentation"
+                        | "test-case"
+                        | "community"
+                        | "contribution"
+                        | "milestone"
+                ]
         ) {
             if !self
                 .replay
@@ -1534,7 +1544,15 @@ impl WhatsAppControlBridge {
             if value.is_some_and(|rank| {
                 matches!(
                     rank.split_once(':').map(|(action, _)| action),
-                    Some("badge" | "unbadge" | "mission" | "unmission" | "reject" | "trial" | "untrial")
+                    Some(
+                        "badge"
+                            | "unbadge"
+                            | "mission"
+                            | "unmission"
+                            | "reject"
+                            | "trial"
+                            | "untrial"
+                    )
                 )
             }) {
                 let Some(client) = vault else {

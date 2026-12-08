@@ -536,8 +536,8 @@ impl Config {
             ["=/>profile" | "=/>missions" | "=/>achievements" | "=/>badges" | "=/>rewards"
             | "=/>vip"]
             | ["=/>missions", "claim", "welcome"] => true,
-            ["=/>missions", "request", "feedback" | "bug-report" | "documentation" | "test-case"
-            | "community" | "contribution" | "milestone"] => true,
+            ["=/>missions", "request", "feedback" | "bug-report" | "documentation" | "test-case" | "community"
+            | "contribution" | "milestone"] => true,
             ["=/>ping"]
             | ["=/>status" | "=/>estado"]
             | ["=/>status" | "=/>estado", "--mod"]
