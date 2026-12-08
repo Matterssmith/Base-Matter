@@ -346,3 +346,31 @@ fn help_explains_mod_and_global_for_every_supported_stateful_family() {
     assert!(!plain.contains("=/>antis"));
     assert!(!plain.contains("=/>antilink on"));
 }
+
+#[test]
+fn implemented_recent_commands_are_registered_in_visible_catalog() {
+    use matter_base::menu::{self, Preferences, CATEGORIES};
+    for name in [
+        "set menu",
+        "set device",
+        "set oficial",
+        "set ping",
+        "set eval",
+        "capture",
+        "link",
+        "tasks",
+        "device",
+        "suspend",
+        "hibernate",
+        "set role",
+    ] {
+        assert!(CATEGORIES
+            .iter()
+            .flat_map(|category| category.commands.iter())
+            .any(|spec| spec.name == name && spec.implemented));
+        assert!(menu::render_help(name, Preferences::default()).is_ok());
+    }
+    let menu = menu::render_help("menu", Preferences::default()).unwrap();
+    assert!(menu.contains("=/>full menus"));
+    assert!(!menu.contains("=/>all menus"));
+}

@@ -2,8 +2,8 @@ use crate::menu::CommandSpec;
 
 pub const COMMAND: CommandSpec = CommandSpec {
     name: "update",
-    es: "Actualizar código alpha sin reiniciar (owner global)",
-    en: "Update alpha source without restarting (global owner)",
+    es: "Verificar y actualizar alpha según política de reinicio (Owner global)",
+    en: "Verify and update alpha according to restart policy (global owner)",
     usages: &["update"],
     implemented: true,
 };

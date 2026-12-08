@@ -5,6 +5,6 @@ pub const COMMAND: CommandSpec = CommandSpec {
     name: "set role",
     es: "Gestionar rangos mediante Vault-Matter",
     en: "Manage ranks through Vault-Matter",
-    usages: &["set role <identidad> <rango>"],
-    implemented: false,
+    usages: &["set role <rango>", "set role <identidad> <rango>"],
+    implemented: true,
 };

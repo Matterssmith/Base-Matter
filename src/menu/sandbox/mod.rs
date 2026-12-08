@@ -1,5 +1,6 @@
 // Category sandbox: a Rust module per command.
 use crate::menu::Category;
+pub mod capture;
 pub mod console;
 pub mod eval;
 pub mod execute;
@@ -18,5 +19,6 @@ pub const CATEGORY: Category = Category {
         console::COMMAND,
         eval::COMMAND,
         execute::COMMAND,
+        capture::COMMAND,
     ],
 };
