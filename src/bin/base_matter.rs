@@ -9,7 +9,7 @@ use std::{env, error::Error, path::PathBuf, process::Command};
 fn main() -> Result<(), Box<dyn Error>> {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     // The selector defaults to the verified Baileys supervisor.
-    // The legacy Rust provider requires an explicit local selection.
+    // Baileys-Rust is the only supported WhatsApp transport.
     let script = root.join("scripts/matter-provider.sh");
     if !script.is_file() {
         return Err("Verified alpha launcher script is missing".into());

@@ -120,7 +120,7 @@ jobs:
         run: git diff --check HEAD^ HEAD
 
       - name: Check safe prebuilt WhatsApp launcher syntax
-        run: bash -n scripts/whatsapp-vault-existing.sh
+        run: bash -n scripts/whatsapp-alpha-existing.sh
       - name: Build verified alpha controller binary
         if: github.event_name == 'push' && github.ref == 'refs/heads/alpha'
         run: cargo build --locked --bin whatsapp-matter-control

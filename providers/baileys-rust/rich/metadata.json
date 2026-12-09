@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "provenance": "Observed presentation schema in pinned LuferOS/Baileys-Rust; research reference by IdkDev, Matterssmith technical contributor. Not an official Meta authorization.",
-  "sdk_revision": "b91d902fddd1eb8856dadc2d64911d700bab4dab",
+  "sdk_revision": "b536b0a64073018a2c0c633f5ddb7c585157ee4b",
   "types": {
     "response": "GenAIUnifiedResponse",
     "section": "GenAIUnifiedResponseSection",
