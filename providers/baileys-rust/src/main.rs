@@ -1955,8 +1955,8 @@ async fn handle(
         let sent = match probe {
             Some(HtmlProbe::Experimental) => {
                 println!("MATTER_BAILEYS_HTML_EXAMPLE=LUFEROS_DIRECT");
-                let builder = rich_metadata::html_builder("Panel del Bot", "Baileys-Rust",
-                    "<div><h2>Hola</h2><p>Tarjeta HTML en 1:1 y grupos</p></div>", None)
+                let builder = rich_metadata::html_builder("Matter · Prueba HTML", "Matterssmith",
+                    &matter_baileys_rust::matter_probe_html(HtmlProbe::Experimental), None)
                     .bot_jid(options.user_jid.clone().ok_or_else(|| anyhow!("Missing authenticated bot identity"))?);
                 if !rich_metadata::within_budget(&builder) { bail!("Rich budget exceeded"); }
                 response_help::send(
@@ -1966,8 +1966,8 @@ async fn handle(
             }
             Some(HtmlProbe::Native) => {
                 println!("MATTER_BAILEYS_HTML_EXAMPLE=LUFEROS_NATIVE");
-                let builder = rich_metadata::html_builder("Vista Nativa HTML", "Baileys-Rust Engine",
-                    "<div style='padding:12px'><h3>Bot Card</h3><p>Prueba de presentación</p></div>",
+                let builder = rich_metadata::html_builder("Matter · Prueba HTML nativa", "Matterssmith",
+                    &matter_baileys_rust::matter_probe_html(HtmlProbe::Native),
                     Some("https://github.com/LuferOS/Baileys-Rust"))
                     .disclaimer("Respuesta generada por bot")
                     .bot_jid(options.user_jid.clone().ok_or_else(|| anyhow!("Missing authenticated bot identity"))?);

@@ -58,9 +58,9 @@ details pre{{padding:16px;border-top:1px solid #364459;max-height:330px;overflow
 button{{border-radius:12px;border:1px solid #46e7ff5e;background:#142033;color:var(--ink);padding:11px 3px;opacity:.65}}
 small{{display:block;margin:15px 0;color:var(--muted)}}
 @media(prefers-reduced-motion:reduce){{*,*:before,*:after{{animation:none!important;transition:none!important}}}}
-</style>
+</style><style>{matter_css}</style>
 </head>
-<body><main>
+<body><main class="matter-shell">
 <h1>✦ Matterssmith · Menú</h1>
 <p>Abre esta sección para consultar los comandos. WhatsApp usa su selector nativo, no este documento HTML.</p>
 <details><summary>Mostrar menú de texto</summary><pre>{escaped}</pre></details>
@@ -71,7 +71,8 @@ small{{display:block;margin:15px 0;color:var(--muted)}}
 </div>
 <audio controls preload="none" aria-label="Sonido original"><source src="data:audio/ogg;base64,{audio_data}" type="audio/ogg; codecs=opus"></audio>
 <small>Vista HTML experimental. Audio pulsable; nunca autoplay. Los botones activos son mensajes nativos separados.</small>
-</main></body></html>"#
+</main></body></html>"#,
+        matter_css = include_str!("../../common/matter-rich.css"),
     );
     if result.len() > MAX_HTML_BYTES {
         bail!("HTML preview exceeds offline budget");
@@ -110,7 +111,7 @@ pub fn menu_inline_html(menu: &str) -> Result<String> {
 *{{box-sizing:border-box}}
 html,body{{margin:0;background:transparent;color:var(--matter-ink);font:14px/1.45 system-ui,-apple-system,Segoe UI,Arial,sans-serif}}
 .matter-menu{{position:relative;isolation:isolate;overflow:hidden;max-width:440px;margin:0 auto;padding:17px;border-radius:22px;border:1px solid rgba(70,231,255,.47);background:radial-gradient(ellipse at 89% 8%,rgba(70,231,255,.16),transparent 55%),linear-gradient(155deg,#142037,#0b1221);box-shadow:0 12px 38px rgba(0,0,0,.35),0 0 24px rgba(70,231,255,.09)}}
-.matter-menu:before{{content:"";position:absolute;z-index:-1;inset:0;pointer-events:none;opacity:.22;background-image:radial-gradient(1px 1px at 12px 20px,#fff,transparent),radial-gradient(2px 2px at 72px 63px,#46e7ff,transparent);background-size:121px 107px,181px 163px;animation:matter-stars 32s linear infinite}}
+.matter-menu:before{{content:"";position:absolute;z-index:-1;inset:0;pointer-events:none;opacity:.22;background-image:radial-gradient(1px 1px at 12px 20px,#fff,transparent),radial-gradient(2px 2px at 72px 63px,#46e7ff,transparent);background-size:121px 107px,181px 163px;animation:none}}
 .matter-brand{{display:flex;gap:11px;align-items:center;margin-bottom:15px}}
 .matter-mark{{display:grid;place-items:center;flex:none;width:42px;height:42px;border-radius:14px;border:2px solid var(--matter-a);background:rgba(70,231,255,.07);box-shadow:0 0 17px rgba(70,231,255,.25),inset 0 0 10px rgba(70,231,255,.13);color:var(--matter-a);font-size:24px;font-weight:900}}
 .matter-name{{font-weight:900;letter-spacing:.015em;font-size:17px;line-height:1.1}}
@@ -133,7 +134,7 @@ html,body{{margin:0;background:transparent;color:var(--matter-ink);font:14px/1.4
 .matter-footer{{margin-top:13px;padding-top:11px;border-top:1px solid #364459;color:var(--matter-muted);font-size:10px}}
 @keyframes matter-stars{{to{{background-position:121px 107px,-181px -163px}}}}
 @media(prefers-reduced-motion:reduce){{.matter-menu:before{{animation:none}}.matter-arrow{{transition:none!important}}}}
-</style><section class="matter-menu" aria-label="Matterssmith menú">
+</style><style>{matter_css}</style><section class="matter-menu matter-shell" aria-label="Matterssmith menú">
 <div class="matter-brand"><div class="matter-mark" aria-hidden="true">✦</div><div><div class="matter-name">Matter<span>ssmith</span></div><div class="matter-kicker">Matter Ecosystem · Control</div></div></div>
 <div class="matter-eyebrow">Menú interactivo</div>
 <h2 class="matter-heading">Tu mundo. <em>Tu Matter.</em></h2>
@@ -141,7 +142,8 @@ html,body{{margin:0;background:transparent;color:var(--matter-ink);font:14px/1.4
 <div class="matter-pill"><b>✦</b> Categorías</div><div class="matter-pill"><b>◆</b> Interactivo</div>
 <details class="matter-details"><summary>Mostrar menú de texto <span class="matter-arrow" aria-hidden="true">›</span></summary><pre>{escaped}</pre></details>
 <div class="matter-footer">Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].</div>
-</section>"#
+</section>"#,
+        matter_css = include_str!("../../common/matter-rich.css"),
     );
     if html.len() > MAX_HTML_BYTES {
         bail!("Inline HTML menu exceeds safe bounds");
@@ -233,7 +235,7 @@ fn compact_menu_html(menu: &str, plain: bool) -> Result<String> {
         ));
     }
     Ok(format!(
-        r#"<section style="background:#111827;color:#e8f8ff;padding:16px;border:1px solid #46e7ff;border-radius:18px;font:14px system-ui"><h2 style="color:#46e7ff">Matter<span>ssmith</span></h2><details class="matter-details"><summary>Mostrar menú de texto</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">{escaped}</pre></details><small>Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].</small></section>"#
+        r#"<section style="background:#111118;color:#eee;padding:16px;border:1px solid #46e7ff;border-radius:14px;font:1rem/1.5 system-ui;overflow-wrap:anywhere"><h2 style="color:#46e7ff">Matter<span>ssmith</span></h2><details class="matter-details"><summary>Mostrar menú de texto</summary><pre style="white-space:pre-wrap;overflow-wrap:anywhere">{escaped}</pre></details><small>Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].</small></section>"#
     ))
 }
 
