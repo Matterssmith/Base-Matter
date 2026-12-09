@@ -26,6 +26,26 @@ pub fn build_html_message(builder: &AiRichBuilder) -> Message {
     builder.clone().bot_jid("").wrap_bot_forwarded(true).build_message()
 }
 
+const MATTER_RICH_CSS: &str = include_str!("../../common/matter-rich.css");
+
+fn matter_panel(title: &str, content: &str, status: &str) -> String {
+    format!(
+        r#"<style>{MATTER_RICH_CSS}</style><section class="matter-shell" aria-label="Matter panel"><header>Matter · MSEL Design<h2>{title}</h2></header><p class="matter-status">{status}</p>{content}<footer>Hecho por Lournyx Matterssmith [Lou-Nyx].</footer></section>"#
+    )
+}
+
+pub fn matter_probe_html(probe: HtmlProbe) -> String {
+    let (title, status) = match probe {
+        HtmlProbe::Experimental => ("Prueba HTML", "Presentación experimental"),
+        HtmlProbe::Native => ("Prueba HTML nativa", "Presentación nativa experimental"),
+    };
+    matter_panel(
+        title,
+        "<p>Comprueba la barra de título, contraste y lectura del panel.</p><p>Ayuda: confirma visualmente el resultado en tu dispositivo.</p>",
+        status,
+    )
+}
+
 /// Create a bounded, escaped, static Matter HTML fixture, never arbitrary HTML.
 pub fn rich_menu_fixture(menu: &str) -> Option<Message> {
     if menu.is_empty()
@@ -45,7 +65,7 @@ pub fn rich_menu_fixture(menu: &str) -> Option<Message> {
             _ => escaped.push(ch),
         }
     }
-    let html = format!("<div><h2>Matterssmith</h2><pre>{escaped}</pre></div>");
+    let html = matter_panel("Menú de comandos", &format!("<pre>{escaped}</pre>"), "Consulta · Solo lectura");
     if html.len() > rich_metadata::menu_html_limit() {
         return None;
     }
@@ -72,24 +92,19 @@ pub const TEST_HTML: &str = "<div><h1>Matter-Bot</h1><p>Prueba HTML</p><p>Si ves
 /// Build native menu content using only escaped controller output, not chat HTML.
 pub fn native_menu_builder(menu: &str) -> Option<AiRichBuilder> {
     if menu.is_empty() || menu.len() > 3800 || menu.chars().any(|c| c.is_control() && c != '\n') { return None; }
-    let mut html = String::from("<div><h2>Matter-Bot</h2>");
-    for line in menu.lines() {
-        if line.trim().is_empty() { continue; }
-        html.push_str("<p>");
-        for c in line.chars() {
-            match c {
-                '&' => html.push_str("&amp;"),
-                '<' => html.push_str("&lt;"),
-                '>' => html.push_str("&gt;"),
-                '"' => html.push_str("&quot;"),
-                '\'' => html.push_str("&#39;"),
-                _ => html.push(c),
-            }
+    let mut escaped = String::new();
+    for ch in menu.chars() {
+        match ch {
+            '&' => escaped.push_str("&amp;"),
+            '<' => escaped.push_str("&lt;"),
+            '>' => escaped.push_str("&gt;"),
+            '"' => escaped.push_str("&quot;"),
+            '\'' => escaped.push_str("&#39;"),
+            _ => escaped.push(ch),
         }
-        html.push_str("</p>");
-        if html.len() + "</div>".len() > rich_metadata::menu_html_limit() { return None; }
     }
-    html.push_str("</div>");
+    let html = matter_panel("Menú de comandos", &format!("<pre>{escaped}</pre>"), "Consulta · Solo lectura");
+    if html.len() > rich_metadata::menu_html_limit() { return None; }
     let builder = rich_metadata::html_builder("Matter-Bot", "Matterssmith", &html, Some(""));
     rich_metadata::within_budget(&builder).then_some(builder)
 }
@@ -178,6 +193,23 @@ mod tests {
             assert!(metadata.verification_metadata.is_none());
             assert!(!extract_experimental_nodes(&decoded).iter().any(|node| node.tag == "bot"));
         }
+    }
+
+    #[test]
+    fn matter_design_is_static_and_shared() {
+        for probe in [HtmlProbe::Experimental, HtmlProbe::Native] {
+            let html = matter_probe_html(probe);
+            assert!(html.contains("matter-shell"));
+            assert!(html.contains("prefers-reduced-motion"));
+            assert!(html.contains("forced-colors"));
+            assert!(!html.contains("<script"));
+        }
+        let builder = native_menu_builder("<img src=x onerror=alert(1)>").unwrap();
+        let payload = builder.build_payload_value();
+        let html = payload["sections"][0]["view_model"]["primitive"]["payload"].as_str().unwrap();
+        assert!(html.contains("&lt;img"));
+        assert!(!html.contains("<img"));
+        assert!(html.contains("Solo lectura"));
     }
 
     #[test]

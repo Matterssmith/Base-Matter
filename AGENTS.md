@@ -1,3 +1,7 @@
+## 2026-12-08 — Reconciliación del candidato 0.2.0 y alpha
+
+CI aislado de 5bd6d1d: 4/4 trabajos aprobados (48201176665). Alpha 184e1f2: 3/4 trabajos aprobados; overlay anterior falla con Git 128 al leer b91d902 (CI 48216782179). Se reconcilia en test/baileys-rust-0.2.0, preservando los cambios de presentación del proveedor activo, persistencia síncrona del candidato y retiro previamente autorizado del proveedor obsoleto. No se restablece código legacy ni se modifican sesiones, permisos o datos de host. Se conserva historial de ambas ramas. Pruebas visuales HTML y envío experimental suspendidos por el propietario; el CI offline ordinario conserva sus regresiones de seguridad y serialización, sin conexión WhatsApp. No se promueve a alpha ni se despliega antes de CI combinado y validación de integración/sesión. README revisados: 2/2 (secciones de migración). Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-08 — Referencia transversal de diseño Matter
 
 Se registra docs/MATTER_VISUAL_ACCESSIBILITY_REFERENCE.md por petición del propietario: Windows XP/Luna, Pipo alrededor de 2000, curso Microsoft antiguo (identidad y tamaño sin confirmar), accesibilidad WCAG 2.2 AA como objetivo, distinción de estados sin color y adaptadores de interfaz. Telegram Bot API Rich HTML y Mini Apps confirmados documentalmente; sin implementación Telegram ni prueba real. Se conserva prioridad de migración Baileys y retiro del proveedor obsoleto; no activar funciones nuevas ni desplegar. README revisados: 2/2. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
@@ -5,6 +9,10 @@ Se registra docs/MATTER_VISUAL_ACCESSIBILITY_REFERENCE.md por petición del prop
 ## 2026-12-08 — Retirada definitiva del proveedor WhatsApp-rust (candidato aislado)
 
 Por instrucción del propietario, Baileys-Rust de LuferOS será el único proveedor WhatsApp. En esta rama se retira el árbol del proveedor anterior, CI y lanzadores exclusivos, y se rechaza su selección explícita, sin fallback al proveedor antiguo. Los registros históricos Git no se reescriben; no se borran datos, sesiones ni respaldos del host remoto. Los snapshots de recuperación de Baileys siguen siendo válidos exclusivamente para Baileys. Se conserva el control compartido y el launcher alpha común. CI 48199608210: Windows y adaptador aprobados, núcleo pasó pruebas y Clippy pero faltaron los cuatro registros de continuidad, y proveedor falló en embedded_sheet_control_is_bounded por pin antiguo de metadata.json; se sincroniza al SHA b536b0a. Nuevos CI y revisión de referencias restantes pendientes. No desplegar. README revisados: 2/2. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+## 2026-12-08 — Matter · MSEL Design para HTML
+
+Se unifica la presentación HTML del menú, full menus, pruebas inline/nativa y fixture de hoja interactiva: barra de título, estado textual, contraste, reflujo, foco, controles táctiles y movimiento reducido. La vista anterior usa la hoja visual común y conserva su fallback y presupuesto. Rust implementa provisionalmente la primera versión; MSEL define el destino de la segunda. Los payloads Eval aportados por el usuario no se reescriben. Se conservan identidad autenticada, esquema, URL de compatibilidad nativa, permisos, límites y sesiones; no se afirma render real. Se añade regresión de escape y diseño. README revisados: 2/2 (secciones pertinentes). CI, accesibilidad visual y clientes reales pendientes. No desplegar. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 ## 2026-12-08 — Restauración atómica de continuidad de Founder
 
