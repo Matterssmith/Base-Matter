@@ -1,6 +1,6 @@
 # Migración aislada Baileys-Rust 0.2.0 — 2026-12-08
 
-Estado: CI aislado 4/4 aprobado en 5bd6d1d (48201176665) y CI combinado 4/4 aprobado en 761f579 (48217955702). Alpha c52b7a1 falla en el pin anterior b91d902 (Git 128, 48398599765). Reconciliación documental con alpha en esta revisión; nuevo CI, integración y sesiones pendientes. No desplegar ni promover a alpha antes de esos gates.
+Estado: CI aislado 4/4 aprobado en 5bd6d1d (48201176665) y CI combinado 4/4 aprobado en 761f579 (48217955702). Alpha c52b7a1 falla en el pin anterior b91d902 (Git 128, 48398599765). Reconciliación c0066ad con alpha y CI 48639429187 aprobado 4/4. Prueba aislada del supervisor 48643718068 aprobada. Integración real Vault bloqueada: CI privado 48644783905 falla incluso sin checkout. Se incorporan regresiones offline y ensayo de empaquetado; nuevo CI e integración/sesiones pendientes. No desplegar ni promover a alpha antes de esos gates.
 
 - Base de trabajo: 5552ad1019ba52c680f9aef65d5dad2ef0c160d0 (CI Rust 48135019720 aprobado).
 - SDK anterior: b91d902fddd1eb8856dadc2d64911d700bab4dab.
