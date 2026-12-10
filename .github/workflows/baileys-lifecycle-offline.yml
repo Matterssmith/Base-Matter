@@ -1,0 +1,18 @@
+name: Baileys lifecycle regression expansion
+on:
+  push:
+    branches: [test/baileys-lifecycle-7879a40]
+permissions:
+  contents: read
+jobs:
+  lifecycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash -n scripts/test-matter-baileys-supervisor.sh
+      - run: bash scripts/test-matter-baileys-supervisor.sh
+      - run: bash scripts/test-matter-baileys-maintenance.sh
+      - run: bash scripts/test-matter-baileys-stage.sh

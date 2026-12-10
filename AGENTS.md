@@ -1,3 +1,7 @@
+## 2026-12-10 — Regresiones adicionales de ciclo de vida
+
+Candidato 7879a40 CI principal 48668517312: Linux y adaptador aprobados, Windows/proveedor y ensayo release 48668517343 pendientes al iniciar esta revisión. En rama independiente test/baileys-lifecycle-7879a40, se añaden cinco escenarios del supervisor real con fixtures: reload conserva staged y versión activa, restart sin staged, transporte antes de autenticación recupera last-good, reporte interrumpido se marca sin inventar éxito y fallo genérico persistente agota reintentos con pausas de 5/10 s. Sin cambio de runtime, permisos o sesiones. CI pendiente; alpha intacto. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-10 — Consolidación de candidato con recuperación autenticada
 
 CI 48668219191 aprobado: defecto histórico reproducido, 8/8 escenarios supervisor, 9/9 stage Git y regresiones de mantenimiento. Se integra la rama de estabilización al candidato de pruebas, no a alpha. El CI ordinario ejecuta también stage, y el ensayo release toma exactamente github.sha del push al candidato, recreando alpha sólo en runner y verificando snapshot Eval; sin artefactos publicados. Se conserva 76593e2 como revisión anterior con 6/6 jobs aprobados. CI consolidado pendiente; el contrato privado Vault sigue bloqueado, requiere nueva revisión exacta cuando el candidato quede verde. No desplegar, no modificar sesiones, secretos ni políticas. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
