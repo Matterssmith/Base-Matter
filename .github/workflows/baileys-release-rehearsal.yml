@@ -1,0 +1,43 @@
+name: Baileys exact Update release rehearsal
+on:
+  push:
+    branches: [test/baileys-release-rehearsal-76593e2]
+permissions:
+  contents: read
+jobs:
+  update-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      BASE_REVISION: 76593e27f3c67f433ba462c28c42fe406d123ac6
+      CARGO_BUILD_JOBS: '2'
+      CARGO_TERM_COLOR: always
+    steps:
+      - name: Checkout exact SDK candidate (no credentials persisted)
+        uses: actions/checkout@v4
+        with:
+          ref: 76593e27f3c67f433ba462c28c42fe406d123ac6
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install build prerequisites
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Recreate local alpha build context without changing remote refs
+        run: |
+          test "$(git rev-parse HEAD)" = "$BASE_REVISION"
+          git switch -C alpha "$BASE_REVISION"
+          test -z "$(git status --porcelain)"
+      - name: Run the exact Update build path (no session)
+        run: |
+          bash scripts/matter-baileys-pilot.sh --pilot-build
+          test "$(cat target/baileys-pilot/BASE_SHA)" = "$BASE_REVISION"
+      - name: Seal and verify real release snapshot and Eval bundle
+        run: |
+          source scripts/matter-baileys-maintenance.sh
+          root="$(pwd -P)"
+          recovery="$(mktemp -d)"
+          trap 'rm -rf -- "$recovery"' EXIT
+          snapshot "$BASE_REVISION"
+          snapshot_valid "$recovery/$BASE_REVISION"
+          test -f "$recovery/$BASE_REVISION/eval/EVAL_CORE.json"
+          test -f "$recovery/$BASE_REVISION/eval/EVAL_SDK.json"
+          printf '%s\n' MATTER_UPDATE_RELEASE_SNAPSHOT=VERIFIED

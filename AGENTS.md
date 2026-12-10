@@ -1,3 +1,7 @@
+## 2026-12-10 — Ensayo de ruta real de compilación Update
+
+Candidato Base 76593e2: CI 48645860659 aprobó formato, check, tests, Clippy, auditoría y empaquetado de controlador; adaptador y regresiones supervisor aprobados. Windows y proveedor en ejecución al registrar. Se crea rama separada test/baileys-release-rehearsal-76593e2 con CI de ensayo que extrae exactamente 76593e27f3c67f433ba462c28c42fe406d123ac6, crea alpha únicamente local al runner, usa matter-baileys-pilot.sh --pilot-build con dos jobs, genera controlador/proveedor release, manifiestos Eval y snapshot real comprobado por las funciones existentes de mantenimiento. No se ejecuta launcher, pairing, red WhatsApp, Vault ni despliegue; no se publican artefactos ni se cambia el candidato probado. CI pendiente. README revisados: 2/2 (secciones de mantenimiento previamente revisadas en esta fase). Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-10 — Ajuste exacto de rustfmt del fixture Vault
 
 CI 48645683328: adaptador aprobado; gate Linux detenido por dos diferencias de formato en tests/vault_ipc_contract.rs. Se aplican exclusivamente las líneas indicadas por rustfmt 1.100.1 en el log real. Sin modificación de lógica ni de permisos; nuevo CI pendiente. README revisados: 2/2 (revisión de la misma fase). Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
