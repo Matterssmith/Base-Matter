@@ -1,6 +1,6 @@
 # Migración aislada Baileys-Rust 0.2.0 — 2026-12-08
 
-Estado: CI aislado 4/4 aprobado en 5bd6d1d (48201176665). Candidato reconciliado con alpha; CI combinado y pruebas de integración/sesiones pendientes. No desplegar ni promover a alpha.
+Estado: CI aislado 4/4 aprobado en 5bd6d1d (48201176665) y CI combinado 4/4 aprobado en 761f579 (48217955702). Alpha c52b7a1 falla en el pin anterior b91d902 (Git 128, 48398599765). Reconciliación documental con alpha en esta revisión; nuevo CI, integración y sesiones pendientes. No desplegar ni promover a alpha antes de esos gates.
 
 - Base de trabajo: 5552ad1019ba52c680f9aef65d5dad2ef0c160d0 (CI Rust 48135019720 aprobado).
 - SDK anterior: b91d902fddd1eb8856dadc2d64911d700bab4dab.
@@ -17,8 +17,8 @@ Estado: CI aislado 4/4 aprobado en 5bd6d1d (48201176665). Candidato reconciliado
 ## Gates pendientes
 
 1. Revisar referencias restantes al SHA anterior, incluyendo workflows, snapshots y pruebas de scripts.
-2. En worktree aislado, ejecutar bash scripts/matter-baileys-sdk.sh; comprobar overlay exacto y acceso al nuevo SDK.
-3. Compilar y ejecutar pruebas del proveedor directo y con overlay code-enrollment. Validar Cargo.lock generado, Clippy y gates del repositorio; no omitir errores.
+2. Preparación del overlay aprobada por CI 48217955702; repetir en el SHA integrado.
+3. Proveedor directo y code-enrollment aprobados en CI 48217955702; repetir en el SHA integrado y verificar Cargo.lock, Clippy y artefacto alpha.
 4. Ejecutar integración Base–Vault y regresiones de roles, sesiones, reconexión, HMAC, replay, callbacks, Update y rollback.
 5. Probar exclusivamente funciones no HTML con sesión autorizada y aislada, sin abrir una segunda instancia sobre credenciales activas. Las pruebas visuales y envíos experimentales HTML quedan suspendidos hasta nueva autorización del propietario y cambios upstream.
 6. Revisar diff, CI y resultados antes de integrar en alpha. No ejecutar actualización de producción hasta confirmar.
