@@ -15,6 +15,15 @@ mkdir -p "$target"
 if [[ ! -d "$sdk" ]]; then
   staging="$(mktemp -d "$target/.sdk.XXXXXXXX")"
   git clone --quiet --no-checkout https://github.com/LuferOS/Baileys-Rust.git "$staging"
+  # Upstream may replace its advertised history. Fetch only the pinned revision.
+  if ! git -C "$staging" cat-file -e "$rev^{tree}" 2>/dev/null; then
+    printf '%s\n' 'MATTER_BAILEYS_SDK=FETCH_PINNED_REVISION'
+    if ! git -C "$staging" fetch --quiet --no-tags origin "$rev"; then
+      printf '%s\n' 'MATTER_BAILEYS_SDK=PINNED_REVISION_UNAVAILABLE' >&2
+      false
+    fi
+  fi
+  git -C "$staging" cat-file -e "$rev^{tree}"
   git -C "$staging" checkout --quiet --detach "$rev"
   python3 "$root/scripts/patch-baileys-socket.py" "$staging" --apply
   mv -T -- "$staging" "$sdk"
