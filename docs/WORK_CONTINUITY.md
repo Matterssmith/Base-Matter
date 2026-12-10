@@ -1,3 +1,7 @@
+## 2026-12-10 — Gate de preparación Git y reintento de Update
+
+CI candidato 76593e2 (48645860659) aprobado 4/4, incluyendo empaquetado del controlador y contrato sintético del cliente Vault. Ensayo release 48646355942 en ejecución. Se añade rama independiente test/baileys-stage-76593e2 con regresiones que ejecutan stage real, fetch y fast-forward Git local, rechazo de cambios locales y divergencia, compilación sintética fallida 101 y reintento de la misma revisión; verifican conservación de last-good, marcador conectado y ejecutable activo ficticios. Sólo se sustituye comprobación literal de URL para usar remote local y contenido de compilación/snapshot; no se accede a WhatsApp, Vault real ni servidor. CI pendiente. No se modifica runtime ni alpha. README revisados: 2/2 en la fase candidata. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-10 — Ajuste exacto de rustfmt del fixture Vault
 
 CI 48645683328: adaptador aprobado; gate Linux detenido por dos diferencias de formato en tests/vault_ipc_contract.rs. Se aplican exclusivamente las líneas indicadas por rustfmt 1.100.1 en el log real. Sin modificación de lógica ni de permisos; nuevo CI pendiente. README revisados: 2/2 (revisión de la misma fase). Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

@@ -1,0 +1,16 @@
+name: Baileys local Git Update staging
+on:
+  push:
+    branches: [test/baileys-stage-76593e2]
+permissions:
+  contents: read
+jobs:
+  stage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: bash -n scripts/test-matter-baileys-stage.sh
+      - run: bash scripts/test-matter-baileys-stage.sh
