@@ -52,7 +52,9 @@ test_case() (
     case "$invocations" in
       1)
         [[ "$revision" == "$old_sha" ]] || die "wrong initial revision"
-        printf '%s\n' "$old_sha" > "$recovery_dir/connected"
+        if [[ "$scenario" != no-initial-auth ]]; then
+          printf '%s\n' "$old_sha" > "$recovery_dir/connected"
+        fi
         printf '{}\n' > "$recovery_dir/pending.json"
         printf '%s\n' "$new_sha" > "$recovery_dir/staged"
         git -C "$fixture" merge -q --ff-only candidate || die "fixture merge failed"
@@ -70,6 +72,8 @@ test_case() (
         [[ ! -e "$recovery_dir/connected" ]] || die "old connection marker reused"
         case "$scenario" in
           crash) return 1 ;;
+          unauthenticated-restart) return 75 ;;
+          unauthenticated-reload) printf '%s\n' "$old_sha" > "$recovery_dir/connected"; return 77 ;;
           auth-rejected) return 78 ;;
           connected) printf '%s\n' "$new_sha" > "$recovery_dir/connected"; return 0 ;;
           transport) printf '%s\n' "$new_sha" > "$recovery_dir/connected"; return 79 ;;
@@ -77,7 +81,7 @@ test_case() (
         esac
         ;;
       3)
-        if [[ "$scenario" == crash ]]; then
+        if [[ "$scenario" == crash || "$scenario" == unauthenticated-restart || "$scenario" == unauthenticated-reload ]]; then
           [[ "$revision" == "$old_sha" ]] || die "rollback did not select last-good"
         elif [[ "$scenario" == transport ]]; then
           [[ "$revision" == "$new_sha" ]] || die "authenticated transport retry selected wrong revision"
@@ -91,13 +95,17 @@ test_case() (
   }
   main --run > "$fixture/supervisor.log" 2>&1 || rc=$?
   case "$scenario" in
-    crash) expected_result=recovered; expected_good="$old_sha"; expected_trace="$(printf '%s\n' "$old_sha" "$new_sha" "$old_sha")" ;;
+    no-initial-auth) expected_result=failed; expected_good=""; expected_trace="$old_sha" ;;
+    crash|unauthenticated-restart|unauthenticated-reload) expected_result=recovered; expected_good="$old_sha"; expected_trace="$(printf '%s\n' "$old_sha" "$new_sha" "$old_sha")" ;;
     corrupt) expected_result=failed; expected_good="$old_sha"; expected_trace="$(printf '%s\n' "$old_sha" "$old_sha")" ;;
     auth-rejected) expected_result=restarted; expected_good="$old_sha"; expected_trace="$(printf '%s\n' "$old_sha" "$new_sha")" ;;
     connected) expected_result=restarted; expected_good="$new_sha"; expected_trace="$(printf '%s\n' "$old_sha" "$new_sha")" ;;
     transport) expected_result=restarted; expected_good="$new_sha"; expected_trace="$(printf '%s\n' "$old_sha" "$new_sha" "$new_sha")" ;;
   esac
-  if [[ "$scenario" == auth-rejected ]]; then
+  if [[ "$scenario" == no-initial-auth ]]; then
+    [[ "$rc" == 1 ]] || die "unauthenticated initial maintenance must fail"
+    grep -Fq 'MAINTENANCE_WITHOUT_AUTH' "$fixture/supervisor.log"
+  elif [[ "$scenario" == auth-rejected ]]; then
     [[ "$rc" == 78 ]] || die "auth rejection must stop for operator"
     grep -Fq 'OPERATOR_REQUIRED; NO_PAIRING' "$fixture/supervisor.log"
   else
@@ -105,7 +113,14 @@ test_case() (
   fi
   [[ "$(cat "$fixture/trace")" == "$expected_trace" ]] || die "wrong revision sequence"
   [[ "$(cat "$recovery_dir/result")" == "$expected_result" ]] || die "wrong maintenance result"
-  [[ "$(cat "$recovery_dir/last-good")" == "$expected_good" ]] || die "wrong last-good"
+  if [[ -n "$expected_good" ]]; then
+    [[ "$(cat "$recovery_dir/last-good")" == "$expected_good" ]] || die "wrong last-good"
+  else
+    [[ ! -e "$recovery_dir/last-good" ]] || die "unverified revision promoted"
+  fi
+  if [[ "$scenario" == unauthenticated-restart || "$scenario" == unauthenticated-reload ]]; then
+    grep -Fq 'MAINTENANCE_WITHOUT_AUTH' "$fixture/supervisor.log"
+  fi
   if [[ "$scenario" == transport ]]; then
     [[ "$(cat "$fixture/delays")" == 5 ]] || die "wrong transport retry delay"
   else
@@ -114,7 +129,11 @@ test_case() (
   printf 'PASS: %s\n' "$scenario"
 )
 
-for scenario in crash corrupt auth-rejected connected transport; do
-  test_case "$scenario"
-done
+if [[ $# == 1 ]]; then
+  test_case "$1"
+else
+  for scenario in crash corrupt auth-rejected connected transport unauthenticated-restart unauthenticated-reload no-initial-auth; do
+    test_case "$scenario"
+  done
+fi
 printf '%s\n' MATTER_BAILEYS_SUPERVISOR_TESTS=OK

@@ -1,3 +1,7 @@
+## 2026-12-10 — Endurecimiento aislado de recuperación autenticada
+
+Se detecta por inspección que el supervisor 76593e2 promueve last-good con 75/77 aunque falte marcador conectado de la revisión activa. Rama test/baileys-authenticated-recovery-76593e2: se elimina esa promoción incondicional y se trata mantenimiento sin autenticación como fallo, recuperando last-good previo o deteniéndose sin nueva vinculación. Se agregan regresiones para restart sin marcador, reload con marcador de revisión anterior y mantenimiento inicial sin revisión autenticada; se conservan cinco escenarios anteriores. CI compara defecto anterior y corrección, pendiente. No se altera candidato principal, alpha, sesiones, permisos ni Vault. Base 76593e2 tiene 6/6 jobs aprobados; el CI privado continúa bloqueado (incidencia privada). Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-10 — Ajuste exacto de rustfmt del fixture Vault
 
 CI 48645683328: adaptador aprobado; gate Linux detenido por dos diferencias de formato en tests/vault_ipc_contract.rs. Se aplican exclusivamente las líneas indicadas por rustfmt 1.100.1 en el log real. Sin modificación de lógica ni de permisos; nuevo CI pendiente. README revisados: 2/2 (revisión de la misma fase). Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

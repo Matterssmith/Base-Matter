@@ -207,11 +207,18 @@ main() {
     if safe_file "$connected" && [[ "$(cat "$connected")" == "$active" ]]; then
       authenticated=1; good="$active"; atomic_text "$recovery/last-good" "$good"
     fi
+    # A maintenance exit is not proof of authentication. If the marker is
+    # absent, invalid or from another revision, keep the last authenticated
+    # snapshot and handle the exit as a failure, never as an activation.
+    if [[ "$status" == 75 || "$status" == 77 ]] && [[ "$authenticated" != 1 ]]; then
+      printf '%s\n' 'MATTER_BAILEYS_RECOVERY=MAINTENANCE_WITHOUT_AUTH' >&2
+      if safe_file "$request"; then atomic_text "$result" failed || return 1; fi
+      [[ -n "$good" ]] || return 1
+      status=1
+    fi
     case "$status" in
       75|77)
         safe_file "$request" || return 1
-        good="$active"
-        atomic_text "$recovery/last-good" "$good"
         next="$active"
         if [[ "$status" == 75 ]] && safe_file "$recovery/staged"; then
           next="$(cat "$recovery/staged")"
