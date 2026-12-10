@@ -7,8 +7,8 @@ import pathlib
 import subprocess
 import sys
 
-REV = "b91d902fddd1eb8856dadc2d64911d700bab4dab"
-BLOB = "01ddd4e63ab95a2a71aacb796ac5b6d1298e9757"
+REV = "b536b0a64073018a2c0c633f5ddb7c585157ee4b"
+BLOB = "5bc34ed48a41d95b8b5144151d73b22dd9dffc16"
 REL = "src/Socket/socket.rs"
 
 def main():

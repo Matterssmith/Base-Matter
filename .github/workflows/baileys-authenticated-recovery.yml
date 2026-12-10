@@ -1,0 +1,38 @@
+name: Authenticated maintenance recovery
+on:
+  push:
+    branches: [test/baileys-authenticated-recovery-76593e2]
+permissions:
+  contents: read
+jobs:
+  recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Prove previous supervisor fails new regression
+        run: |
+          set -eu
+          scratch="$(mktemp -d)"
+          trap 'rm -rf -- "$scratch"' EXIT
+          mkdir "$scratch/scripts"
+          git show 76593e27f3c67f433ba462c28c42fe406d123ac6:scripts/matter-baileys-maintenance.sh > "$scratch/scripts/matter-baileys-maintenance.sh"
+          cp scripts/test-matter-baileys-supervisor.sh "$scratch/scripts/"
+          if bash "$scratch/scripts/test-matter-baileys-supervisor.sh" unauthenticated-restart; then
+            echo 'Regression failed to detect previous defect' >&2
+            exit 1
+          fi
+          printf '%s\n' PREVIOUS_SUPERVISOR_REJECTED=YES
+      - name: Validate patched supervisor and all original scenarios
+        run: |
+          bash -n scripts/matter-baileys-maintenance.sh scripts/test-matter-baileys-supervisor.sh
+          bash scripts/test-matter-baileys-supervisor.sh
+          bash scripts/test-matter-baileys-maintenance.sh
+
+      - name: Verify concurrent staging and preflight isolation
+        run: |
+          bash -n scripts/test-matter-baileys-stage.sh
+          bash scripts/test-matter-baileys-stage.sh

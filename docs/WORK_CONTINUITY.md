@@ -1,6 +1,46 @@
+## 2026-12-10 — Consolidación de candidato con recuperación autenticada
+
+CI 48668219191 aprobado: defecto histórico reproducido, 8/8 escenarios supervisor, 9/9 stage Git y regresiones de mantenimiento. Se integra la rama de estabilización al candidato de pruebas, no a alpha. El CI ordinario ejecuta también stage, y el ensayo release toma exactamente github.sha del push al candidato, recreando alpha sólo en runner y verificando snapshot Eval; sin artefactos publicados. Se conserva 76593e2 como revisión anterior con 6/6 jobs aprobados. CI consolidado pendiente; el contrato privado Vault sigue bloqueado, requiere nueva revisión exacta cuando el candidato quede verde. No desplegar, no modificar sesiones, secretos ni políticas. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+## 2026-12-10 — Corrección de historial del CI de estabilización
+
+CI 48667481240 de 99da734 falló en la reproducción del defecto anterior (Git 128): checkout superficial de dos commits no incluyó el árbol base 76593e2 tras añadir otro commit. Se usa historial completo para verificar el archivo histórico exacto; sin modificar runtime, pruebas, permisos o alpha. Las pruebas ampliadas de stage aún no se ejecutaron. CI 48666970947 previo conserva evidencia de 8/8 transiciones aprobadas. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+## 2026-12-10 — Recuperación aprobada y exclusión mutua de Update
+
+CI 48666970947 de b1c0cca aprobado: se reprodujo defecto anterior y las ocho transiciones del supervisor pasaron, incluyendo rechazo de mantenimiento sin autenticación. Se incorpora a esta rama de estabilización la prueba Git ya aprobada 48647745821 y se amplía con cinco casos: rama no autorizada, origen incorrecto, lock concurrente preservando fase/log/staged y reintento posterior, rechazo de enlace simbólico de log y preservación de staged previo si falla la nueva compilación. No se cambia el runtime respecto a b1c0cca. CI nuevo pendiente. Candidato 76593e2 y alpha permanecen intactos; Vault privado sigue bloqueado. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+## 2026-12-10 — Endurecimiento aislado de recuperación autenticada
+
+Se detecta por inspección que el supervisor 76593e2 promueve last-good con 75/77 aunque falte marcador conectado de la revisión activa. Rama test/baileys-authenticated-recovery-76593e2: se elimina esa promoción incondicional y se trata mantenimiento sin autenticación como fallo, recuperando last-good previo o deteniéndose sin nueva vinculación. Se agregan regresiones para restart sin marcador, reload con marcador de revisión anterior y mantenimiento inicial sin revisión autenticada; se conservan cinco escenarios anteriores. CI compara defecto anterior y corrección, pendiente. No se altera candidato principal, alpha, sesiones, permisos ni Vault. Base 76593e2 tiene 6/6 jobs aprobados; el CI privado continúa bloqueado (incidencia privada). Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+## 2026-12-10 — Ajuste exacto de rustfmt del fixture Vault
+
+CI 48645683328: adaptador aprobado; gate Linux detenido por dos diferencias de formato en tests/vault_ipc_contract.rs. Se aplican exclusivamente las líneas indicadas por rustfmt 1.100.1 en el log real. Sin modificación de lógica ni de permisos; nuevo CI pendiente. README revisados: 2/2 (revisión de la misma fase). Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+## 2026-12-10 — Gate de transporte y empaquetado del candidato
+
+CI Base c0066ad 48639429187 aprobado 4/4. CI supervisor 05ab40d 48643718068 aprobado; se incorpora exactamente su prueba de cinco transiciones al CI candidato. Vault 2bbe452 CI 48644783905 falla incluso en el job mínimo sin checkout; no se diagnostica causa administrativa sin acceso. Se añade regresión pública del cliente Base con socket Unix sintético, cifrado AEAD real, validación de scope/principal y marcadores de owner; prueba denegación, ausencia de valor, marcador incorrecto y respuesta manipulada. No contiene código privado de Vault ni acredita su servicio real. Se ensaya empaquetado del controlador en candidato sin publicar binarios ni tocar alpha. No cambia código de runtime, política, credenciales, sesiones o permisos. CI nuevo y validación con servicio Vault real y WhatsApp pendientes. README revisados: 2/2 (secciones pertinentes). Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+## 2026-12-10 — Baileys-Rust 0.2.0: preparación de liberación
+
+Por solicitud del propietario se reconcilia el candidato con el último alpha c52b7a1, conservando íntegramente el contrato Mati y la retirada previa del proveedor obsoleto. Se revisan README y CHANGELOG upstream de b536b0a (main confirmado), y los dos README de Matter. CI combinado 48217955702 de 761f579: 4/4 aprobado, incluidas preparación del overlay y pruebas code-enrollment; alpha 48398599765: 3/4, Git 128 en el pin anterior b91d902. No se activan write-behind, un segundo despachador, historial completo, ni funciones HTML experimentales: el README advierte riesgo de pérdida de claves al recibir con cierre abrupto; los benchmarks upstream no son latencia Matter. Se conserva la persistencia síncrona, vinculación solo por código y control de eventos existente. Pendientes: CI de esta revisión, integración Base–Vault, sesión y reconexión aisladas, Update/rollback, promoción y empaquetado alpha. Sin despliegue ni modificación de secretos. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-09 — Mati · personajes coleccionables y personales
 
 Por solicitud del propietario se establece el contrato de diseño de Mati como mascota oficial y asistente predeterminado, reutilizando los recursos existentes una vez verificados. Los personajes coleccionables obtenidos podrán seleccionarse como asistentes transversales; cada usuario podrá crear mediante un flujo guiado su propio personaje no coleccionable, separado del asistente y del inventario. Las acciones sociales (ejemplo conceptual: /saludar) representarán al personaje personal y, cuando corresponda, al destinatario autenticado. Mantener permisos, identidad, privacidad y capacidades independientes de la apariencia; prever fallbacks accesibles y movimiento reducido. Extender el diseño a Social Mati, aplicaciones y web, con Rust provisional y MSEL como destino estable. Especificación y criterios pendientes: `docs/MATI_CHARACTER_SYSTEM.md`. README revisados 2/2 en secciones pertinentes, sin cambios de instalación. Recursos históricos por localizar en ramas vigentes; implementación, CI y clientes reales no verificados. Sin cambios de runtime ni despliegue. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+## 2026-12-08 — Reconciliación del candidato 0.2.0 y alpha
+
+CI aislado de 5bd6d1d: 4/4 trabajos aprobados (48201176665). Alpha 184e1f2: 3/4 trabajos aprobados; overlay anterior falla con Git 128 al leer b91d902 (CI 48216782179). Se reconcilia en test/baileys-rust-0.2.0, preservando los cambios de presentación del proveedor activo, persistencia síncrona del candidato y retiro previamente autorizado del proveedor obsoleto. No se restablece código legacy ni se modifican sesiones, permisos o datos de host. Se conserva historial de ambas ramas. Pruebas visuales HTML y envío experimental suspendidos por el propietario; el CI offline ordinario conserva sus regresiones de seguridad y serialización, sin conexión WhatsApp. No se promueve a alpha ni se despliega antes de CI combinado y validación de integración/sesión. README revisados: 2/2 (secciones de migración). Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+## 2026-12-08 — Referencia transversal de diseño Matter
+
+Se registra docs/MATTER_VISUAL_ACCESSIBILITY_REFERENCE.md por petición del propietario: Windows XP/Luna, Pipo alrededor de 2000, curso Microsoft antiguo (identidad y tamaño sin confirmar), accesibilidad WCAG 2.2 AA como objetivo, distinción de estados sin color y adaptadores de interfaz. Telegram Bot API Rich HTML y Mini Apps confirmados documentalmente; sin implementación Telegram ni prueba real. Se conserva prioridad de migración Baileys y retiro del proveedor obsoleto; no activar funciones nuevas ni desplegar. README revisados: 2/2. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+## 2026-12-08 — Retirada definitiva del proveedor WhatsApp-rust (candidato aislado)
+
+Por instrucción del propietario, Baileys-Rust de LuferOS será el único proveedor WhatsApp. En esta rama se retira el árbol del proveedor anterior, CI y lanzadores exclusivos, y se rechaza su selección explícita, sin fallback al proveedor antiguo. Los registros históricos Git no se reescriben; no se borran datos, sesiones ni respaldos del host remoto. Los snapshots de recuperación de Baileys siguen siendo válidos exclusivamente para Baileys. Se conserva el control compartido y el launcher alpha común. CI 48199608210: Windows y adaptador aprobados, núcleo pasó pruebas y Clippy pero faltaron los cuatro registros de continuidad, y proveedor falló en embedded_sheet_control_is_bounded por pin antiguo de metadata.json; se sincroniza al SHA b536b0a. Nuevos CI y revisión de referencias restantes pendientes. No desplegar. README revisados: 2/2. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 ## 2026-12-08 — Matter · MSEL Design para HTML
 

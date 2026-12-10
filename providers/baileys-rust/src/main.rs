@@ -22,7 +22,7 @@ use baileys_rs::{
     socket::{MessagesRecvSocket, MessagesSocket, RecvEvent, WaSocket},
     types::{ConnectionState, SocketConfig, SocketEvent, WaMessage, WaMessageKey},
     utils::{
-        fetch_latest_wa_web_version, use_multi_file_auth_state, AnyMessageContent,
+        fetch_latest_wa_web_version, AnyMessageContent, MultiFileAuthState, MultiFileAuthStateOptions,
         MessageGenerationOptions, ReactionInput,
     },
 };
@@ -2109,7 +2109,15 @@ async fn run() -> Result<u8> {
     matter_baileys_rust::session::snapshot_auth(&auth_dir)?;
     println!("MATTER_BAILEYS_AUTH_SNAPSHOT=VERIFIED_PRIVATE");
     timeout(Duration::from_secs(3), TcpStream::connect(config.bridge_addr)).await??;
-    let auth = Arc::new(use_multi_file_auth_state(&auth_dir).await?);
+    // Preserve synchronous key persistence during the 0.2.0 migration.
+    // Write-behind is a separate durability/performance experiment.
+    let auth = Arc::new(MultiFileAuthState::new_with_options(
+        &auth_dir,
+        MultiFileAuthStateOptions {
+            write_behind: false,
+            ..Default::default()
+        },
+    ).await?);
     if auth.creds != expected {
         bail!("Credential store changed during load");
     }
