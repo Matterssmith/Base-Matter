@@ -31,3 +31,8 @@ jobs:
           bash -n scripts/matter-baileys-maintenance.sh scripts/test-matter-baileys-supervisor.sh
           bash scripts/test-matter-baileys-supervisor.sh
           bash scripts/test-matter-baileys-maintenance.sh
+
+      - name: Verify concurrent staging and preflight isolation
+        run: |
+          bash -n scripts/test-matter-baileys-stage.sh
+          bash scripts/test-matter-baileys-stage.sh
