@@ -50,6 +50,7 @@ jobs:
       - run: bash scripts/test-matter-provider.sh
       - run: bash scripts/test-matter-baileys-maintenance.sh
       - run: bash scripts/test-matter-baileys-supervisor.sh
+      - run: bash scripts/test-matter-baileys-stage.sh
       - run: python3 -I providers/baileys-rust/src/exec_worker.py --self-test
       - run: node --test providers/whatsapp-baileys/tests/adapter.test.mjs
 

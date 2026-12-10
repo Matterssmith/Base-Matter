@@ -1,3 +1,7 @@
+## 2026-12-10 — Consolidación de candidato con recuperación autenticada
+
+CI 48668219191 aprobado: defecto histórico reproducido, 8/8 escenarios supervisor, 9/9 stage Git y regresiones de mantenimiento. Se integra la rama de estabilización al candidato de pruebas, no a alpha. El CI ordinario ejecuta también stage, y el ensayo release toma exactamente github.sha del push al candidato, recreando alpha sólo en runner y verificando snapshot Eval; sin artefactos publicados. Se conserva 76593e2 como revisión anterior con 6/6 jobs aprobados. CI consolidado pendiente; el contrato privado Vault sigue bloqueado, requiere nueva revisión exacta cuando el candidato quede verde. No desplegar, no modificar sesiones, secretos ni políticas. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-10 — Corrección de historial del CI de estabilización
 
 CI 48667481240 de 99da734 falló en la reproducción del defecto anterior (Git 128): checkout superficial de dos commits no incluyó el árbol base 76593e2 tras añadir otro commit. Se usa historial completo para verificar el archivo histórico exacto; sin modificar runtime, pruebas, permisos o alpha. Las pruebas ampliadas de stage aún no se ejecutaron. CI 48666970947 previo conserva evidencia de 8/8 transiciones aprobadas. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
