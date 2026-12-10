@@ -1,3 +1,7 @@
+## 2026-12-10 — Corrección de historial del CI de estabilización
+
+CI 48667481240 de 99da734 falló en la reproducción del defecto anterior (Git 128): checkout superficial de dos commits no incluyó el árbol base 76593e2 tras añadir otro commit. Se usa historial completo para verificar el archivo histórico exacto; sin modificar runtime, pruebas, permisos o alpha. Las pruebas ampliadas de stage aún no se ejecutaron. CI 48666970947 previo conserva evidencia de 8/8 transiciones aprobadas. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-10 — Recuperación aprobada y exclusión mutua de Update
 
 CI 48666970947 de b1c0cca aprobado: se reprodujo defecto anterior y las ocho transiciones del supervisor pasaron, incluyendo rechazo de mantenimiento sin autenticación. Se incorpora a esta rama de estabilización la prueba Git ya aprobada 48647745821 y se amplía con cinco casos: rama no autorizada, origen incorrecto, lock concurrente preservando fase/log/staged y reintento posterior, rechazo de enlace simbólico de log y preservación de staged previo si falla la nueva compilación. No se cambia el runtime respecto a b1c0cca. CI nuevo pendiente. Candidato 76593e2 y alpha permanecen intactos; Vault privado sigue bloqueado. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
