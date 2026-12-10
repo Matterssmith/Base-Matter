@@ -1,3 +1,7 @@
+## 2026-12-10 — Ajuste exacto de rustfmt del fixture Vault
+
+CI 48645683328: adaptador aprobado; gate Linux detenido por dos diferencias de formato en tests/vault_ipc_contract.rs. Se aplican exclusivamente las líneas indicadas por rustfmt 1.100.1 en el log real. Sin modificación de lógica ni de permisos; nuevo CI pendiente. README revisados: 2/2 (revisión de la misma fase). Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-10 — Gate de transporte y empaquetado del candidato
 
 CI Base c0066ad 48639429187 aprobado 4/4. CI supervisor 05ab40d 48643718068 aprobado; se incorpora exactamente su prueba de cinco transiciones al CI candidato. Vault 2bbe452 CI 48644783905 falla incluso en el job mínimo sin checkout; no se diagnostica causa administrativa sin acceso. Se añade regresión pública del cliente Base con socket Unix sintético, cifrado AEAD real, validación de scope/principal y marcadores de owner; prueba denegación, ausencia de valor, marcador incorrecto y respuesta manipulada. No contiene código privado de Vault ni acredita su servicio real. Se ensaya empaquetado del controlador en candidato sin publicar binarios ni tocar alpha. No cambia código de runtime, política, credenciales, sesiones o permisos. CI nuevo y validación con servicio Vault real y WhatsApp pendientes. README revisados: 2/2 (secciones pertinentes). Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

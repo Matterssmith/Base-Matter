@@ -45,13 +45,9 @@ fn fixture(
 ) -> Result<()> {
     let mut random = [0u8; 16];
     getrandom::fill(&mut random).map_err(|_| anyhow!("random unavailable"))?;
-    let directory = Temporary(std::env::temp_dir().join(format!(
-        "matter-vault-wire-{}",
-        hex::encode(random)
-    )));
-    fs::DirBuilder::new()
-        .mode(0o700)
-        .create(&directory.0)?;
+    let directory =
+        Temporary(std::env::temp_dir().join(format!("matter-vault-wire-{}", hex::encode(random))));
+    fs::DirBuilder::new().mode(0o700).create(&directory.0)?;
     let key_path = directory.0.join("key");
     fs::OpenOptions::new()
         .write(true)
@@ -94,8 +90,8 @@ fn fixture(
                 .as_str()
                 .ok_or_else(|| anyhow!("missing ciphertext"))?,
         )?;
-        let cipher = XChaCha20Poly1305::new_from_slice(&KEY)
-            .map_err(|_| anyhow!("fixture cipher"))?;
+        let cipher =
+            XChaCha20Poly1305::new_from_slice(&KEY).map_err(|_| anyhow!("fixture cipher"))?;
         let clear = cipher
             .decrypt(
                 XNonce::from_slice(&nonce),
