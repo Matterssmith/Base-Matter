@@ -1,0 +1,20 @@
+name: Baileys supervisor offline recovery
+on:
+  push:
+    branches: [test/baileys-rollback-c0066ad]
+permissions:
+  contents: read
+jobs:
+  supervisor:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify snapshot and maintenance protocol
+        run: bash scripts/test-matter-baileys-maintenance.sh
+      - name: Verify isolated supervisor state transitions
+        run: bash scripts/test-matter-baileys-supervisor.sh
+      - name: Verify isolated resume launcher
+        run: python3 -m unittest discover -s test -p "test_whatsapp_alpha_resume.py" -v
