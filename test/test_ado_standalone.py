@@ -34,5 +34,11 @@ class AdoStandaloneTest(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("requires ado-standalone branch", result.stderr)
 
+    def test_html_flags_and_group_are_explicit(self):
+        source = (ROOT / "scripts/matter-ado-standalone.sh").read_text()
+        self.assertIn("MATTER_WA_RICH_HTML=1 MATTER_WA_HTML_AUTOSEND=1 MATTER_WA_NATIVE_BUTTONS=1 MATTER_WA_MENU_LAB=1", source)
+        self.assertIn("MATTER_WA_BAILEYS_NORMAL=0 MATTER_WA_BAILEYS_MAINTENANCE=0", source)
+        self.assertIn("invalid explicit test group", source)
+
 if __name__ == "__main__":
     unittest.main()

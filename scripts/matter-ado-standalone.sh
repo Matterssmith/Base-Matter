@@ -28,8 +28,16 @@ main() {
     fail 'another runtime is active'; return 1
   fi
   export MATTER_ADO_STANDALONE=1 MATTER_WA_BAILEYS_PILOT=1 MATTER_WA_BAILEYS_NORMAL=0 MATTER_WA_BAILEYS_MAINTENANCE=0 MATTER_WA_SUPERVISED=0
-  export MATTER_WA_RICH_HTML=0 MATTER_WA_HTML_AUTOSEND=0 MATTER_WA_NATIVE_BUTTONS=0 MATTER_WA_MENU_LAB=0
-  unset MATTER_WA_BAILEYS_TEST_GROUP MATTER_WA_BAILEYS_PAIR_CODE MATTER_WA_RECOVERY_ROOT MATTER_WA_RUNNING_REVISION
+  # ADO is the explicit HTML test host. Keep read-only admission and allow
+  # at most one locally selected test group; never enable normal mode.
+  export MATTER_WA_RICH_HTML=1 MATTER_WA_HTML_AUTOSEND=1 MATTER_WA_NATIVE_BUTTONS=1 MATTER_WA_MENU_LAB=1
+  if [[ -n "${MATTER_WA_BAILEYS_TEST_GROUP:-}" ]]; then
+    [[ "$MATTER_WA_BAILEYS_TEST_GROUP" =~ ^[0-9-]{1,100}@g\.us$ ]] || { fail 'invalid explicit test group'; return 1; }
+    export MATTER_WA_BAILEYS_TEST_GROUP
+  else
+    unset MATTER_WA_BAILEYS_TEST_GROUP
+  fi
+  unset MATTER_WA_BAILEYS_PAIR_CODE MATTER_WA_RECOVERY_ROOT MATTER_WA_RUNNING_REVISION
   if [[ "$action" == --pilot-pair-code ]]; then export MATTER_WA_BAILEYS_PAIR_CODE=1; fi
   if [[ "$action" == --pilot-build ]]; then
     export CARGO_BUILD_JOBS=1 CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_RELEASE_DEBUG=0
