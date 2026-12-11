@@ -1,3 +1,7 @@
+## 2026-12-11 — ADO: diagnóstico de JID desde una segunda cuenta
+
+El propietario informa que no aparece MATTER_ADO_TEST_GROUP_JID. El diagnóstico previo exigía from_me=true, por lo que excluía la segunda cuenta. Solo en ado-standalone, descubrimiento explícito MATTER_ADO_DISCOVER_GROUP=1 acepta como disparador diagnóstico =/>status exacto y vivo desde cualquiera de las cuentas en un grupo válido rechazado; imprime únicamente el JID de grupo en consola, sin admitir comandos ni responder, y distingue destino no grupal sin mostrar JID privado. Se informa activación al iniciar. Se mantienen modo piloto, selección manual de grupo, verificación de identidad y política de autoridad. No se cambia SDK, sesiones, Vault ni alpha/idkbot. Compilación y prueba real pendientes. README revisados: 2/2 (secciones pertinentes). Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-11 — ADO: descubrimiento local del JID de pruebas
 
 El propietario desconoce el JID del grupo y el piloto recibe status pero deniega destino. Solo en ado-standalone se añade diagnóstico opt-in MATTER_ADO_DISCOVER_GROUP=1: imprime únicamente el JID de un grupo válido ante un =/>status exacto, vivo y enviado por la cuenta vinculada, cuando el destino se rechaza. No autoriza el grupo, no responde, no registra remitentes ni cambia permisos. Selección posterior explícita mediante MATTER_WA_BAILEYS_TEST_GROUP. Alpha/idkbot intactos. Compilación y prueba real pendientes. README revisados: 2/2 (secciones pertinentes). Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

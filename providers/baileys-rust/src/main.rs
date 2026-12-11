@@ -66,6 +66,12 @@ fn valid_test_group(jid: &str) -> bool {
     })
 }
 
+fn ado_group_discovery_enabled(normal: bool) -> bool {
+    !normal
+        && env::var("MATTER_ADO_STANDALONE").as_deref() == Ok("1")
+        && env::var("MATTER_ADO_DISCOVER_GROUP").as_deref() == Ok("1")
+}
+
 fn pilot_destination(raw: &str, from_me: bool, pn: &str, lid: Option<&str>, test_group: Option<&str>) -> Option<String> {
     if valid_test_group(raw) {
         return (test_group == Some(raw)).then(|| raw.to_owned());
@@ -1184,16 +1190,16 @@ async fn handle(
     };
     let Some(chat) = destination else {
         if status_probe { eprintln!("MATTER_BAILEYS_STATUS_ADMISSION=DESTINATION_REJECTED"); }
-        // Explicit local ADO discovery: only live, self-sent group status.
+        // Explicit local ADO discovery: exact live status from either account.
         // Never admit the command, disclose sender identity or reply to the group.
-        if !normal
-            && from_me
-            && valid_test_group(chat)
-            && env::var("MATTER_ADO_STANDALONE").as_deref() == Ok("1")
-            && env::var("MATTER_ADO_DISCOVER_GROUP").as_deref() == Ok("1")
+        if ado_group_discovery_enabled(normal)
             && message_text(&message).is_some_and(|text| text.trim() == "=/>status")
         {
-            eprintln!("MATTER_ADO_TEST_GROUP_JID={chat}");
+            if valid_test_group(chat) {
+                eprintln!("MATTER_ADO_TEST_GROUP_JID={chat}");
+            } else {
+                eprintln!("MATTER_ADO_DISCOVERY=NOT_A_GROUP");
+            }
         }
         return Ok(());
     };
@@ -2088,6 +2094,9 @@ async fn run() -> Result<u8> {
     }
     let config = Config::from_env()?;
     let normal = env::var("MATTER_WA_BAILEYS_NORMAL").as_deref() == Ok("1");
+    if ado_group_discovery_enabled(normal) && !check && !pair {
+        println!("MATTER_ADO_DISCOVERY=ENABLED");
+    }
     let test_group = match env::var("MATTER_WA_BAILEYS_TEST_GROUP") {
         Ok(value) if valid_test_group(&value) => Some(value),
         Err(env::VarError::NotPresent) => None,
