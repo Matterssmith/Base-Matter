@@ -5,6 +5,15 @@ set -Eeuo pipefail
 main() {
   local root selected="${MATTER_WA_PROVIDER-baileys}" action="run" launcher
   root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)" || return 1
+  if [[ "${1-}" == --standalone ]]; then
+    shift
+    bash "$root/scripts/matter-ado-standalone.sh" "$@"
+    return
+  fi
+  if [[ "$(git -C "$root" symbolic-ref --quiet --short HEAD || :)" == ado-standalone ]]; then
+    printf '%s\n' 'ADO: use --standalone explicitly' >&2
+    return 2
+  fi
   if [[ "${1-}" == --provider ]]; then
     if [[ $# -lt 2 ]]; then
       printf '%s\n' 'Falta el proveedor: rust o baileys' >&2

@@ -49,7 +49,14 @@ main() {
   else
     root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
   fi
-  if [[ "$(git -C "$root" symbolic-ref --quiet --short HEAD)" != "alpha" ]]; then
+  local branch standalone=0
+  branch="$(git -C "$root" symbolic-ref --quiet --short HEAD)"
+  if [[ "$branch" == ado-standalone && "${MATTER_ADO_STANDALONE:-0}" == 1 && "$(hostname -s)" == instabox-se ]]; then
+    if (( $# != 3 )) || [[ "${MATTER_WA_BAILEYS_LAUNCH:-0}" != 1 || "${MATTER_WA_BAILEYS_NORMAL:-0}" != 0 || "${MATTER_WA_BAILEYS_MAINTENANCE:-0}" != 0 || "${MATTER_WA_SUPERVISED:-0}" != 0 ]]; then
+      fail 'ADO requires isolated read-only Baileys without Vault or maintenance'; return 1
+    fi
+    standalone=1
+  elif [[ "$branch" != alpha ]]; then
     fail 'Only alpha branch is allowed'
     return 1
   fi
@@ -242,8 +249,11 @@ PY
   "$controller" --check
   if [[ "$baileys_pilot" == 1 ]]; then
     if [[ "$mode" == "--pair-code" ]]; then
-      if [[ "$vault_status" != ALPHA_VAULT=AUTHENTICATED_CONFIGURATION_ONLY ]]; then
+      if [[ "$vault_status" != ALPHA_VAULT=AUTHENTICATED_CONFIGURATION_ONLY && "$standalone" != 1 ]]; then
         fail 'Authenticated alpha Vault required for enrollment'; return 1
+      fi
+      if [[ "$standalone" == 1 ]]; then
+        printf '%s\n' 'ADO_PAIRING=LOCAL_PROVISIONED_OWNER_ONLY'
       fi
       export MATTER_WA_BAILEYS_PAIR_CODE=1
       MATTER_WA_BAILEYS_AUTH_DIR="$("$controller" --prepare-baileys-session)"

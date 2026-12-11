@@ -18,8 +18,15 @@ main() {
   if [[ $# != 1 ]]; then fail 'one explicit pilot action required'; return 1; fi
   local root target revision action="$1"
   root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
-  if [[ "$(git -C "$root" symbolic-ref --quiet --short HEAD)" != alpha ]]; then
-    fail 'alpha branch required'; return 1
+  local branch standalone=0
+  branch="$(git -C "$root" symbolic-ref --quiet --short HEAD)"
+  if [[ "$branch" == ado-standalone && "${MATTER_ADO_STANDALONE:-0}" == 1 && "$(hostname -s)" == instabox-se ]]; then
+    standalone=1
+  elif [[ "$branch" != alpha ]]; then
+    fail 'alpha branch required (ADO requires explicit isolated profile)'; return 1
+  fi
+  if [[ "$standalone" == 1 && "$action" == --run ]]; then
+    fail 'ADO permits only read-only resume'; return 1
   fi
   local lock="$root/providers/baileys-rust/Cargo.lock" untracked
   untracked="$(git -C "$root" ls-files --others --exclude-standard)"
@@ -90,7 +97,11 @@ main() {
       # Never inherit a recovery checkout or enable remote maintenance.
       unset MATTER_WA_RECOVERY_ROOT MATTER_WA_RUNNING_REVISION
       export MATTER_WA_SUPERVISED=0 MATTER_WA_BAILEYS_LAUNCH=1
-      bash "$root/scripts/whatsapp-alpha-existing.sh" "$mode" "$controller" "$provider" --vault-env /etc/base-matter/vault-alpha.env
+      if [[ "$standalone" == 1 ]]; then
+        MATTER_WA_BAILEYS_NORMAL=0 MATTER_WA_BAILEYS_MAINTENANCE=0 bash "$root/scripts/whatsapp-alpha-existing.sh" "$mode" "$controller" "$provider"
+      else
+        bash "$root/scripts/whatsapp-alpha-existing.sh" "$mode" "$controller" "$provider" --vault-env /etc/base-matter/vault-alpha.env
+      fi
       ;;
     *) fail 'unknown pilot action'; return 1 ;;
   esac
