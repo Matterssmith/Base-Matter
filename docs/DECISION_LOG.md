@@ -1,3 +1,7 @@
+## 2026-12-11 — ADO: descubrimiento local del JID de pruebas
+
+El propietario desconoce el JID del grupo y el piloto recibe status pero deniega destino. Solo en ado-standalone se añade diagnóstico opt-in MATTER_ADO_DISCOVER_GROUP=1: imprime únicamente el JID de un grupo válido ante un =/>status exacto, vivo y enviado por la cuenta vinculada, cuando el destino se rechaza. No autoriza el grupo, no responde, no registra remitentes ni cambia permisos. Selección posterior explícita mediante MATTER_WA_BAILEYS_TEST_GROUP. Alpha/idkbot intactos. Compilación y prueba real pendientes. README revisados: 2/2 (secciones pertinentes). Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-11 — ADO: habilitar pruebas HTML en piloto
 
 El propietario confirma conexión real CONNECTED_READONLY_SELF_CHAT sin Vault y solicita probar HTML del proveedor fijado. Solo en ado-standalone se activan HTML, autosend, botones y menu lab; se conserva piloto de solo lectura y se admite un grupo de prueba explícito mediante MATTER_WA_BAILEYS_TEST_GROUP con validación de JID. Sin grupo, solo chat propio. No se modifica SDK, autorización, identidad, sesiones, mantenimiento, Eval/Exec ni alpha/idkbot. El SDK puede aceptar el envío sin demostrar render. Pruebas reales HTML y CI de la nueva revisión pendientes. README revisados: 2/2 (secciones pertinentes). Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

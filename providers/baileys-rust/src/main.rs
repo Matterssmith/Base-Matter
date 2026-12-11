@@ -1184,6 +1184,17 @@ async fn handle(
     };
     let Some(chat) = destination else {
         if status_probe { eprintln!("MATTER_BAILEYS_STATUS_ADMISSION=DESTINATION_REJECTED"); }
+        // Explicit local ADO discovery: only live, self-sent group status.
+        // Never admit the command, disclose sender identity or reply to the group.
+        if !normal
+            && from_me
+            && valid_test_group(chat)
+            && env::var("MATTER_ADO_STANDALONE").as_deref() == Ok("1")
+            && env::var("MATTER_ADO_DISCOVER_GROUP").as_deref() == Ok("1")
+            && message_text(&message).is_some_and(|text| text.trim() == "=/>status")
+        {
+            eprintln!("MATTER_ADO_TEST_GROUP_JID={chat}");
+        }
         return Ok(());
     };
     let sender = if chat.ends_with("@g.us") {
