@@ -1,0 +1,60 @@
+# Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+name: Update release build and snapshot
+on:
+  push:
+    branches: [alpha]
+    paths:
+      - '.github/workflows/update-release-verification.yml'
+permissions:
+  contents: read
+concurrency:
+  group: update-release-alpha
+  cancel-in-progress: true
+jobs:
+  verified-release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CARGO_BUILD_JOBS: '2'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Select exact alpha revision locally
+        shell: bash
+        run: |
+          git switch -C alpha "$GITHUB_SHA"
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git diff --quiet HEAD --
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install protobuf compiler
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - name: Build through the actual maintenance entry point
+        run: bash scripts/matter-provider.sh --provider baileys --build-only
+      - name: Verify real release snapshot and Eval bundle without starting runtime
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          source scripts/matter-baileys-maintenance.sh
+          root="$(pwd -P)"
+          recovery="$(mktemp -d)"
+          trap 'rm -rf -- "$recovery"' EXIT
+          sha="$(git rev-parse HEAD)"
+          test "$sha" = "$GITHUB_SHA"
+          snapshot "$sha"
+          snapshot_valid "$recovery/$sha"
+          test -s "$recovery/$sha/eval/EVAL_CORE.json"
+          test -s "$recovery/$sha/eval/EVAL_SDK.json"
+          test "$(cat "$recovery/$sha/eval/BASE_SHA")" = "$sha"
+          (cd "$recovery/$sha/eval" && sha256sum --strict --check --status SHA256SUMS)
+          test "$(stage_result --stage "$sha" "$sha")" = "$sha"
+          test "$(stage_result --stage-report "$sha" "$sha")" = "$(printf '%s\n%s' "$sha" "$sha")"
+          printf '%s\n' invalid > "$recovery/$sha/revision"
+          if snapshot_valid "$recovery/$sha"; then
+            printf '%s\n' 'Tampered snapshot accepted' >&2
+            false
+          fi
+          printf '%s\n' "$sha" > "$recovery/$sha/revision"
+          snapshot_valid "$recovery/$sha"
+          printf 'MATTER_UPDATE_RELEASE_SNAPSHOT=VERIFIED\nBASE_SHA=%s\n' "$sha"
