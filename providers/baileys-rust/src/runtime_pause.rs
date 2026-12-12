@@ -42,7 +42,25 @@ pub fn hibernating(session: &Path) -> bool {
 }
 
 pub fn set_hibernation(session: &Path, enable: bool) -> Result<()> {
-    let path = hibernation_path(session)?;
+    set_private_marker(hibernation_path(session)?, enable)
+}
+
+fn stopped_path(session: &Path) -> Result<PathBuf> {
+    Ok(session.parent().ok_or_else(|| anyhow!("Missing private state"))?.join("runtime-stopped"))
+}
+
+pub fn stopped(session: &Path) -> bool {
+    match stopped_path(session) {
+        Ok(path) => !matches!(fs::symlink_metadata(path), Err(e) if e.kind() == ErrorKind::NotFound),
+        Err(_) => true,
+    }
+}
+
+pub fn set_stopped(session: &Path, enable: bool) -> Result<()> {
+    set_private_marker(stopped_path(session)?, enable)
+}
+
+fn set_private_marker(path: PathBuf, enable: bool) -> Result<()> {
     match fs::symlink_metadata(&path) {
         Ok(meta) => {
             if !meta.is_file() || meta.len() != 0 { bail!("Invalid hibernation marker"); }
@@ -67,7 +85,8 @@ pub fn set_hibernation(session: &Path, enable: bool) -> Result<()> {
 }
 
 pub fn state_label(session: &Path) -> &'static str {
-    if hibernating(session) { "Hibernando (HIBERNATE)" }
+    if stopped(session) { "Detenido (STOP) · control disponible" }
+    else if hibernating(session) { "Hibernando (HIBERNATE)" }
     else if paused(session) { "Suspendido (SUSPEND)" }
     else { "Activo (START)" }
 }
@@ -85,7 +104,7 @@ pub fn append_status_details(body: &str, details: &str, footer: &str) -> String 
 
 /// Fail closed on unreadable or suspicious state.
 pub fn paused(session: &Path) -> bool {
-    if hibernating(session) { return true; }
+    if stopped(session) || hibernating(session) { return true; }
     let Ok(path) = marker(session) else { return true; };
     match fs::symlink_metadata(path) {
         Err(error) if error.kind() == ErrorKind::NotFound => false,
@@ -164,6 +183,13 @@ mod tests {
         set(&session, false).unwrap();
         assert!(!paused(&session));
         set(&session, false).unwrap();
+        set_stopped(&session, true).unwrap();
+        assert!(paused(&session));
+        assert!(state_label(&session).contains("STOP"));
+        assert!(allows_command("=/>status"));
+        assert!(!allows_command("=/>ping"));
+        set_stopped(&session, false).unwrap();
+        assert!(!paused(&session));
         fs::remove_dir_all(dir).unwrap();
     }
 }

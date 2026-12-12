@@ -244,9 +244,25 @@ pub fn group_admin(sender: &str, participants: &[baileys_rs::types::GroupPartici
         if matches!(p.admin.as_deref(), Some("admin" | "superadmin")))
 }
 
+/// Permit only a recent, original, bare status query from the SDK's offline
+/// stream. The signer and controller still verify timestamp, HMAC and replay.
+pub fn recent_offline_status(message: &WaMessage, now_seconds: u64) -> bool {
+    if now_seconds == 0 || !message.message_timestamp.is_some_and(|ts| {
+        now_seconds.abs_diff(ts) <= 120
+    }) {
+        return false;
+    }
+    let Some(proto) = message.message.as_ref() else { return false; };
+    if crate::ui::response_content(proto).is_some() {
+        return false;
+    }
+    message_text(message).is_some_and(|text| matches!(text.trim(), "=/>status" | "=/>estado"))
+}
+
 /// Caller must use identity from authenticated live socket credentials and
 /// events from the decrypted receive stream, never external input.
-/// Offline/history, nontext, edited and opaque events are not commands.
+/// Only a recent original bare Status can be admitted from offline history.
+/// Other history, nontext, edited and opaque events are not commands.
 pub fn admit_text(
     config: &Config,
     message: &WaMessage,
@@ -309,7 +325,13 @@ pub fn admit_effective_text(
     replay: Option<&str>,
 ) -> Result<Option<SignedFrame>> {
     if is_offline {
-        return Ok(None);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|duration| duration.as_secs())
+            .unwrap_or(0);
+        if replay.is_some() || !recent_offline_status(message, now) {
+            return Ok(None);
+        }
     }
     let Some(pn) = canonical_user(session_pn).filter(|jid| jid.ends_with("@s.whatsapp.net")) else {
         return Ok(None);

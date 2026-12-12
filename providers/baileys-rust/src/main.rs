@@ -1166,8 +1166,11 @@ async fn handle(
     let status_probe = message_text(&message)
         .is_some_and(|text| runtime_pause::status_request(text) || text.trim() == "=/>start");
     if is_offline {
-        if status_probe { eprintln!("MATTER_BAILEYS_STATUS_ADMISSION=OFFLINE_HISTORY"); }
-        return Ok(());
+        if !normal || !matter_baileys_rust::admission::recent_offline_status(&message, unix_ms() / 1000) {
+            if status_probe { eprintln!("MATTER_BAILEYS_STATUS_ADMISSION=OFFLINE_HISTORY"); }
+            return Ok(());
+        }
+        println!("MATTER_BAILEYS_STATUS_ADMISSION=RECENT_OFFLINE_STATUS");
     }
     let creds = messages.socket.creds().await;
     let (pn, lid) = verify_identity(&creds, config)?;
@@ -1189,7 +1192,7 @@ async fn handle(
     let sender = if chat.ends_with("@g.us") {
         message.key.participant.as_deref().and_then(matter_baileys_rust::admission::canonical_user).unwrap_or_default()
     } else if from_me { lid.clone().unwrap_or_else(|| pn.clone()) } else { chat.clone() };
-    if normal && !runtime_pause::paused(&config.session_db) {
+    if normal && !is_offline && !runtime_pause::paused(&config.session_db) {
         diagnostics.capture_cache.observe(&chat, &message);
         // Observe incoming live messages before the Matter command filter.
         // The automatic path never archives source, personal data or links.
@@ -1232,7 +1235,7 @@ async fn handle(
         return Ok(());
     }
     let contextual_help = if replay.is_none() { response_help::lookup(&message, text, &chat) } else { None };
-    let Some(mut frame) = admit_effective_text(config, &message, false, &pn, lid.as_deref(),
+    let Some(mut frame) = admit_effective_text(config, &message, is_offline, &pn, lid.as_deref(),
         contextual_help.as_ref().map(|context| context.family), ui_probe_active, replay.as_deref())? else {
         if status_probe { eprintln!("MATTER_BAILEYS_STATUS_ADMISSION=FRAME_NOT_ADMITTED"); }
         return Ok(());
@@ -1328,29 +1331,34 @@ async fn handle(
             return Ok(());
         }
         let body = match action {
-            "stop" => "Stop\nEstado: Apagado solicitado\nConexión: se cerrará\nSesión: conservada\nReactivar: iniciar Matter desde el servidor.\nStop y stop full: Owner principal.",
+            "stop" => {
+                runtime_pause::set_stopped(&config.session_db, true)?;
+                runtime_pause::set(&config.session_db, true)?;
+                runtime_pause::set_hibernation(&config.session_db, false)?;
+                *diagnostics = RichDiagnostics::default();
+                "Stop\nEstado: Detenido (STOP)\nConexión de diagnóstico: conservada\nComandos normales: bloqueados\nStatus: disponible\nReactivar: =/>start\nStop y stop full: Owner principal."
+            }
             "suspend" => {
                 runtime_pause::set(&config.session_db, true)?;
                 runtime_pause::set_hibernation(&config.session_db, false)?;
-                "Suspend\nEstado: Suspendido\nConexión: conservada\nComandos: bloqueados\nReactivar: =/>start\nNota: =/>stop apaga por completo (Owner principal)."
+                runtime_pause::set_stopped(&config.session_db, false)?;
+                "Suspend\nEstado: Suspendido\nConexión: conservada\nComandos: bloqueados\nReactivar: =/>start"
             }
             "hibernate" => {
                 runtime_pause::set(&config.session_db, true)?;
                 runtime_pause::set_hibernation(&config.session_db, true)?;
+                runtime_pause::set_stopped(&config.session_db, false)?;
                 *diagnostics = RichDiagnostics::default();
                 "Hibernate\nEstado: Hibernando\nCaches de diagnóstico: liberadas\nConexión mínima: conservada\nReactivar: =/>start\nServidor: no suspendido"
             }
             _ => {
                 runtime_pause::set_hibernation(&config.session_db, false)?;
                 runtime_pause::set(&config.session_db, false)?;
+                runtime_pause::set_stopped(&config.session_db, false)?;
                 "Start\nEstado: Activo\nConexión: conservada\nComandos: permisos habituales"
             }
         };
-        let sent = timeout(Duration::from_secs(10), messages.send_message(&chat, AnyMessageContent::Text(body.into()), options)).await;
-        if action == "stop" {
-            if !matches!(sent, Ok(Ok(_))) { return Ok(()); }
-            *restart = 80;
-        }
+        let _ = timeout(Duration::from_secs(10), messages.send_message(&chat, AnyMessageContent::Text(body.into()), options)).await;
         println!("MATTER_BAILEYS_RUNTIME_ACTION={action}");
         return Ok(());
     }
@@ -1446,6 +1454,16 @@ async fn handle(
         Ok(ack) => ack,
         Err(error) => {
             let ipc_elapsed_on_error = ipc_started.elapsed().as_millis();
+            // A fresh, signed live bare Status can report only local runtime
+            // availability when the controller cannot supply the full report.
+            // Historical requests never fall back without its replay claim.
+            if full_status && !is_offline {
+                let body = format!("Status\nRuntime global: {}\nConexión WhatsApp: activa\nControlador / Vault: consulta completa no disponible\nRango y configuración: no verificados", runtime_pause::state_label(&config.session_db));
+                let options = MessageGenerationOptions { quoted: Some(Box::new(message.clone())), user_jid: creds.me.as_ref().map(|m| m.id.clone()), ..Default::default() };
+                let _ = timeout(Duration::from_secs(10), messages.send_message(&chat, AnyMessageContent::Text(body), options)).await;
+                eprintln!("MATTER_BAILEYS_STATUS_ADMISSION=LIMITED_LOCAL");
+                return Ok(());
+            }
             // No text fallback or status disclosure before Capture authorization.
             if frame.text.split_whitespace().next() == Some("=/>capture") || capture::is_status(&frame.text) {
                 if frame.text.split_whitespace().next() == Some("=/>capture")
