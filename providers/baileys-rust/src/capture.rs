@@ -562,19 +562,31 @@ pub fn prepare(chat: &str, message: &WaMessage, command: &str, cache: &Cache) ->
 
 // Return green only after the normalized static profile has been saved.
 // This never executes external code or merges unreviewed source into Matter.
+fn existing_capture_state(duplicate: bool, count: usize, automatic: bool) -> Option<State> {
+    if duplicate || (automatic && count >= LIMIT) {
+        Some(State::Notice)
+    } else if count >= LIMIT {
+        Some(State::Warning)
+    } else {
+        None
+    }
+}
+
 pub fn save(config: &Config, prepared: Prepared) -> Result<State> {
     let dir = directory(config)?;
     let records = load(&dir)?;
     let Prepared { original, quoted, code, source_scope, features, partial } = prepared;
-    let fingerprint_bytes = if features.iter().any(|f| f.starts_with("auto:")) {
+    let automatic = features.iter().any(|f| f.starts_with("auto:"));
+    let fingerprint_bytes = if automatic {
         serde_json::to_vec(&(&original, &quoted, &code, &features))?
     } else if source_scope.is_some() { serde_json::to_vec(&(&original, &quoted, &code, &source_scope))? }
     else { serde_json::to_vec(&(&original, &quoted, &code))? };
     let fingerprint = hex::encode(Sha256::digest(fingerprint_bytes));
-    if records.iter().any(|r| r.fingerprint == fingerprint) {
-        return Ok(State::Notice);
+    if let Some(state) = existing_capture_state(
+        records.iter().any(|r| r.fingerprint == fingerprint), records.len(), automatic,
+    ) {
+        return Ok(state);
     }
-    if records.len() >= LIMIT { return Ok(State::Warning); }
     let mut random = [0u8;8];
     rand::rngs::OsRng.fill_bytes(&mut random);
     let id = format!("CAP-{}", hex::encode_upper(random));
@@ -590,7 +602,9 @@ pub fn is_status(command: &str) -> bool {
 
 pub fn status_report(config: &Config, detailed: bool, suspended: bool) -> String {
     let records = directory(config).and_then(|dir| load(&dir));
-    let state = if suspended { "Suspendido (STOP)" } else if records.is_ok() { "Operativo" } else { "Almacenamiento no disponible" };
+    let state = if suspended { "Suspendido (STOP)" }
+        else if records.as_ref().is_ok_and(|items| items.len() >= LIMIT) { "Límite alcanzado · captura automática pausada" }
+        else if records.is_ok() { "Operativo" } else { "Almacenamiento no disponible" };
     let mut body = format!("Módulo: Capture\nEstado: {state}\nModo: Automático\nDetección: bots, menús, Rich y perfiles técnicos\nEjecución externa: deshabilitada");
     if detailed {
         if suspended { body.push_str("\nCaptura automática: pausada"); }
@@ -877,6 +891,16 @@ mod tests {
         assert!(!is_help("=/>capture list", false));
         assert!(CAPTURE_HELP.contains("grupos y privados"));
     }
+    #[test]
+    fn automatic_capacity_and_duplicates_never_react() {
+        assert_eq!(existing_capture_state(false, LIMIT - 1, true), None);
+        assert_eq!(existing_capture_state(true, 1, true), Some(State::Notice));
+        assert_eq!(existing_capture_state(false, LIMIT, true), Some(State::Notice));
+        assert_eq!(existing_capture_state(false, LIMIT, false), Some(State::Warning));
+        assert_eq!(existing_capture_state(true, LIMIT, false), Some(State::Notice));
+        assert_eq!(existing_capture_state(false, LIMIT, true).and_then(State::automatic_reaction), None);
+    }
+
     #[test]
     fn reaction_states_are_distinct() {
         assert_eq!(State::Detected.emoji(), "🔵");
