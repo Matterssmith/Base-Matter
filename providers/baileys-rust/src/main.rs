@@ -1991,7 +1991,7 @@ async fn handle(
                 if !rich_metadata::within_budget(&builder) { bail!("Rich budget exceeded"); }
                 response_help::send(
                     &trace, &chat, text, "HTML TEST", Duration::from_secs(20),
-                    messages.send_message(&chat, AnyMessageContent::Raw(rich_metadata::aura_presentation_message(&builder).ok_or_else(|| anyhow!("Invalid Aura presentation payload"))?), options),
+                    messages.send_ai_rich(&chat, &builder, options),
                 ).await
             }
             Some(HtmlProbe::Native) => {
@@ -2004,7 +2004,7 @@ async fn handle(
                 if !rich_metadata::within_budget(&builder) { bail!("Rich budget exceeded"); }
                 response_help::send(
                     &trace, &chat, text, "HTML NATIVO", Duration::from_secs(20),
-                    messages.send_message(&chat, AnyMessageContent::Raw(rich_metadata::aura_presentation_message(&builder).ok_or_else(|| anyhow!("Invalid Aura presentation payload"))?), options),
+                    messages.send_ai_rich(&chat, &builder, options),
                 ).await
             }
             None => {
@@ -2146,6 +2146,9 @@ async fn run() -> Result<u8> {
     if auth.creds != expected {
         bail!("Credential store changed during load");
     }
+    // Keep inbound ratchets durable until supervisor signal shutdown is validated.
+    auth.set_write_behind(false);
+    println!("MATTER_BAILEYS_SDK_VERSION=0.2.0; SIGNAL_PERSISTENCE=SYNC");
     let version = fetch_latest_wa_web_version(Some(10_000)).await;
     let socket_config = SocketConfig {
         version: version.version,
@@ -2488,10 +2491,20 @@ async fn run() -> Result<u8> {
             }
         }
     }.await;
-    worker.abort();
+    if !worker.is_finished() {
+        worker.abort();
+        let _ = worker.await;
+    }
     let _ = timeout(Duration::from_secs(10), messages.socket.end(None, None)).await;
+    let flushed = auth.flush().await;
+    if flushed.is_err() {
+        eprintln!("MATTER_BAILEYS_SIGNAL_FLUSH=FAILED");
+    } else {
+        println!("MATTER_BAILEYS_SIGNAL_FLUSH=OK");
+    }
     if let Some(job) = update_job { let _ = job.task.await; }
     if let Some(job) = developer_job { job.task.abort(); }
+    flushed?;
     result.map(|_| if restart_code == 80 { 0 } else { restart_code })
 }
 

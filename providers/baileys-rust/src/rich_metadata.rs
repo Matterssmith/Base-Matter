@@ -81,11 +81,15 @@ fn html_section(html: &str, url: Option<&str>) -> Value {
 /// Only presentation is configurable; identity stays outside this file.
 /// Never inherit the SDK's default external bot identity.
 pub fn html_builder(title: &str, footer: &str, html: &str, url: Option<&str>) -> AiRichBuilder {
-    AiRichBuilder::new()
+    let builder = AiRichBuilder::new()
         .bot_jid("")
+        .forwarded_context(false)
         .title(title)
-        .footer(footer)
-        .add_raw_section(html_section(html, url))
+        .footer(footer);
+    match url {
+        Some(url) => builder.add_native_html_section(html, url, Vec::new()),
+        None => builder.add_html_section(html, Vec::new()),
+    }
 }
 
 /// A fixed genuine text submessage, not a claim of HTML support.
@@ -327,6 +331,19 @@ mod tests {
         assert_eq!(rich.submessages[0].message_text.as_deref(), Some("Matter: alternativa textual de la prueba AIRich."));
         let payload: Value = serde_json::from_slice(rich.unified_response.as_ref().unwrap().data.as_ref().unwrap()).unwrap();
         assert_eq!(payload["sections"][0]["view_model"]["primitive"]["payload"], "<p>Hola</p>");
+    }
+
+    #[test]
+    fn sdk_html_has_readable_fallback_without_forged_forwarding() {
+        for url in [None, Some("https://example.com")] {
+            let builder = html_builder("Matter", "Test", "<p>Visible Matter</p>", url);
+            assert!(builder.to_plain_text().contains("Visible Matter"));
+            let message = builder.build_message();
+            let rich = message.bot_forwarded_message.as_ref().unwrap().message.as_ref().unwrap().rich_response_message.as_ref().unwrap();
+            assert!(rich.submessages.iter().any(|sub| sub.message_text.as_deref().is_some_and(|s| s.contains("Visible Matter"))));
+            assert!(rich.context_info.as_ref().is_none_or(|ctx| ctx.is_forwarded != Some(true)));
+            assert!(message.message_context_info.as_ref().unwrap().bot_metadata.as_ref().unwrap().invoker_jid.is_none());
+        }
     }
 
     #[test]

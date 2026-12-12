@@ -5,6 +5,9 @@ on:
     branches: [alpha]
     paths:
       - '.github/workflows/update-release-verification.yml'
+      - 'providers/baileys-rust/Cargo.toml'
+      - 'scripts/patch-baileys-socket.py'
+      - 'scripts/matter-baileys-sdk.sh'
 permissions:
   contents: read
 concurrency:
