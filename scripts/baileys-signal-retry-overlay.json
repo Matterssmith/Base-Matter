@@ -1,0 +1,22 @@
+[
+  {
+    "path": "src/Signal/libsignal.rs",
+    "blob": "40ae0100448886072dbe95f417c6134e2ecc12c9",
+    "pairs": [
+      [
+        "        let mut record = self.load_session(&addr).await.unwrap_or_default();\n        let state = SessionState::init_outgoing(\n            &self.auth.creds.signed_identity_key,\n            self.auth.creds.registration_id,\n            session,\n        )?;\n        record.promote_state(state);\n        self.store_session(&addr, &record).await?;\n        let _ = self.save_identity(&addr, &session.identity_key).await?;",
+        "        // Matter overlay: validate the new state first. Identity rotation\n        // invalidates the old record, so persist identity before the new session.\n        let state = SessionState::init_outgoing(\n            &self.auth.creds.signed_identity_key,\n            self.auth.creds.registration_id,\n            session,\n        )?;\n        let changed = self.save_identity(&addr, &session.identity_key).await?;\n        let mut record = if changed {\n            SessionRecord::default()\n        } else {\n            self.load_session(&addr).await.unwrap_or_default()\n        };\n        record.promote_state(state);\n        self.store_session(&addr, &record).await?;"
+      ]
+    ]
+  },
+  {
+    "path": "src/Socket/messages_recv.rs",
+    "blob": "565d8fa75562ab63abe48169bd39c6d8370cc87b",
+    "pairs": [
+      [
+        "    if let Some(bundle) = &job.bundle {\n        let _ = repo.inject_e2e_session(&job.participant, bundle).await;\n    } else {\n        if let Some(received_reg_id) = job.registration_id {\n            if let Some(info) = repo.get_session_info(&job.participant).await {\n                if info.registration_id != 0 && u64::from(info.registration_id) != received_reg_id {\n                    let _ = repo\n                        .delete_session(std::slice::from_ref(&job.participant))\n                        .await;\n                }\n            }\n        }\n        if !repo.validate_session(&job.participant).await.exists {\n            messages\n                .assert_sessions(std::slice::from_ref(&job.participant), true)\n                .await?;\n        }\n    }",
+        "    // Matter overlay: never encrypt against an absent session or silently\n    // accept a failed retry bundle. Use server prekeys for the same device.\n    let refresh = if let Some(bundle) = &job.bundle {\n        repo.inject_e2e_session(&job.participant, bundle).await.is_err()\n    } else {\n        let registration_changed = if let Some(received) = job.registration_id {\n            repo.get_session_info(&job.participant).await.is_some_and(|info| {\n                info.registration_id != 0 && u64::from(info.registration_id) != received\n            })\n        } else {\n            false\n        };\n        registration_changed\n    };\n    if refresh || !repo.validate_session(&job.participant).await.exists {\n        messages\n            .assert_sessions(std::slice::from_ref(&job.participant), true)\n            .await?;\n    }\n    if !repo.validate_session(&job.participant).await.exists {\n        return Err(crate::signal::SignalError::Protocol(\n            crate::signal::ProtocolError::NoOpenSession,\n        ).into());\n    }"
+      ]
+    ]
+  }
+]

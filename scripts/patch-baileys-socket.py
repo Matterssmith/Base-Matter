@@ -34,23 +34,49 @@ def main():
         expected = expected.replace(source, replacement, 1)
     if any(marker in expected for marker in ("build_pairing_qr_data", "qr: Some", "QR refs attempts ended")):
         raise SystemExit("QR code path remains")
-    path = root / REL
-    if path.is_symlink() or not path.is_file() or path.resolve() != path:
-        raise SystemExit("Unsafe SDK socket file")
-    if sys.argv[2] == "--apply":
-        if git("status", "--porcelain", "--untracked-files=all"):
-            raise SystemExit("SDK checkout must be clean before overlay")
-        path.write_bytes(expected.encode("utf-8"))
-    if sys.argv[2] == "--upgrade" and previous is not None and path.read_bytes() == previous:
-        if git("status", "--porcelain", "--untracked-files=all").decode().splitlines() != [" M " + REL]:
-            raise SystemExit("Unexpected SDK changes before upgrade")
-        path.write_bytes(expected.encode("utf-8"))
-    if path.read_bytes() != expected.encode("utf-8"):
-        raise SystemExit("SDK overlay mismatch")
+    # Existing installations have exactly the verified socket overlay. Add
+    # the pinned Signal and retry fixes only to pristine upstream files.
+    expected_files = {REL: (original, expected.encode("utf-8"))}
+    overlays = json.loads((pathlib.Path(__file__).resolve().parent / "baileys-signal-retry-overlay.json").read_text())
+    for overlay in overlays:
+        rel = overlay["path"]
+        raw = git("show", "HEAD:" + rel)
+        digest = hashlib.sha1(("blob %d" % len(raw)).encode() + b"\0" + raw).hexdigest()
+        if digest != overlay["blob"] or rel in expected_files:
+            raise SystemExit("Unexpected SDK retry source")
+        patched = raw.decode("utf-8")
+        for source, replacement in overlay["pairs"]:
+            if patched.count(source) != 1:
+                raise SystemExit("Retry overlay source mismatch")
+            patched = patched.replace(source, replacement, 1)
+        expected_files[rel] = (raw, patched.encode("utf-8"))
+    mode = sys.argv[2]
     status = git("status", "--porcelain", "--untracked-files=all").decode().splitlines()
-    if status != [" M " + REL]:
+    expected_status = {" M " + rel for rel in expected_files}
+    if mode == "--apply" and status:
+        raise SystemExit("SDK checkout must be clean before overlay")
+    if not set(status).issubset(expected_status):
+        raise SystemExit("Unexpected SDK changes")
+    pending = []
+    for rel, (raw, patched) in expected_files.items():
+        path = root / rel
+        if path.is_symlink() or not path.is_file() or path.resolve() != path:
+            raise SystemExit("Unsafe SDK overlay file")
+        actual = path.read_bytes()
+        if actual == patched:
+            continue
+        allowed = mode == "--apply" and actual == raw
+        if mode == "--upgrade":
+            allowed = (rel != REL and actual == raw) or (rel == REL and previous is not None and actual == previous)
+        if not allowed:
+            raise SystemExit("SDK overlay mismatch: " + rel)
+        pending.append((path, patched))
+    for path, patched in pending:
+        path.write_bytes(patched)
+    if set(git("status", "--porcelain", "--untracked-files=all").decode().splitlines()) != expected_status:
         raise SystemExit("Unexpected SDK changes")
     print("MATTER_BAILEYS_SDK=CODE_ONLY_OVERLAY_VERIFIED")
+    print("MATTER_BAILEYS_SIGNAL_RETRY_OVERLAY=VERIFIED")
 
 if __name__ == "__main__":
     main()
