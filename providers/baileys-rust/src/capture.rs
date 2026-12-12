@@ -1,4 +1,4 @@
-//! Matter Capture Engine: explicit, bounded private research; no code execution.
+//! Matter Capture Engine: private archival of code, Rich and useful menus; no code execution.
 //! Hecho por Lournyx Matterssmith [Lou-Nyx].
 //! Design reference: IDKBOT .ext, supplied 2026-12-07 (Go, not copied).
 use anyhow::{anyhow, bail, Result};
@@ -10,7 +10,6 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::{collections::{BTreeSet, VecDeque}, fs::{self, OpenOptions}, io::{Read, Write}, path::{Path, PathBuf}, time::{Duration, Instant}};
 
-const LIMIT: usize = 128;
 const MAX_CODE: usize = 8192;
 const MAX_RECORD: usize = 32768;
 const MAX_RICH: usize = 2 * 1024 * 1024;
@@ -179,7 +178,7 @@ fn record_summary(record: &Record) -> String {
     let labels = semantic_labels(record);
     let functions = if labels.is_empty() { "No identificada con los datos disponibles".into() }
         else { labels.iter().map(|(label, evidence)| format!("{label} · {evidence}")).collect::<Vec<_>>().join("\n") };
-    let kind = if record.code.is_some() { "Sí" } else { "No; solo perfil técnico" };
+    let kind = if record.code.is_some() { "Sí" } else { "No; Rich o menú útil" };
     format!("ID: {}\nNombre: {}\nFunciones detectadas:\n{functions}\nCódigo archivado: {kind}\nVerificación funcional: no realizada", record.id, record_title(record))
 }
 
@@ -203,9 +202,14 @@ fn code_features(code: &str) -> BTreeSet<String> {
 // The reply is the explicit archival request; default mode recognizes code
 // even if the sender did not format it as a fenced Markdown block.
 fn looks_like_code(code: &str) -> bool {
+    let code = if code.starts_with("```") {
+        let Some((_, body)) = code.split_once('\n') else { return false; };
+        let Some(body) = body.trim_end().strip_suffix("```") else { return false; };
+        body.trim()
+    } else { code };
+    if code.is_empty() { return false; }
     let lower = code.to_ascii_lowercase();
-    if code.starts_with("```") { return true; }
-    if lower.starts_with('<') && lower.contains('>') { return true; }
+    if lower.starts_with('<') && lower.as_bytes().get(1).is_some_and(|b| b.is_ascii_alphabetic() || *b == b'!') && lower.contains('>') { return true; }
     if (lower.starts_with('{') || lower.starts_with('[')) && serde_json::from_str::<Value>(code).is_ok() { return true; }
     if ["console.log(", "print(", "println!(", "fmt.print", "require(", "document.", "window.", "relaymessage(", "send_message(", "api::", "#include "].iter().any(|x| lower.contains(x)) { return true; }
     let declaration = ["fn ", "function ", "const ", "let ", "var ", "def ", "func ", "class ", "package ", "import ", "export ", "async ", "pub ", "impl ", "return ", "using ", "select ", "cargo ", "npm "].iter().any(|prefix| lower.lines().any(|line| line.trim_start().starts_with(prefix)));
@@ -252,12 +256,12 @@ fn valid_id(id: &str) -> bool {
 }
 fn load(dir: &Path) -> Result<Vec<Record>> {
     let mut out = Vec::new();
+    let mut obsolete = Vec::new();
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let name = entry.file_name();
         let Some(name) = name.to_str().and_then(|s| s.strip_suffix(".json")) else { continue; };
         if !valid_id(name) { continue; }
-        if out.len() >= LIMIT { bail!("Record limit"); }
         let meta = fs::symlink_metadata(entry.path())?;
         if !meta.is_file() || meta.len() > MAX_RECORD as u64 { bail!("Unsafe record"); }
         #[cfg(unix)] {
@@ -269,13 +273,27 @@ fn load(dir: &Path) -> Result<Vec<Record>> {
         if data.len() > MAX_RECORD { bail!("Record too large"); }
         let r: Record = serde_json::from_slice(&data)?;
         if r.id != name || r.version != 1 { bail!("Invalid record"); }
-        out.push(r);
+        if retained_record(&r) { out.push(r); } else { obsolete.push(entry.path()); }
     }
+    // Validate every candidate before removing obsolete CAP records. Preserve
+    // source, Rich and useful menus; never delete unknown or unsafe files.
+    for path in obsolete { fs::remove_file(path)?; }
     out.sort_by(|a,b| a.id.cmp(&b.id));
     Ok(out)
 }
 
+pub fn prune_profiles(config: &Config) -> Result<()> {
+    load(&directory(config)?).map(|_| ())
+}
+
+fn retained_record(r: &Record) -> bool {
+    r.code.is_some() || r.original.is_some() || r.quoted.is_some()
+        || r.features.contains("richResponseMessage")
+        || useful_menu(&r.features)
+}
+
 fn store(dir: &Path, record: &Record) -> Result<()> {
+    if !retained_record(record) { bail!("No useful capture"); }
     let bytes = serde_json::to_vec(record)?;
     if bytes.len() > MAX_RECORD { bail!("Record too large"); }
     let mut options = OpenOptions::new();
@@ -336,8 +354,8 @@ impl State {
     }
 }
 
-// Automatic observations keep only bounded, non-executable metadata.
-// Menu listings are not source code. Never download their links or invoke commands.
+// Menu listings are not source code. Archive only positive technical signals;
+// never download menu links or invoke commands.
 const MAX_MENU_TEXT: usize = 128 * 1024;
 const SAFE_COMMANDS: &str = "menu help h ayuda ping p pong status estado info infobot botinfo bots sockets lang language setlang setprefix prefix setmenu setstyle setbanner setbotname setname setcurrency currency profile perfil me level lvl rank welcome bienvenida bye despedida setwelcome setbye testwelcome testbye group grupo open abrir close cerrar kick sacar add invite promote demote warn unwarn mute unmute delete link revoke poll encuesta antilink antispam antiraid antimedia antitoxic onlyadmin tagall hidetag tag all todos admin admins infogroup infogrupo groupname groupdesc setgpp gstatus swgc tempmsg event evento fondo wallpaper setwallpaper setfondo daily weekly monthly work trabajar balance bank saldo deposit withdraw transfer inventory inventario adventure hunt mine gacha roll claim harem trade sell buy charinfo animeinfo sticker s brat emojimix toimg stickerpack stickerly image imagen hd upscale ocr pdf compress audio video shazam lyrics letra search yts ytsearch tiktoksearch spotifysearch pinterest githubsearch npmjs weather clima tiempo horario calcular cal suma resta multiplicar division chess ajedrez tictactoe hangman ahorcado rps ppt gameboy nes sega arcade mario tetris geometrydash ship top chiste chistes meme chat chatgpt gpt ia gemini deepseek claude grok code pairingcode serbot qr logout restart reload update filecheck locate system sys radar vitals report bug sug sandbox test eval setrole roles role setprimary delprimary resetprimary setbio setbirth setgenre setdesc marry divorce hug kiss wave smile laugh clap dance coffee";
 
@@ -390,6 +408,20 @@ fn menu_features(text: &str) -> Option<BTreeSet<String>> {
     Some(names)
 }
 
+// A menu is useful when it advertises a relevant capability beyond basic
+// commands. Fixed allowlist: do not fetch external catalogs or store their URLs.
+fn useful_menu(features: &BTreeSet<String>) -> bool {
+    features.contains("auto:menu") && [
+        "gstatus", "swgc", "wallpaper", "fondo", "setwallpaper", "setfondo",
+        "tempmsg", "event", "evento", "setprimary", "resetprimary",
+        "setmenu", "setstyle", "setbanner", "setlang", "setcurrency",
+        "antiraid", "antimedia", "antitoxic", "antispam", "antilink",
+        "poll", "encuesta", "pairingcode", "serbot", "setwelcome", "setbye",
+        "ocr", "compress", "stickerpack", "inventory", "inventario",
+        "gacha", "harem", "trade", "charinfo", "gameboy", "nes", "sega"
+    ].iter().any(|cmd| features.contains(&format!("cmd:{cmd}")))
+}
+
 // The pinned SDK classifies message-id formats, not hardware or verified OS.
 // Only fixed labels are retained in anonymous technical profiles.
 fn client_format(id: Option<&str>) -> &'static str {
@@ -440,22 +472,13 @@ impl BotObservations {
         let text = proto.conversation.as_deref().or_else(|| proto.extended_text_message.as_ref().and_then(|e| e.text.as_deref()));
         if text.is_some_and(|t| t.trim_start().starts_with("=/>")) { return None; }
         let known = self.known(chat, sender);
-        let technical = prepare_auto(message);
+        let technical = prepare_auto(chat, message);
         let catalog = technical.as_ref().is_some_and(|p| p.features.contains("auto:menu"));
         if bot_marker || catalog { self.remember(chat, sender); }
         let candidate = bot_marker || catalog || known;
-        let mut prepared = match technical {
-            Some(p) => p,
-            // Sender history is attribution only, never permission to capture
-            // another message. Require a bot marker on THIS event and a
-            // structured interactive payload, not ordinary text or media.
-            None if bot_marker && (proto.interactive_message.is_some()
-                || proto.buttons_message.is_some() || proto.list_message.is_some()) => {
-                let features = bot_message_features(proto)?;
-                Prepared { original: None, quoted: None, code: None, source_scope: None, features, partial: false }
-            }
-            None => return None,
-        };
+        // Generic bot profiles, ordinary media, and sender history alone
+        // never qualify for archival.
+        let mut prepared = technical?;
         if candidate {
             prepared.features.insert("origin:bot-signal".into());
             // Never classify ordinary messages solely because their ID looks like Web.
@@ -466,6 +489,7 @@ impl BotObservations {
     }
 }
 
+#[cfg(test)]
 fn bot_message_features(m: &Message) -> Option<BTreeSet<String>> {
     if restricted(m) { return None; }
     let kind = if m.conversation.is_some() || m.extended_text_message.is_some() { "message:text" }
@@ -481,7 +505,7 @@ fn bot_message_features(m: &Message) -> Option<BTreeSet<String>> {
     Some(["auto:bot-output".to_owned(), kind.to_owned()].into_iter().collect())
 }
 
-pub fn prepare_auto(message: &WaMessage) -> Option<Prepared> {
+pub fn prepare_auto(chat: &str, message: &WaMessage) -> Option<Prepared> {
     let m = message.message.as_ref()?;
     if restricted(m) { return None; }
     if let Some(s) = shape(m) {
@@ -492,15 +516,16 @@ pub fn prepare_auto(message: &WaMessage) -> Option<Prepared> {
     }
     let text = m.conversation.as_deref().or_else(|| m.extended_text_message.as_ref().and_then(|e| e.text.as_deref()))?;
     if text.trim_start().starts_with("=/>") { return None; }
-    let features = if let Some(features) = menu_features(text) { features }
-    else {
-        let code = code_from_quote(m).ok()?;
-        let mut features = code_features(&code);
-        if features.is_empty() { features.insert("code:syntax".into()); }
-        features.insert("auto:code".into());
-        features
-    };
-    Some(Prepared { original: None, quoted: None, code: None, source_scope: None, features, partial: false })
+    if let Some(features) = menu_features(text) {
+        if !useful_menu(&features) { return None; }
+        return Some(Prepared { original: None, quoted: None, code: None, source_scope: None, features, partial: false });
+    }
+    let code = code_from_quote(m).ok()?;
+    if chat.is_empty() { return None; }
+    let mut features = code_features(&code);
+    if features.is_empty() { features.insert("code:syntax".into()); }
+    features.insert("auto:code".into());
+    Some(Prepared { original: None, quoted: None, code: Some(code), source_scope: Some(source_scope(chat)), features, partial: false })
 }
 
 pub fn is_capture(command: &str) -> bool {
@@ -522,7 +547,7 @@ pub fn is_help(command: &str, quoted: bool) -> bool {
     }
 }
 
-const CAPTURE_HELP: &str = "Modo: Automático, reacciones silenciosas\n=/>status capture — estado\n=/>capture — ayuda o captura al responder\n=/>capture code — responder a código autorizado\n=/>capture list [página] — nombres y registros\n=/>capture search PALABRAS — buscar funciones\n=/>capture analyze [CAP-ID] — análisis\n=/>capture compare [CAP-ID CAP-ID] — similitud\n=/>capture info CAP-ID — metadatos\n=/>capture test CAP-ID — prueba estática\n=/>capture show CAP-ID — descripción de funciones\n=/>capture source CAP-ID [página] — fuente autorizada del mismo chat (Owner principal)\n=/>capture delete CAP-ID — borrar (Owner principal)\nConsultas: grupos y privados; solo source muestra fuente.";
+const CAPTURE_HELP: &str = "Modo: Automático · código, Rich y menús útiles · sin límite fijo de registros\n=/>status capture — estado\n=/>capture — ayuda o captura al responder\n=/>capture code — responder a código autorizado\n=/>capture list [página] — nombres y registros\n=/>capture search PALABRAS — buscar funciones\n=/>capture analyze [CAP-ID] — análisis\n=/>capture compare [CAP-ID CAP-ID] — similitud\n=/>capture info CAP-ID — metadatos\n=/>capture test CAP-ID — prueba estática\n=/>capture show CAP-ID — descripción de funciones\n=/>capture source CAP-ID [página] — fuente autorizada del mismo chat (Owner principal)\n=/>capture delete CAP-ID — borrar (Owner principal)\nConsultas: grupos y privados; solo source muestra fuente.";
 
 pub struct Prepared {
     original: Option<Shape>,
@@ -562,36 +587,36 @@ pub fn prepare(chat: &str, message: &WaMessage, command: &str, cache: &Cache) ->
 
 // Return green only after the normalized static profile has been saved.
 // This never executes external code or merges unreviewed source into Matter.
-fn existing_capture_state(duplicate: bool, count: usize, automatic: bool) -> Option<State> {
-    if duplicate || (automatic && count >= LIMIT) {
-        Some(State::Notice)
-    } else if count >= LIMIT {
-        Some(State::Warning)
-    } else {
-        None
-    }
-}
-
 pub fn save(config: &Config, prepared: Prepared) -> Result<State> {
     let dir = directory(config)?;
-    let records = load(&dir)?;
+    save_in(&dir, prepared)
+}
+
+fn save_in(dir: &Path, prepared: Prepared) -> Result<State> {
+    let records = load(dir)?;
     let Prepared { original, quoted, code, source_scope, features, partial } = prepared;
-    let automatic = features.iter().any(|f| f.starts_with("auto:"));
-    let fingerprint_bytes = if automatic {
-        serde_json::to_vec(&(&original, &quoted, &code, &features))?
-    } else if source_scope.is_some() { serde_json::to_vec(&(&original, &quoted, &code, &source_scope))? }
-    else { serde_json::to_vec(&(&original, &quoted, &code))? };
+    let fingerprint_bytes = if let Some(source) = code.as_deref() {
+        let scope = source_scope.as_deref().ok_or_else(|| anyhow!("Missing source scope"))?;
+        if records.iter().any(|r| r.code.as_deref() == Some(source) && r.source_scope.as_deref() == Some(scope)) {
+            return Ok(State::Notice);
+        }
+        serde_json::to_vec(&(source, scope))?
+    } else if features.iter().any(|f| f.starts_with("auto:")) {
+        // Same technical evidence should not create another record solely
+        // because sender attribution or client format changed.
+        let technical: BTreeSet<_> = features.iter().filter(|f| !f.starts_with("client-format:") && !f.starts_with("origin:")).cloned().collect();
+        if records.iter().any(|r| r.code.is_none() && r.original == original && r.quoted == quoted && r.features.iter().filter(|f| !f.starts_with("client-format:") && !f.starts_with("origin:")).cloned().collect::<BTreeSet<_>>() == technical) {
+            return Ok(State::Notice);
+        }
+        serde_json::to_vec(&(&original, &quoted, &technical))?
+    } else { serde_json::to_vec(&(&original, &quoted, &code))? };
     let fingerprint = hex::encode(Sha256::digest(fingerprint_bytes));
-    if let Some(state) = existing_capture_state(
-        records.iter().any(|r| r.fingerprint == fingerprint), records.len(), automatic,
-    ) {
-        return Ok(state);
-    }
+    if records.iter().any(|r| r.fingerprint == fingerprint) { return Ok(State::Notice); }
     let mut random = [0u8;8];
     rand::rngs::OsRng.fill_bytes(&mut random);
     let id = format!("CAP-{}", hex::encode_upper(random));
     let r = Record { version: 1, id, fingerprint, original, quoted, code, source_scope, features };
-    store(&dir, &r)?;
+    store(dir, &r)?;
     Ok(if partial { State::Warning } else { State::Saved })
 }
 
@@ -603,17 +628,16 @@ pub fn is_status(command: &str) -> bool {
 pub fn status_report(config: &Config, detailed: bool, suspended: bool) -> String {
     let records = directory(config).and_then(|dir| load(&dir));
     let state = if suspended { "Suspendido (STOP)" }
-        else if records.as_ref().is_ok_and(|items| items.len() >= LIMIT) { "Límite alcanzado · captura automática pausada" }
         else if records.is_ok() { "Operativo" } else { "Almacenamiento no disponible" };
-    let mut body = format!("Módulo: Capture\nEstado: {state}\nModo: Automático\nDetección: bots, menús, Rich y perfiles técnicos\nEjecución externa: deshabilitada");
+    let mut body = format!("Módulo: Capture\nEstado: {state}\nModo: Automático\nDetección: código, Rich y menús útiles\nEjecución externa: deshabilitada");
     if detailed {
         if suspended { body.push_str("\nCaptura automática: pausada"); }
         if let Ok(records) = records {
             let automatic = records.iter().filter(|r| r.features.iter().any(|f| f.starts_with("auto:"))).count();
-            let count = |label: &str| records.iter().filter(|r| r.features.contains(label)).count();
-            body.push_str(&format!("\nRegistros: {}/{}\nAutomáticos: {automatic}\nMenús: {}\nRich: {}\nCódigo: {}\nSalidas de bots: {}\nFormatos estimados: Web {} / Android {} / iOS {} / Desktop {} / Desconocido {}\nCache estructural: 120 / 15 min",
-                records.len(), LIMIT, count("auto:menu"), count("auto:rich"), count("auto:code"), count("auto:bot-output"),
-                count("client-format:web"), count("client-format:android"), count("client-format:ios"), count("client-format:desktop"), count("client-format:unknown")));
+            let menus = records.iter().filter(|r| useful_menu(&r.features)).count();
+            let rich = records.iter().filter(|r| r.original.is_some() || r.quoted.is_some() || r.features.contains("richResponseMessage")).count();
+            let code = records.iter().filter(|r| r.code.is_some()).count();
+            body.push_str(&format!("\nRegistros: {} (sin límite fijo)\nAutomáticos: {automatic}\nMenús útiles: {menus}\nRich: {rich}\nCódigo: {code}\nPerfiles genéricos: 0", records.len()));
         }
         body.push_str("\nAlmacenamiento: privado local");
     }
@@ -624,7 +648,7 @@ pub fn query_error_reason(error: &anyhow::Error) -> &'static str {
     match error.to_string().as_str() {
         "Unknown capture" => "Registro CAP no encontrado",
         "Invalid capture command" => "Comando de consulta inválido",
-        "No archived source" => "El registro contiene un perfil técnico, no código fuente",
+        "No archived source" => "El registro contiene Rich o un menú útil, no código fuente",
         "Source scope mismatch" => "Fuente de otro chat o registro antiguo; vuelve a capturar en este chat",
         "Invalid capture page" => "Página fuera de rango",
         "Source safety check" => "La fuente no pasó la revisión de contenido",
@@ -655,7 +679,7 @@ fn source_scope(chat: &str) -> String {
 fn page_number(value: Option<&&str>) -> Result<usize> {
     match value {
         None => Ok(1),
-        Some(value) => value.parse::<usize>().ok().filter(|n| (1..=128).contains(n)).ok_or_else(|| anyhow!("Invalid capture page")),
+        Some(value) => value.parse::<usize>().ok().filter(|n| *n > 0).ok_or_else(|| anyhow!("Invalid capture page")),
     }
 }
 
@@ -709,7 +733,7 @@ pub fn run_query(config: &Config, chat: &str, command: &str) -> Result<String> {
             let pages = records.len().div_ceil(16).max(1);
             if page > pages { bail!("Invalid capture page"); }
             let ids = records.iter().skip((page-1)*16).take(16).map(|r| {
-                format!("{} · {}\n{}", r.id, if r.code.is_some() { "Código" } else { "Perfil" }, record_title(r))
+                format!("{} · {}\n{}", r.id, if r.code.is_some() { "Código" } else if useful_menu(&r.features) { "Menú útil" } else { "Rich" }, record_title(r))
             }).collect::<Vec<_>>().join("\n");
             Ok(format!("Registros: {}\nPágina: {page}/{pages}\n{}\nContenido no mostrado.", records.len(), if ids.is_empty() { "Sin registros" } else { &ids }))
         }
@@ -789,7 +813,7 @@ mod tests {
         assert!(bots.prepare("chat", "sender", &message).is_none());
         let menu = WaMessage {
             key: message.key.clone(),
-            message: Some(Message { conversation: Some("Menú\n.ping\n.help".into()), ..Default::default() }),
+            message: Some(Message { conversation: Some("Menú\n.gstatus\n.wallpaper".into()), ..Default::default() }),
             ..Default::default()
         };
         let profile = bots.prepare("chat", "sender", &menu).unwrap();
@@ -819,8 +843,8 @@ mod tests {
             ..Default::default()
         };
         let mut bots = BotObservations::default();
-        assert!(bots.prepare("chat", "sender", &text("Menú\n.ping\n.help")).is_some());
-        for body in ["hola", "buenas tardes", ".ping", "gracias", "=/>status"] {
+        assert!(bots.prepare("chat", "sender", &text("Menú\n.gstatus\n.wallpaper")).is_some());
+        for body in ["hola", "buenas tardes", ".ping", "gracias", "=/>status", "Menú\n.ping\n.help", "```text\nhola\n```", "const token = 'x';"] {
             assert!(bots.prepare("chat", "sender", &text(body)).is_none());
         }
         let media = WaMessage {
@@ -829,7 +853,12 @@ mod tests {
         };
         assert!(bots.prepare("chat", "sender", &media).is_none());
         assert!(bots.prepare("chat", "other", &text("hola")).is_none());
-        assert!(bots.prepare("chat", "sender", &text("Menú\n.ping\n.help")).is_some());
+        let p = bots.prepare("chat", "sender", &text("const x = 1;")).unwrap();
+        assert_eq!(p.code.as_deref(), Some("const x = 1;"));
+        assert_eq!(p.source_scope, Some(source_scope("chat")));
+        assert!(prepare_auto("chat", &text("Menú\n.ping\n.help")).is_none());
+        assert!(prepare_auto("chat", &text("Menú\n.gstatus\n.wallpaper")).is_some());
+        assert!(bots.prepare("chat", "sender", &text("Menú\n.gstatus\n.wallpaper")).is_some());
     }
 
     #[test]
@@ -878,7 +907,7 @@ mod tests {
         record.source_scope = None;
         assert!(source_view(&record, "group-a", 1).is_err());
         record.code = None;
-        assert_eq!(query_error_reason(&source_view(&record, "group-a", 1).unwrap_err()), "El registro contiene un perfil técnico, no código fuente");
+        assert_eq!(query_error_reason(&source_view(&record, "group-a", 1).unwrap_err()), "El registro contiene Rich o un menú útil, no código fuente");
         assert_eq!(page_number(None).unwrap(), 1);
         assert!(page_number(Some(&"0")).is_err());
     }
@@ -892,13 +921,45 @@ mod tests {
         assert!(CAPTURE_HELP.contains("grupos y privados"));
     }
     #[test]
-    fn automatic_capacity_and_duplicates_never_react() {
-        assert_eq!(existing_capture_state(false, LIMIT - 1, true), None);
-        assert_eq!(existing_capture_state(true, 1, true), Some(State::Notice));
-        assert_eq!(existing_capture_state(false, LIMIT, true), Some(State::Notice));
-        assert_eq!(existing_capture_state(false, LIMIT, false), Some(State::Warning));
-        assert_eq!(existing_capture_state(true, LIMIT, false), Some(State::Notice));
-        assert_eq!(existing_capture_state(false, LIMIT, true).and_then(State::automatic_reaction), None);
+    #[cfg(unix)]
+    fn archive_has_no_record_ceiling_and_prunes_only_obsolete_profiles() {
+        let dir = std::env::temp_dir().join(format!("matter-capture-test-{}", rand::random::<u64>()));
+        fs::create_dir(&dir).unwrap();
+        let legacy = |n: usize, features: BTreeSet<String>| Record {
+            version: 1, id: format!("CAP-{n:016X}"), fingerprint: format!("legacy-{n}"),
+            original: None, quoted: None, code: None, source_scope: None, features,
+        };
+        let obsolete = legacy(1, ["auto:bot-output".into()].into_iter().collect());
+        let obsolete_code_metadata = legacy(2, ["auto:code".into()].into_iter().collect());
+        let basic_menu = legacy(3, ["auto:menu".into(), "cmd:ping".into()].into_iter().collect());
+        for record in [&obsolete, &obsolete_code_metadata, &basic_menu] {
+            use std::os::unix::fs::OpenOptionsExt;
+            let mut f = OpenOptions::new().write(true).create_new(true).mode(0o600).open(dir.join(format!("{}.json", record.id))).unwrap();
+            f.write_all(&serde_json::to_vec(record).unwrap()).unwrap();
+        }
+        let menu = legacy(4, ["auto:menu".into(), "cmd:gstatus".into()].into_iter().collect());
+        let rich = legacy(5, ["auto:rich".into(), "richResponseMessage".into()].into_iter().collect());
+        store(&dir, &menu).unwrap();
+        store(&dir, &rich).unwrap();
+        let text = |body: String| WaMessage { message: Some(Message { conversation: Some(body), ..Default::default() }), ..Default::default() };
+        for n in 0..140 {
+            let p = prepare_auto("chat-a", &text(format!("const x = {n};"))).unwrap();
+            assert_eq!(save_in(&dir, p).unwrap(), State::Saved);
+        }
+        let p = prepare_auto("chat-a", &text("const x = 0;".into())).unwrap();
+        assert_eq!(save_in(&dir, p).unwrap(), State::Notice);
+        let p = prepare_auto("chat-b", &text("const x = 0;".into())).unwrap();
+        assert_eq!(save_in(&dir, p).unwrap(), State::Saved);
+        let records = load(&dir).unwrap();
+        assert_eq!(records.len(), 143);
+        assert_eq!(records.iter().filter(|r| r.code.is_some()).count(), 141);
+        assert!(records.iter().any(|r| r.id == menu.id));
+        assert!(records.iter().any(|r| r.id == rich.id));
+        assert!(!dir.join(format!("{}.json", obsolete.id)).exists());
+        assert!(!dir.join(format!("{}.json", obsolete_code_metadata.id)).exists());
+        assert!(!dir.join(format!("{}.json", basic_menu.id)).exists());
+        assert_eq!(page_number(Some(&"129")).unwrap(), 129);
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

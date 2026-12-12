@@ -1195,12 +1195,12 @@ async fn handle(
     if normal && !is_offline && !runtime_pause::paused(&config.session_db) {
         diagnostics.capture_cache.observe(&chat, &message);
         // Observe incoming live messages before the Matter command filter.
-        // The automatic path never archives source, personal data or links.
+        // Archive recognized source with chat scope, Rich structure and useful menus; never fetch links or execute code.
         if !from_me && !activation_pending {
             if let Some(prepared) = diagnostics.capture_bots.prepare(&chat, &sender, &message) {
                 if let Some(key) = reaction_target(&message, &chat) {
                     // Deduplicate before sending any reaction. A repeated
-                    // technical profile is a silent no-op, never a pink alert.
+                    // capture is a silent no-op, never a pink alert.
                     let state = capture::save(config, prepared).unwrap_or(capture::State::Error);
                     if let Some(emoji) = state.automatic_reaction() {
                         let detected = timeout(Duration::from_secs(2), send_alert_reaction(messages, &chat, &key, capture::State::Detected.emoji(), None)).await.unwrap_or(false);
@@ -2128,6 +2128,9 @@ async fn run() -> Result<u8> {
     let _shared = SessionLease::acquire(&config.session_db)?;
     let _own = SessionLease::acquire(&auth_db)?;
     let expected = read_existing(&auth_dir, &config)?;
+    if normal && capture::prune_profiles(&config).is_err() {
+        eprintln!("MATTER_CAPTURE_MIGRATION=STORAGE_UNAVAILABLE");
+    }
     matter_baileys_rust::session::snapshot_auth(&auth_dir)?;
     println!("MATTER_BAILEYS_AUTH_SNAPSHOT=VERIFIED_PRIVATE");
     timeout(Duration::from_secs(3), TcpStream::connect(config.bridge_addr)).await??;
