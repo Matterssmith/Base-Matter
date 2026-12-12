@@ -1,3 +1,7 @@
+## 2026-12-12 — Capture automático: eliminar reacciones a conversación y duplicados
+
+El propietario reporta círculo rosa en cualquier mensaje. Causa en código: la memoria de 15 minutos del remitente que publica un menú admitía posteriormente cualquier texto o medio; los perfiles duplicados devolvían Notice morado tras una reacción azul. La memoria solo atribuye perfiles técnicos que ya califican de forma independiente; el fallback exige evidencia bot en el evento actual y payload interactivo estructurado. Texto/medios normales no califican por remitente conocido. Se guarda/deduplica antes de reaccionar; Notice automático es silencioso incluso para menús repetidos. Se conservan captura manual, reacciones de consultas explícitas, registros previos, seguridad y permisos. Regresiones de conversación, medios y silencio de duplicados añadidas. README revisados: 2/2. CI y comprobación real pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-12 — Regresión de admisión Status offline
 
 Se añade prueba determinista de Status/Estado recientes y rechazo de timestamps ausentes o fuera de 120 segundos, reloj inválido, Start, Stop, Stop full, Eval, Exec, Update y variantes no autorizadas de Status histórico. No modifica runtime ni amplía permisos respecto de la revisión anterior. CI y ejecución real pendientes. README revisados: 2/2 (sin cambios adicionales). Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

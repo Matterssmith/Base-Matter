@@ -1199,10 +1199,14 @@ async fn handle(
         if !from_me && !activation_pending {
             if let Some(prepared) = diagnostics.capture_bots.prepare(&chat, &sender, &message) {
                 if let Some(key) = reaction_target(&message, &chat) {
-                    let detected = timeout(Duration::from_secs(2), send_alert_reaction(messages, &chat, &key, capture::State::Detected.emoji(), None)).await.unwrap_or(false);
+                    // Deduplicate before sending any reaction. A repeated
+                    // technical profile is a silent no-op, never a pink alert.
                     let state = capture::save(config, prepared).unwrap_or(capture::State::Error);
-                    let final_reaction = timeout(Duration::from_secs(2), send_alert_reaction(messages, &chat, &key, state.emoji(), None)).await.unwrap_or(false);
-                    println!("MATTER_CAPTURE_AUTO_STATE={state:?}; DETECTED_SDK={detected}; FINAL_SDK={final_reaction}");
+                    if let Some(emoji) = state.automatic_reaction() {
+                        let detected = timeout(Duration::from_secs(2), send_alert_reaction(messages, &chat, &key, capture::State::Detected.emoji(), None)).await.unwrap_or(false);
+                        let final_reaction = timeout(Duration::from_secs(2), send_alert_reaction(messages, &chat, &key, emoji, None)).await.unwrap_or(false);
+                        println!("MATTER_CAPTURE_AUTO_STATE={state:?}; DETECTED_SDK={detected}; FINAL_SDK={final_reaction}");
+                    }
                 }
             }
         }

@@ -318,6 +318,13 @@ pub enum State {
     Notice,
 }
 impl State {
+    pub fn automatic_reaction(self) -> Option<&'static str> {
+        match self {
+            Self::Saved | Self::Warning | Self::Error => Some(self.emoji()),
+            Self::Detected | Self::Notice => None,
+        }
+    }
+
     pub fn emoji(self) -> &'static str {
         match self {
             Self::Detected => "🔵",
@@ -439,8 +446,11 @@ impl BotObservations {
         let candidate = bot_marker || catalog || known;
         let mut prepared = match technical {
             Some(p) => p,
-            None if candidate => {
-                // Only fixed message-type names, never arbitrary payload extraction.
+            // Sender history is attribution only, never permission to capture
+            // another message. Require a bot marker on THIS event and a
+            // structured interactive payload, not ordinary text or media.
+            None if bot_marker && (proto.interactive_message.is_some()
+                || proto.buttons_message.is_some() || proto.list_message.is_some()) => {
                 let features = bot_message_features(proto)?;
                 Prepared { original: None, quoted: None, code: None, source_scope: None, features, partial: false }
             }
@@ -762,7 +772,13 @@ mod tests {
         let mut bots = BotObservations::default();
         assert!(bots.prepare("chat", "sender", &message).is_none());
         bots.remember("chat", "sender");
-        let profile = bots.prepare("chat", "sender", &message).unwrap();
+        assert!(bots.prepare("chat", "sender", &message).is_none());
+        let menu = WaMessage {
+            key: message.key.clone(),
+            message: Some(Message { conversation: Some("Menú\n.ping\n.help".into()), ..Default::default() }),
+            ..Default::default()
+        };
+        let profile = bots.prepare("chat", "sender", &menu).unwrap();
         assert!(profile.features.contains("client-format:web"));
         assert!(profile.code.is_none());
         assert!(!serde_json::to_string(&profile.features).unwrap().contains(&web));
@@ -782,6 +798,26 @@ mod tests {
         assert!(bot_message_features(&Message::default()).is_none());
         assert!(bot_message_features(&Message { ephemeral_message: Some(Default::default()), ..Default::default() }).is_none());
     }
+    #[test]
+    fn automatic_capture_never_treats_known_sender_as_evidence() {
+        let text = |body: &str| WaMessage {
+            message: Some(Message { conversation: Some(body.into()), ..Default::default() }),
+            ..Default::default()
+        };
+        let mut bots = BotObservations::default();
+        assert!(bots.prepare("chat", "sender", &text("Menú\n.ping\n.help")).is_some());
+        for body in ["hola", "buenas tardes", ".ping", "gracias", "=/>status"] {
+            assert!(bots.prepare("chat", "sender", &text(body)).is_none());
+        }
+        let media = WaMessage {
+            message: Some(Message { image_message: Some(Default::default()), ..Default::default() }),
+            ..Default::default()
+        };
+        assert!(bots.prepare("chat", "sender", &media).is_none());
+        assert!(bots.prepare("chat", "other", &text("hola")).is_none());
+        assert!(bots.prepare("chat", "sender", &text("Menú\n.ping\n.help")).is_some());
+    }
+
     #[test]
     fn automatic_menus_are_metadata_only() {
         let message = |s: &str| Message { conversation: Some(s.into()), ..Default::default() };
@@ -848,6 +884,11 @@ mod tests {
         assert_eq!(State::Warning.emoji(), "🟡");
         assert_eq!(State::Error.emoji(), "🔴");
         assert_eq!(State::Notice.emoji(), "🟣");
+        assert_eq!(State::Notice.automatic_reaction(), None);
+        assert_eq!(State::Detected.automatic_reaction(), None);
+        assert_eq!(State::Saved.automatic_reaction(), Some("🟢"));
+        assert_eq!(State::Warning.automatic_reaction(), Some("🟡"));
+        assert_eq!(State::Error.automatic_reaction(), Some("🔴"));
         assert!(is_capture("=/>capture"));
         assert!(is_capture("=/>capture code"));
         assert!(!is_capture("=/>capture list"));
