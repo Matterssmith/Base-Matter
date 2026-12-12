@@ -73,6 +73,17 @@ pub fn role_reply_command(message: &WaMessage, text: &str, chat: &str) -> Option
     }
 }
 
+/// A global rank can be reset after a member leaves. This exception only
+/// selects a target for the existing Vault-authorized write; it grants no
+/// authority and never allows promotion or external rank disclosure.
+pub fn departed_role_reset(message: &WaMessage, raw_text: &str, chat: &str, target: &str) -> bool {
+    chat.ends_with("@g.us")
+        && raw_text.split_whitespace().eq(["=/>set", "role", "user"])
+        && canonical_user(target).as_deref() == Some(target)
+        && role_reply_command(message, raw_text, chat).as_deref()
+            == Some(format!("=/>set role {target} user").as_str())
+}
+
 /// Status reads the quoted message's ID and participant without changing the actor.
 pub fn status_quote(message: &WaMessage, chat: &str) -> Result<Option<(String, String)>> {
     let Some(info) = message.message.as_ref()
@@ -517,7 +528,15 @@ mod tests {
         assert_eq!(role_reply_command(&message, "=/>role", chat).as_deref(), Some("=/>role 123456789012@lid"));
         assert_eq!(role_reply_command(&message, "=/>set role admin", chat).as_deref(), Some("=/>set role 123456789012@lid admin"));
         assert_eq!(role_reply_command(&message, "=/>role", "999999999999@g.us").as_deref(), Some("=/>role --invalid-quote"));
+        let target = "123456789012@lid";
+        assert!(departed_role_reset(&message, "=/>set role user", chat, target));
+        assert!(!departed_role_reset(&message, "=/>set role admin", chat, target));
+        assert!(!departed_role_reset(&message, "=/>role", chat, target));
+        assert!(!departed_role_reset(&message, "=/>set role user", "999999999999@g.us", target));
+        assert!(!departed_role_reset(&message, "=/>set role user", chat, "123456789013@lid"));
+        assert!(!departed_role_reset(&message, "=/>set role 123456789012@lid user", chat, target));
         message.message = None;
+        assert!(!departed_role_reset(&message, "=/>set role user", chat, target));
         assert_eq!(status_quote(&message, chat).unwrap(), None);
         assert_eq!(role_reply_command(&message, "=/>set role admin", chat).as_deref(), Some("=/>set role"));
     }

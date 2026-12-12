@@ -1244,8 +1244,9 @@ async fn handle(
         if status_probe { eprintln!("MATTER_BAILEYS_STATUS_ADMISSION=FRAME_NOT_ADMITTED"); }
         return Ok(());
     };
-    // Group role reads and writes are bound to current roster metadata. The
-    // caller may not supply the internal member list or an external identity.
+    // Group role reads and grants are bound to current roster metadata.
+    // Only a same-chat quoted reset to user may target a departed member;
+    // the controller and Vault still independently verify global ownership.
     if normal && chat.ends_with("@g.us") {
         let words: Vec<_> = frame.text.split_whitespace().collect();
         let role_family = matches!(words.as_slice(),
@@ -1277,6 +1278,9 @@ async fn handle(
                     } else { format!("{verb} --invalid-page") }
                 }
                 ["=/>role", target] | ["=/>set", "role", target, _] => {
+                    let departed_reset = replay.is_none()
+                        && words.as_slice() == ["=/>set", "role", *target, "user"]
+                        && matter_baileys_rust::admission::departed_role_reset(&message, raw_text, &chat, target);
                     match timeout(Duration::from_secs(2), messages.socket.group_metadata(&chat)).await {
                         Ok(Ok(metadata)) if metadata.id == chat => {
                             let mut matches = metadata.participants.iter().filter(|p| {
@@ -1289,9 +1293,13 @@ async fn handle(
                                         if words.len() == 2 { format!("=/>role {id}") } else { format!("=/>set role {id} {}", words[3]) }
                                     } else { "=/>role --unverified".to_owned() }
                                 }
+                                (None, None) if departed_reset => frame.text.clone(),
                                 _ => "=/>role --unverified".to_owned(),
                             }
                         }
+                        // An unavailable roster cannot grant or disclose roles.
+                        // The exact quoted identity can only be reset by Vault.
+                        Err(_) | Ok(Err(_)) if departed_reset => frame.text.clone(),
                         _ => "=/>role --unverified".to_owned(),
                     }
                 }
