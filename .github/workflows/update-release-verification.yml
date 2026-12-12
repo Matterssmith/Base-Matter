@@ -8,6 +8,9 @@ on:
       - 'providers/baileys-rust/Cargo.toml'
       - 'scripts/patch-baileys-socket.py'
       - 'scripts/matter-baileys-sdk.sh'
+      - 'scripts/matter-provider.sh'
+      - 'scripts/baileys-signal-retry-overlay.json'
+      - 'providers/baileys-rust/tests/signal_retry.rs'
 permissions:
   contents: read
 concurrency:

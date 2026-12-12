@@ -16,6 +16,7 @@ for kind in supervised verified; do
 done
 printf '%s\n' '#!/usr/bin/env bash' 'printf "MOCK_PILOT=%s\n" "$*"' > "$tmp/scripts/matter-baileys-pilot.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'printf "MOCK_SUPERVISOR=%s\n" "$*"' > "$tmp/scripts/matter-baileys-maintenance.sh"
+printf '%s\n' '#!/usr/bin/env bash' 'printf "MOCK_SDK_OVERLAY=VERIFIED\n"' > "$tmp/scripts/matter-baileys-sdk.sh"
 selector="$tmp/scripts/matter-provider.sh"
 unset MATTER_WA_PROVIDER
 bash -n "$selector"
@@ -30,17 +31,17 @@ bash -n "$selector"
 full_log="$tmp/target/baileys-logs/baileys-build.log"
 [[ "$(bash "$selector" --build-only)" == "MOCK_PILOT=--pilot-build" ]]
 output="$(bash "$selector" --check-only)"
-[[ "$(cat "$full_log")" == *'MOCK_CARGO=check --manifest-path '*'/providers/baileys-rust/Cargo.toml --all-targets'* ]]
-[[ "$output" != *MOCK_CARGO=* ]]
-[[ "$(cat "$full_log")" == *'MOCK_CARGO=test --manifest-path '*'/providers/baileys-rust/Cargo.toml --all-targets'* ]]
-[[ "$output" != *MOCK_CARGO=* ]]
+[[ "$(cat "$full_log")" == *'MOCK_CARGO=--config '*'/target/baileys-code-only/cargo-patch.toml check --manifest-path '*'/providers/baileys-rust/Cargo.toml --all-targets --features code-enrollment'* ]]
+[[ "$output" != *MOCK_CARGO=* && "$output" == *MOCK_SDK_OVERLAY=VERIFIED* ]]
+[[ "$(cat "$full_log")" == *'MOCK_CARGO=--config '*'/target/baileys-code-only/cargo-patch.toml test --manifest-path '*'/providers/baileys-rust/Cargo.toml --all-targets --features code-enrollment'* ]]
+[[ "$output" != *MOCK_CARGO=* && "$output" == *MOCK_SDK_OVERLAY=VERIFIED* ]]
 [[ "$(MATTER_WA_PROVIDER=baileys bash "$selector" --provider rust)" == *'MOCK=matter-supervised-run.sh:' ]]
 [[ "$(bash "$selector" --provider baileys --provider-status)" == *'MATTER_PROVIDER_BAILEYS=RUST_NORMAL_DEFAULT'* ]]
 output="$(bash "$selector" --provider baileys --check-only)"
-[[ "$(cat "$full_log")" == *'MOCK_CARGO=check --manifest-path '*'/providers/baileys-rust/Cargo.toml --all-targets'* ]]
-[[ "$output" != *MOCK_CARGO=* ]]
-[[ "$(cat "$full_log")" == *'MOCK_CARGO=test --manifest-path '*'/providers/baileys-rust/Cargo.toml --all-targets'* ]]
-[[ "$output" != *MOCK_CARGO=* ]]
+[[ "$(cat "$full_log")" == *'MOCK_CARGO=--config '*'/target/baileys-code-only/cargo-patch.toml check --manifest-path '*'/providers/baileys-rust/Cargo.toml --all-targets --features code-enrollment'* ]]
+[[ "$output" != *MOCK_CARGO=* && "$output" == *MOCK_SDK_OVERLAY=VERIFIED* ]]
+[[ "$(cat "$full_log")" == *'MOCK_CARGO=--config '*'/target/baileys-code-only/cargo-patch.toml test --manifest-path '*'/providers/baileys-rust/Cargo.toml --all-targets --features code-enrollment'* ]]
+[[ "$output" != *MOCK_CARGO=* && "$output" == *MOCK_SDK_OVERLAY=VERIFIED* ]]
 [[ "$(bash "$selector" --provider baileys --build-only)" == "MOCK_PILOT=--pilot-build" ]]
 [[ "$(bash "$selector" --provider baileys)" == "MOCK_SUPERVISOR=--run" ]]
 [[ "$(MATTER_WA_PROVIDER=baileys bash "$selector")" == "MOCK_SUPERVISOR=--run" ]]

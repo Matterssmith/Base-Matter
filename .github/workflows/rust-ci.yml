@@ -31,9 +31,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
       - run: bash scripts/matter-provider.sh --provider baileys --check-only
-      - run: cargo run --manifest-path providers/baileys-rust/Cargo.toml -- --help
-      - run: bash scripts/matter-baileys-sdk.sh
-      - run: cargo --config "$PWD/target/baileys-code-only/cargo-patch.toml" test --manifest-path providers/baileys-rust/Cargo.toml --all-targets --features code-enrollment
+      - run: cargo --config "$PWD/target/baileys-code-only/cargo-patch.toml" run --manifest-path providers/baileys-rust/Cargo.toml --features code-enrollment -- --help
 
   baileys-offline:
     name: Baileys adapter offline verification

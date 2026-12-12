@@ -70,8 +70,11 @@ main() {
         fi
         printf '%s\n' 'MATTER_PROVIDER_SELECTED=baileys' 'MATTER_PROVIDER_IMPLEMENTATION=LUFEROS_BAILEYS_RUST'
         printf '%s\n' 'MATTER_BAILEYS_CHECK=OFFLINE_ONLY'
-        python3 "$root/scripts/matter-cargo-log.py" check --manifest-path "$manifest" --all-targets
-        python3 "$root/scripts/matter-cargo-log.py" test --manifest-path "$manifest" --all-targets
+        # Verify exactly the same pinned, patched SDK used in Release.
+        bash "$root/scripts/matter-baileys-sdk.sh"
+        local sdk_config="$root/target/baileys-code-only/cargo-patch.toml"
+        python3 "$root/scripts/matter-cargo-log.py" --config "$sdk_config" check --manifest-path "$manifest" --all-targets --features code-enrollment
+        python3 "$root/scripts/matter-cargo-log.py" --config "$sdk_config" test --manifest-path "$manifest" --all-targets --features code-enrollment
         return
       fi
       bash "$root/scripts/matter-baileys-maintenance.sh" --run
