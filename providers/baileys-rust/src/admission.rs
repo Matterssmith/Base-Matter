@@ -426,6 +426,29 @@ mod tests {
     use super::*;
 
     #[test]
+    fn offline_status_is_recent_exact_and_read_only() {
+        use baileys_rs::proto::Message;
+        let event = |text: &str, timestamp| WaMessage {
+            message: Some(Message {
+                conversation: Some(text.into()),
+                ..Default::default()
+            }.into()),
+            message_timestamp: timestamp,
+            ..Default::default()
+        };
+        let now = 10_000;
+        assert!(recent_offline_status(&event("=/>status", Some(now)), now));
+        assert!(recent_offline_status(&event("=/>estado", Some(now - 120)), now));
+        assert!(!recent_offline_status(&event("=/>status", Some(now - 121)), now));
+        assert!(!recent_offline_status(&event("=/>status", Some(now + 121)), now));
+        assert!(!recent_offline_status(&event("=/>status", None), now));
+        assert!(!recent_offline_status(&event("=/>status", Some(now)), 0));
+        for text in ["=/>start", "=/>stop", "=/>stop full", "=/>eval 1", "=/>exec cargo test", "=/>update", "=/>status capture", "=/>status extra"] {
+            assert!(!recent_offline_status(&event(text, Some(now)), now));
+        }
+    }
+
+    #[test]
     fn full_menus_is_exact_and_distinct_from_socket_scope() {
         assert!(full_menus_request("=/>full menus"));
         for text in ["=/>full menu", "=/>all menus", "=/>all menu", "=/>menu all", "=/>more menus", "=/>full menus extra", "=/>all ping"] {

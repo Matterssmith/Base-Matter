@@ -1,3 +1,7 @@
+## 2026-12-12 — Regresión de admisión Status offline
+
+Se añade prueba determinista de Status/Estado recientes y rechazo de timestamps ausentes o fuera de 120 segundos, reloj inválido, Start, Stop, Stop full, Eval, Exec, Update y variantes no autorizadas de Status histórico. No modifica runtime ni amplía permisos respecto de la revisión anterior. CI y ejecución real pendientes. README revisados: 2/2 (sin cambios adicionales). Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-12 — Status permanente durante STOP
 
 Por instrucción expresa del propietario, STOP y STOP FULL detienen los comandos normales, conservan una sola conexión Baileys de diagnóstico y mantienen la autorización de Owner principal. START limpia el marcador privado persistente de STOP; SUSPEND/HIBERNATE conservan sus modos. Solo Status/Estado originales sin argumentos de hasta 120 segundos pueden entrar desde la recepción offline normal, con timestamp original, HMAC, autorización y replay del controlador; no se admite ningún otro comando histórico ni Capture automático en esa ruta. Si falla IPC, un Status vivo firmado devuelve únicamente el estado local y señala los datos no verificados; no hay fallback histórico sin replay. Prueba del marcador añadida. No se garantiza respuesta si el proceso, WhatsApp o el servidor físico están apagados; un control externo y recuperación de alta disponibilidad siguen pendientes. CI y prueba real en idkbot pendientes. README revisados: 2/2. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
