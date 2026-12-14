@@ -1865,8 +1865,8 @@ async fn handle(
             let rich = creds.me.as_ref().and_then(|me| native_menu_builder(&body)
                 .map(|builder| builder.bot_jid(me.id.clone()).wrap_bot_forwarded(true)));
             if let Some(builder) = rich {
-                match response_help::send(&trace, &chat, text, "MENU WEB", Duration::from_secs(5),
-                    messages.send_message(&chat, AnyMessageContent::Raw(rich_metadata::rich_transport_message(builder.build_message())), MessageGenerationOptions {
+                match response_help::send(&trace, &chat, text, "MENU WEB", Duration::from_secs(20),
+                    rich_metadata::send_rich(messages, &chat, builder.build_message(), MessageGenerationOptions {
                         user_jid: creds.me.as_ref().map(|me| me.id.clone()), ..Default::default()
                     })).await {
                     Ok(Ok(sent)) => {
@@ -2048,7 +2048,7 @@ async fn handle(
             };
             match response_help::send(
                 &trace, &chat, text, variant, Duration::from_secs(20),
-                messages.send_message(&chat, AnyMessageContent::Raw(rich_metadata::rich_transport_message(builder.build_message())), options),
+                rich_metadata::send_rich(messages, &chat, builder.build_message(), options),
             ).await {
                 Ok(Ok(sent)) => {
                     if sent.key.from_me == Some(true) && sent.key.remote_jid.as_deref() == Some(chat.as_str()) {

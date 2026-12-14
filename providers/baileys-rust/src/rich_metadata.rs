@@ -1,8 +1,11 @@
 //! Central presentation schema, not Meta credentials or authorization.
 //! Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 //! Referencia técnica: IdkDev, colaborador de Matterssmith.
-use baileys_rs::proto::{message::FutureProofMessage, Message};
-use baileys_rs::utils::AiRichBuilder;
+use anyhow::{anyhow, bail, Result};
+use baileys_rs::proto::{message::FutureProofMessage, protocol_message, Message, ProtocolMessage};
+use baileys_rs::socket::MessagesSocket;
+use baileys_rs::types::{WaMessage, WaMessageKey};
+use baileys_rs::utils::{AiRichBuilder, AnyMessageContent, MessageGenerationOptions};
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
 use serde_json::{json, Value};
@@ -72,6 +75,80 @@ pub fn rich_transport_message(mut message: Message) -> Message {
             message: Some(Box::new(message)),
         }.into()),
         ..Default::default()
+    }
+}
+
+/// Reuse only the exact generated Rich payload and its own confirmed SDK key.
+/// Match the AIRich edit envelope: BotForwarded -> Protocol MESSAGE_EDIT.
+/// ViewOnce remains inside edited_message; the protocol itself is not ViewOnce.
+fn rich_edit_message(chat: &str, sent: &WaMessage) -> Option<Message> {
+    let id = sent.key.id.as_deref()?;
+    if sent.key.from_me != Some(true)
+        || sent.key.remote_jid.as_deref() != Some(chat)
+        || id.is_empty() || id.len() > 256 || id.chars().any(char::is_control)
+    {
+        return None;
+    }
+    let payload = sent.message.as_ref()?;
+    let normalized = baileys_rs::utils::normalize_message_content(payload);
+    if payload.view_once_message.is_none() || normalized.rich_response_message.is_none() {
+        return None;
+    }
+    let target = WaMessageKey {
+        remote_jid: Some(chat.to_owned()),
+        id: Some(id.to_owned()),
+        from_me: Some(true),
+        ..Default::default()
+    };
+    Some(Message {
+        bot_forwarded_message: Some(FutureProofMessage {
+            message: Some(Box::new(Message {
+                protocol_message: Some(ProtocolMessage {
+                    key: Some(target.to_proto()),
+                    r#type: Some(protocol_message::Type::MessageEdit as i32),
+                    edited_message: Some(Box::new(payload.clone())),
+                    ..Default::default()
+                }.into()),
+                ..Default::default()
+            })),
+        }.into()),
+        ..Default::default()
+    })
+}
+
+/// One fresh Rich card followed by one edit of that card, never a second card.
+/// Do not regenerate secrets, apply a generic edit wrapper or retry on error.
+pub async fn send_rich(
+    messages: &MessagesSocket,
+    chat: &str,
+    payload: Message,
+    mut options: MessageGenerationOptions,
+) -> Result<WaMessage> {
+    if options.edit.is_some() {
+        bail!("Rich inicial no admite una edición preexistente");
+    }
+    options.view_once = false;
+    let sent = messages.send_message(
+        chat, AnyMessageContent::Raw(rich_transport_message(payload)), options,
+    ).await.map_err(|_| anyhow!("SDK rechazó Rich inicial"))?;
+    println!("MATTER_BAILEYS_RICH_TRANSPORT=INITIAL_ACCEPTED; RENDER_UNVERIFIED");
+    let Some(edit) = rich_edit_message(chat, &sent) else {
+        println!("MATTER_BAILEYS_RICH_TRANSPORT=EDIT_TARGET_INVALID; RENDER_UNVERIFIED");
+        bail!("Rich inicial aceptado; destino de edición no válido");
+    };
+    // The edit has its own fresh wire ID, but its protocol key targets the
+    // initial card. The initial generated payload already contains its quote.
+    match messages.send_message(
+        chat, AnyMessageContent::Raw(edit), MessageGenerationOptions::default(),
+    ).await {
+        Ok(_) => {
+            println!("MATTER_BAILEYS_RICH_TRANSPORT=EDIT_ACCEPTED; RENDER_UNVERIFIED");
+            Ok(sent)
+        }
+        Err(_) => {
+            println!("MATTER_BAILEYS_RICH_TRANSPORT=EDIT_REJECTED; RENDER_UNVERIFIED");
+            bail!("Rich inicial aceptado; SDK rechazó su edición")
+        }
     }
 }
 
@@ -346,6 +423,45 @@ mod tests {
             &MessageGenerationOptions::default(),
         ).unwrap();
         assert!(plain.view_once_message.is_none());
+    }
+
+    #[test]
+    fn rich_edit_targets_original_card_with_exact_generated_payload() {
+        use prost::Message as _;
+        let chat = "120363000000000000@g.us";
+        let payload = rich_transport_message(
+            AiRichBuilder::new().bot_jid("123@s.whatsapp.net").add_html_section("<p>Test</p>", Vec::new()).build_message()
+        );
+        let mut sent = WaMessage {
+            key: WaMessageKey {
+                remote_jid: Some(chat.into()),
+                id: Some("original-card".into()),
+                from_me: Some(true),
+                ..Default::default()
+            },
+            message: Some(payload.clone()),
+            ..Default::default()
+        };
+        let edit = rich_edit_message(chat, &sent).unwrap();
+        let decoded = Message::decode(edit.encode_to_vec().as_slice()).unwrap();
+        assert!(decoded.view_once_message.is_none());
+        let inner = decoded.bot_forwarded_message.as_ref().unwrap().message.as_ref().unwrap();
+        let protocol = inner.protocol_message.as_ref().unwrap();
+        assert_eq!(protocol.r#type, Some(protocol_message::Type::MessageEdit as i32));
+        let key = protocol.key.as_ref().unwrap();
+        assert_eq!(key.id.as_deref(), Some("original-card"));
+        assert_eq!(key.remote_jid.as_deref(), Some(chat));
+        assert_eq!(key.from_me, Some(true));
+        assert_eq!(protocol.edited_message.as_ref().unwrap().encode_to_vec(), payload.encode_to_vec());
+        assert!(rich_edit_message("different@g.us", &sent).is_none());
+        sent.key.from_me = Some(false);
+        assert!(rich_edit_message(chat, &sent).is_none());
+        sent.key.from_me = Some(true);
+        sent.key.id = None;
+        assert!(rich_edit_message(chat, &sent).is_none());
+        sent.key.id = Some("original-card".into());
+        sent.message = Some(Message::default());
+        assert!(rich_edit_message(chat, &sent).is_none());
     }
 
     #[test]
