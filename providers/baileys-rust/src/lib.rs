@@ -272,7 +272,8 @@ mod tests {
         let a = first.build_payload_value();
         let b = second.build_payload_value();
         let payload = |v: &serde_json::Value| v["sections"][0]["view_model"]["primitive"]["payload"].as_str().unwrap().to_owned();
-        assert!(payload(&a).contains("=/>status"));
+        assert!(payload(&a).contains("=/&gt;status"));
+        assert!(!payload(&a).contains("=/>status"));
         assert!(payload(&a).contains("Accesibilidad rápida"));
         assert!(payload(&b).contains("Ajustes de<br>accesibilidad"));
         for probe in [HtmlProbe::Experimental, HtmlProbe::Native] {
