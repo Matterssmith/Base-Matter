@@ -50,6 +50,25 @@ def main():
                 raise SystemExit("Retry overlay source mismatch")
             patched = patched.replace(source, replacement, 1)
         expected_files[rel] = (raw, patched.encode("utf-8"))
+    # Second stage accepts only the exact verified first-stage output or pristine
+    # upstream. Never accept arbitrary local SDK changes.
+    previous_retry = {}
+    delivery_overlays = json.loads((pathlib.Path(__file__).resolve().parent / "baileys-delivery-overlay.json").read_text())
+    for overlay in delivery_overlays:
+        rel = overlay["path"]
+        if rel not in expected_files or rel == REL or rel in previous_retry:
+            raise SystemExit("Unexpected SDK delivery source")
+        raw, prior = expected_files[rel]
+        digest = hashlib.sha1(("blob %d" % len(raw)).encode() + b"\0" + raw).hexdigest()
+        if digest != overlay["blob"]:
+            raise SystemExit("Unexpected SDK delivery blob")
+        previous_retry[rel] = prior
+        patched = prior.decode("utf-8")
+        for source, replacement in overlay["pairs"]:
+            if patched.count(source) != 1:
+                raise SystemExit("Delivery overlay source mismatch")
+            patched = patched.replace(source, replacement, 1)
+        expected_files[rel] = (raw, patched.encode("utf-8"))
     mode = sys.argv[2]
     status = git("status", "--porcelain", "--untracked-files=all").decode().splitlines()
     expected_status = {" M " + rel for rel in expected_files}
@@ -67,7 +86,7 @@ def main():
             continue
         allowed = mode == "--apply" and actual == raw
         if mode == "--upgrade":
-            allowed = (rel != REL and actual == raw) or (rel == REL and previous is not None and actual == previous)
+            allowed = (rel != REL and (actual == raw or actual == previous_retry.get(rel))) or (rel == REL and previous is not None and actual == previous)
         if not allowed:
             raise SystemExit("SDK overlay mismatch: " + rel)
         pending.append((path, patched))
@@ -77,6 +96,7 @@ def main():
         raise SystemExit("Unexpected SDK changes")
     print("MATTER_BAILEYS_SDK=CODE_ONLY_OVERLAY_VERIFIED")
     print("MATTER_BAILEYS_SIGNAL_RETRY_OVERLAY=VERIFIED")
+    print("MATTER_BAILEYS_DELIVERY_OVERLAY=VERIFIED")
 
 if __name__ == "__main__":
     main()

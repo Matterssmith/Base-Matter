@@ -96,3 +96,43 @@ async fn partial_group_distribution_does_not_mark_failed_device() {
     drop(peer);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn group_delivery_memory_tracks_key_generation_not_iteration() {
+    use baileys_rs::signal::SenderKeyDistributionMessage;
+    use baileys_rs::socket::{group_sender_key_generation, prepare_sender_key_memory};
+    use std::collections::HashMap;
+    let sender = "5215598765432:1@s.whatsapp.net";
+    let first = SenderKeyDistributionMessage::new(17, 0, vec![1; 32], vec![2; 33]);
+    let next = SenderKeyDistributionMessage::new(17, 5, vec![3; 32], vec![2; 33]);
+    let rotated = SenderKeyDistributionMessage::new(18, 0, vec![4; 32], vec![5; 33]);
+    let first_gen = group_sender_key_generation(sender, first.serialize()).unwrap();
+    let next_gen = group_sender_key_generation(sender, next.serialize()).unwrap();
+    let rotated_gen = group_sender_key_generation(sender, rotated.serialize()).unwrap();
+    assert_eq!(first_gen, next_gen);
+    assert_ne!(first_gen, rotated_gen);
+    let mut memory = HashMap::new();
+    assert!(prepare_sender_key_memory(&mut memory, &first_gen));
+    memory.insert("5215512345678:2@s.whatsapp.net".to_owned(), true);
+    assert!(!prepare_sender_key_memory(&mut memory, &next_gen));
+    assert!(prepare_sender_key_memory(&mut memory, &rotated_gen));
+    assert!(!memory.contains_key("5215512345678:2@s.whatsapp.net"));
+}
+
+#[test]
+fn retry_preserves_edit_classification_without_reclassifying_blank() {
+    use baileys_rs::proto::{message::{protocol_message, ProtocolMessage}, Message};
+    use baileys_rs::socket::retry_edit_attribute;
+    let blank = Message { conversation: Some("\u{2800}".to_owned()), ..Default::default() };
+    let edited = Message {
+        protocol_message: Some(ProtocolMessage {
+            r#type: Some(protocol_message::Type::MessageEdit as i32),
+            edited_message: Some(Message { conversation: Some("visible".to_owned()), ..Default::default() }.into()),
+            ..Default::default()
+        }.into()),
+        ..Default::default()
+    };
+    assert_eq!(retry_edit_attribute(&blank), None);
+    assert_eq!(retry_edit_attribute(&edited), Some("1"));
+    assert_eq!(retry_edit_attribute(&Message::default()), None);
+}
