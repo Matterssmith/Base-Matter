@@ -110,7 +110,7 @@ async fn send_pong(
             .await?.map_err(|_| anyhow!("Baileys ping send rejected"))?
     } else {
         trace.send("TEXTO", Duration::from_secs(20),
-            messages.send_message(chat, AnyMessageContent::Text(body), MessageGenerationOptions::default()))
+            messages.send_message(chat, AnyMessageContent::Text("\u{2800}".into()), MessageGenerationOptions::default()))
             .await?.map_err(|_| anyhow!("Baileys ping initial send rejected"))?
     };
     let send_finished = Instant::now();
