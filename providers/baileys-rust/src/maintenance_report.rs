@@ -93,11 +93,21 @@ pub fn estimated_update_percent(phase: &str, phase_elapsed_ms: u64) -> u8 {
 }
 
 pub fn update_progress_bar(percent: u8) -> String {
+    const WIDTH: usize = 8;
+    const STEPS_PER_CELL: usize = 8;
     let percent = percent.min(100);
-    let filled = usize::from(percent / 10);
-    let partials = ["", "▏", "▏", "▎", "▍", "▌", "▋", "▊", "▉", "▉"];
-    let partial = partials[usize::from(percent % 10)];
-    let empty = 10 - filled - usize::from(!partial.is_empty());
+    let total_steps = WIDTH * STEPS_PER_CELL;
+    // Round to the nearest eighth of a cell, but never show a full bar
+    // before the verified 100% milestone.
+    let steps = match percent {
+        0 => 0,
+        100 => total_steps,
+        _ => ((usize::from(percent) * total_steps + 50) / 100).clamp(1, total_steps - 1),
+    };
+    let filled = steps / STEPS_PER_CELL;
+    let partials = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"];
+    let partial = partials[steps % STEPS_PER_CELL];
+    let empty = WIDTH - filled - usize::from(!partial.is_empty());
     format!("Preparación: [{}{}{}] {percent}%", "█".repeat(filled), partial, "░".repeat(empty))
 }
 
@@ -450,8 +460,8 @@ mod tests {
             assert!(!report.contains("100%"));
         }
         assert_eq!(update_phase_percent("untrusted"), None);
-        assert_eq!(update_progress_bar(40), "Preparación: [████░░░░░░] 40%");
-        assert_eq!(update_progress_bar(100), "Preparación: [██████████] 100%");
+        assert_eq!(update_progress_bar(40), "Preparación: [███▎░░░░] 40%");
+        assert_eq!(update_progress_bar(100), "Preparación: [████████] 100%");
         assert_eq!(update_failure_percent("Pruebas / compilación"), 20);
         assert_eq!(update_failure_percent("Integridad / snapshot"), 85);
         assert!(update_start("123abcd", "manual").unwrap().contains(&update_progress_bar(0)));
@@ -493,7 +503,34 @@ mod tests {
         }
         assert!(estimated_update_percent("BUILD_PROVIDER", 30_000) > 70);
         assert_eq!(estimated_update_percent("unknown", u64::MAX), 0);
-        assert_eq!(update_progress_bar(45), "Preparación: [████▌░░░░░] 45%");
+        assert_eq!(update_progress_bar(45), "Preparación: [███▋░░░░] 45%");
+    }
+
+    #[test]
+    fn compact_update_bar_keeps_eight_cells_and_exact_percentage() {
+        let mut previous = 0;
+        for percent in 0..=u8::MAX {
+            let rendered = update_progress_bar(percent);
+            let (bar, label) = rendered.strip_prefix("Preparación: [").unwrap().split_once("] ").unwrap();
+            assert_eq!(bar.chars().count(), 8);
+            assert_eq!(label, format!("{}%", percent.min(100)));
+            let steps: usize = bar.chars().map(|cell| match cell {
+                '░' => 0,
+                '▏' => 1,
+                '▎' => 2,
+                '▍' => 3,
+                '▌' => 4,
+                '▋' => 5,
+                '▊' => 6,
+                '▉' => 7,
+                '█' => 8,
+                _ => panic!("unexpected progress cell"),
+            }).sum();
+            assert!(steps >= previous);
+            assert_eq!(steps == 64, percent >= 100);
+            assert_eq!(steps == 0, percent == 0);
+            previous = steps;
+        }
     }
 
     #[test]
