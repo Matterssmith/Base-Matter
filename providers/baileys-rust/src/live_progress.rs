@@ -35,23 +35,18 @@ async fn edit(
 pub async fn new_page(
     messages: &MessagesSocket, chat: &str, body: String, options: MessageGenerationOptions,
 ) -> Result<(WaMessage, WaMessageKey)> {
-    // The initial text is visually blank, not an empty wire payload.
-    // Edits and metadata remain observable to WhatsApp and other clients.
-    let mut initial_options = options.clone();
-    // The blank placeholder must not mention anyone; only the edited text does.
-    initial_options.mentions.clear();
-    if let Some(context) = initial_options.context_info.as_mut() {
-        context.mentioned_jid.clear();
-    }
+    // Send the actual page once. A fresh response must not depend on
+    // decrypting a placeholder followed immediately by an edit.
     let sent = timeout(SEND_LIMIT,
-        messages.send_message(chat, AnyMessageContent::Text("\u{2800}".into()), initial_options)).await?
+        messages.send_message(chat, AnyMessageContent::Text(body), options)).await?
         .map_err(|_| anyhow!("SDK rejected initial text page"))?;
-    let wire = edit(messages, chat, &sent.key, body, options).await?;
+    if !verified(&sent.key, chat) { bail!("Unverified initial page key"); }
+    let wire = sent.key.clone();
     Ok((sent, wire))
 }
 
-/// All ordinary text responses share the same two-step transport. Existing
-/// edits keep their original target. Non-text protocol types are not rewritten.
+/// Ordinary text responses are a single SDK send; only explicit edits
+/// and live progress updates use the edit protocol.
 pub async fn send_text(
     messages: &MessagesSocket, chat: &str, content: AnyMessageContent,
     options: MessageGenerationOptions,
