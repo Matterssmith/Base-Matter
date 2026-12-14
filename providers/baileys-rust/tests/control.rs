@@ -549,7 +549,7 @@ fn incoming_readonly_commands_bind_real_sender_and_never_gain_owner_authority() 
         sign_frame(&signed, &config.bridge_key).unwrap()
     );
     // Valid private HTML probes are signed as the real sender, not the owner.
-    for text in ["=/>test html", "=/>test html native"] {
+    for text in ["=/>test html", "=/>test html native", "=/>test html rich"] {
         incoming.text = text;
         let signed = config
             .signed_public_readonly(&incoming, Some(OWNER), Some(VERIFIED_LID))

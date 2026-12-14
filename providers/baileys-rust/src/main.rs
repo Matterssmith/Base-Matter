@@ -45,7 +45,7 @@ fn pilot_readonly(command: &str) -> bool {
     let parts: Vec<_> = command.split_whitespace().collect();
     match parts.as_slice() {
         ["=/>anti"] | ["=/>anti", "--chat"] => true,
-        ["=/>test"] | ["=/>test", "ui" | "row" | "html"] | ["=/>test", "html", "native"] | ["=/>test", "legacy"] => true,
+        ["=/>test"] | ["=/>test", "ui" | "row" | "html"] | ["=/>test", "html", "native" | "rich"] | ["=/>test", "legacy"] => true,
         ["=/>test", "row", "legacy"] => true,
         ["=/>test", "ack", "row" | "ui" | "legacy"]
         | ["=/>test", "ack", "row" | "legacy", "audio" | "mp4" | "link"]
@@ -161,6 +161,7 @@ fn rich_error_code(error: &str) -> &str {
 #[derive(Default)]
 struct RichDiagnostics {
     pending: VecDeque<(String, String, &'static str)>,
+    probe_acks: VecDeque<(String, String)>,
     ui_probes: VecDeque<(String, String, Instant)>,
     capture_cache: capture::Cache,
     capture_bots: capture::BotObservations,
@@ -198,6 +199,26 @@ impl RichDiagnostics {
     }
 
     fn observe(&mut self, event: &RecvEvent) -> Option<(String, String)> {
+        if let RecvEvent::MessageAck { key, status, .. } = event {
+            if *status != baileys_rs::proto::web_message_info::Status::ServerAck as i32 {
+                return None;
+            }
+            let chat = key.remote_jid.as_deref()?;
+            let id = key.id.as_deref()?;
+            let kind = self.lookup(Some(chat), Some(id), key.from_me)?;
+            let label = match kind {
+                "HTML_TEST" => "HTML experimental",
+                "HTML_NATIVE" => "HTML nativo",
+                "RICH_CONTROL" => "Control AI Rich sin HTML",
+                _ => return None,
+            };
+            if self.probe_acks.iter().any(|(c, i)| c == chat && i == id) {
+                return None;
+            }
+            if self.probe_acks.len() >= 128 { self.probe_acks.pop_front(); }
+            self.probe_acks.push_back((chat.to_owned(), id.to_owned()));
+            return Some((chat.to_owned(), format!("{label} · ACK del servidor confirmado. Esto no demuestra que el cliente muestre la tarjeta.")));
+        }
         let (key, state) = match event {
             // Older SDKs emit BadAck even when the error attribute is empty or zero.
             RecvEvent::BadAck { key, error } if error.is_empty() || error == "0" => {
@@ -214,6 +235,7 @@ impl RichDiagnostics {
                 let label = match kind {
                     "HTML_TEST" => "HTML experimental",
                     "HTML_NATIVE" => "HTML nativo",
+                    "RICH_CONTROL" => "Control AI Rich sin HTML",
                     "HTML_SHEET" => "Pantalla HTML embebida",
                     "HTML_MENU" => "Menú web",
                     "BUTTONS" => "Botones nativos",
@@ -1983,6 +2005,14 @@ async fn handle(
             ..Default::default()
         };
         let sent = match probe {
+            Some(HtmlProbe::Rich) => {
+                let builder = sdk_html_probe_builder(HtmlProbe::Rich,
+                    options.user_jid.as_deref().ok_or_else(|| anyhow!("Missing authenticated bot identity"))?);
+                response_help::send(
+                    &trace, &chat, text, "RICH CONTROL", Duration::from_secs(20),
+                    messages.send_ai_rich(&chat, &builder, options),
+                ).await
+            }
             Some(HtmlProbe::Experimental) => {
                 println!("MATTER_BAILEYS_HTML_EXAMPLE=LUFEROS_DIRECT");
                 let builder = sdk_html_probe_builder(HtmlProbe::Experimental,
@@ -2020,7 +2050,7 @@ async fn handle(
             Ok(Ok(sent)) => {
                 if sent.key.from_me == Some(true) && sent.key.remote_jid.as_deref() == Some(chat.as_str()) {
                     if let Some(id) = sent.key.id.as_deref() {
-                        diagnostics.remember(&chat, id, match probe { Some(HtmlProbe::Experimental) => "HTML_TEST", Some(HtmlProbe::Native) => "HTML_NATIVE", None => "HTML_MENU" });
+                        diagnostics.remember(&chat, id, match probe { Some(HtmlProbe::Experimental) => "HTML_TEST", Some(HtmlProbe::Native) => "HTML_NATIVE", Some(HtmlProbe::Rich) => "RICH_CONTROL", None => "HTML_MENU" });
                     }
                 }
                 ("SDK aceptó el envío; ACK del servidor pendiente; visualización sin verificar.", AlertKind::HtmlUnverified)
@@ -2030,7 +2060,7 @@ async fn handle(
         };
         // A probe always returns a diagnostic; the menu stays HTML-only on SDK success.
         if probe.is_some() || kind != AlertKind::HtmlUnverified {
-            let variant = match probe { Some(HtmlProbe::Experimental) => "HTML experimental", Some(HtmlProbe::Native) => "HTML nativo", None => "Menú web" };
+            let variant = match probe { Some(HtmlProbe::Experimental) => "HTML experimental", Some(HtmlProbe::Native) => "HTML nativo", Some(HtmlProbe::Rich) => "Control AI Rich sin HTML", None => "Menú web" };
             let report = format!("{variant} · {label}");
             let _ = response_help::send(&trace, &chat, text, "TEXTO", Duration::from_secs(20), send_text(messages, &chat, AnyMessageContent::Text(report), MessageGenerationOptions::default())).await;
         }
@@ -2446,7 +2476,7 @@ async fn run() -> Result<u8> {
                         Err(error) => { let _ = event_receive_error("MESSAGES", error); restart_code = 79; break Ok(()); }
                     };
                     if let Some((chat, report)) = diagnostics.observe(&event).filter(|_| !normal || !runtime_pause::paused(&config.session_db)) {
-                        // Only a correlated outgoing HTML failure can trigger this diagnostic.
+                        // Correlated probe ACK or failure; ordinary menus have no success notice.
                         // No HTML retry, no classic-menu fallback, no raw server payload.
                         let _ = timeout(
                             Duration::from_secs(5),
@@ -2744,6 +2774,29 @@ mod tests {
         assert_eq!(d.observe(&ack("a", true, "479")), Some(("a".into(), "Pantalla HTML embebida · WhatsApp rechazó el envío (ACK: 479).".into())));
         assert_eq!(rich_error_code("secret\n"), "UNKNOWN");
         assert_eq!(rich_error_code("123456789"), "UNKNOWN");
+    }
+
+    #[test]
+    fn explicit_rich_probe_reports_correlated_server_ack_once() {
+        let mut d = RichDiagnostics::default();
+        d.remember("a", "id", "RICH_CONTROL");
+        let ack = |chat: &str, from_me| RecvEvent::MessageAck {
+            key: WaMessageKey {
+                remote_jid: Some(chat.into()),
+                id: Some("id".into()),
+                from_me: Some(from_me),
+                ..Default::default()
+            },
+            status: baileys_rs::proto::web_message_info::Status::ServerAck as i32,
+            timestamp: None,
+            phash: None,
+        };
+        assert!(d.observe(&ack("b", true)).is_none());
+        assert!(d.observe(&ack("a", false)).is_none());
+        assert!(d.observe(&ack("a", true)).unwrap().1.contains("ACK del servidor confirmado"));
+        assert!(d.observe(&ack("a", true)).is_none());
+        d.remember("a", "id", "HTML_MENU");
+        assert!(d.observe(&ack("a", true)).is_none());
     }
 
     #[test]

@@ -34,6 +34,7 @@ fn describe(text: &str) -> Option<HelpContext> {
         ["=/>test", "ui"] => ("=/>test", "Envía dos botones y un selector NativeFlow. Prueba las opciones A, B, 1 y 2. Manualmente: =/>test ack ui a, =/>test ack ui b, =/>test ack ui one, =/>test ack ui two."),
         ["=/>test", "html"] => ("=/>test", "Prueba Rich HTML experimental. El retorno del SDK no prueba ACK del servidor ni visualización. Un rechazo se comunica como ACK de error."),
         ["=/>test", "html", "native"] => ("=/>test", "Prueba la variante HTML nativa. Requiere soporte de WhatsApp; aceptación del SDK no garantiza que el contenido se muestre."),
+        ["=/>test", "html", "rich"] => ("=/>test", "Control AI Rich sin HTML; distingue la tarjeta Rich del renderizador HTML. El ACK no prueba visualización."),
         ["=/>test", "ack", "row"] => ("=/>test", "Sólo ACK Row: =/>test ack row audio, =/>test ack row mp4, =/>test ack row link."),
         ["=/>test", "ack", "ui"] => ("=/>test", "Sólo ACK UI: =/>test ack ui a, =/>test ack ui b, =/>test ack ui one, =/>test ack ui two."),
         ["=/>test", "ack", "legacy"] => ("=/>test", "Sólo ACK Legacy: =/>test ack legacy audio, =/>test ack legacy mp4, =/>test ack legacy link."),

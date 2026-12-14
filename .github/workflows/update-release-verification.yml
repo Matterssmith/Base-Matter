@@ -6,6 +6,10 @@ on:
     paths:
       - '.github/workflows/update-release-verification.yml'
       - 'providers/baileys-rust/Cargo.toml'
+      - 'providers/baileys-rust/src/**'
+      - 'providers/common/**'
+      - 'src/**'
+      - 'scripts/baileys-delivery-overlay.json'
       - 'scripts/patch-baileys-socket.py'
       - 'scripts/matter-baileys-sdk.sh'
       - 'scripts/matter-provider.sh'

@@ -539,7 +539,7 @@ impl ControlDispatcher {
             }
             ["=/>test"]
             | ["=/>test", "ui" | "row" | "html"]
-            | ["=/>test", "html", "native"]
+            | ["=/>test", "html", "native" | "rich"]
             | ["=/>test", "legacy"] | ["=/>test", "row", "legacy"]
             | ["=/>test", "ack", "row" | "ui" | "legacy"]
             | ["=/>test", "ack", "row" | "legacy", "audio" | "mp4" | "link"]
@@ -549,6 +549,7 @@ impl ControlDispatcher {
                 let output = match parts.as_slice() {
                     ["=/>test", "html"] => "Prueba Rich HTML experimental autorizada.".to_owned(),
                     ["=/>test", "html", "native"] => "Prueba HTML nativa autorizada.".to_owned(),
+                    ["=/>test", "html", "rich"] => "Control AI Rich sin HTML autorizado.".to_owned(),
                     ["=/>test", "ui"] => "🧪 Prueba NativeFlow: botones y selector. Si aparecen, púlsalos. No se modifica ningún dato.".to_owned(),
                     ["=/>test", "row"] => "🧪 Prueba ButtonsRow: Audio, MP4 y Enlace. No se ejecutan descargas.".to_owned(),
                     ["=/>test", "legacy"] => crate::menu::TEST_LEGACY_GUIDE_ES.to_owned(),
@@ -889,7 +890,7 @@ impl ControlDispatcher {
                 }
                 ["test"]
                 | ["test", "ui" | "html" | "row"]
-                | ["test", "html", "native"]
+                | ["test", "html", "native" | "rich"]
                 | ["test", "legacy"]
                 | ["test", "row", "legacy"]
                 | ["test", "ack", "row" | "ui" | "legacy"]
@@ -923,6 +924,7 @@ impl ControlDispatcher {
                         ]
                         .join("\n"),
                         ["test", "html", "native"] => "Prueba HTML nativa autorizada.".to_owned(),
+                        ["test", "html", "rich"] => "Control AI Rich sin HTML autorizado.".to_owned(),
                         ["test", "html"] => [
                             "🧪 Prueba HTML experimental",
                             "Disponible en grupos habilitados y en el chat privado del propietario.",

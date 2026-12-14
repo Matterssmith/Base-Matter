@@ -570,7 +570,7 @@ impl Config {
             }
             ["=/>test"]
             | ["=/>test", "ui" | "row" | "html"]
-            | ["=/>test", "html", "native"]
+            | ["=/>test", "html", "native" | "rich"]
             | ["=/>test", "legacy"]
             | ["=/>test", "row", "legacy"] => true,
             ["=/>register"] | ["=/>register", "start"] => true,

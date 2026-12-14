@@ -38,6 +38,7 @@ pub fn matter_probe_html(probe: HtmlProbe) -> String {
     let (title, status) = match probe {
         HtmlProbe::Experimental => ("Prueba HTML", "Presentación experimental"),
         HtmlProbe::Native => ("Prueba HTML nativa", "Presentación nativa experimental"),
+        HtmlProbe::Rich => ("Control Rich", "Control de presentación"),
     };
     matter_panel(
         title,
@@ -76,13 +77,14 @@ pub fn rich_menu_fixture(menu: &str) -> Option<Message> {
 
 /// Exact test variants, never arbitrary HTML input from chat.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum HtmlProbe { Experimental, Native }
+pub enum HtmlProbe { Experimental, Native, Rich }
 
 pub fn html_probe(command: &str) -> Option<HtmlProbe> {
     let words: Vec<_> = command.split_whitespace().collect();
     match words.as_slice() {
         ["=/>test", "html"] => Some(HtmlProbe::Experimental),
         ["=/>test", "html", "native"] => Some(HtmlProbe::Native),
+        ["=/>test", "html", "rich"] => Some(HtmlProbe::Rich),
         _ => None,
     }
 }
@@ -94,6 +96,9 @@ pub const TEST_HTML: &str = "<div><h1>Matter-Bot</h1><p>Prueba HTML</p><p>Si ves
 pub fn sdk_html_probe_builder(probe: HtmlProbe, own_jid: &str) -> AiRichBuilder {
     let builder = AiRichBuilder::new().bot_jid(own_jid).forwarded_context(false);
     match probe {
+        HtmlProbe::Rich => builder.title("Matter · Control AI Rich")
+            .add_text("Prueba Rich sin HTML: **texto visible**")
+            .add_fallback_text("Prueba Rich sin HTML: respaldo textual"),
         HtmlProbe::Experimental => builder
             .title("Baileys-Rust")
             .footer("HTML Card")
@@ -254,6 +259,17 @@ mod tests {
             }
             assert!(!extract_experimental_nodes(&message).iter().any(|node| node.tag == "bot"));
         }
+    }
+
+    #[test]
+    fn rich_control_contains_no_html() {
+        let builder = sdk_html_probe_builder(HtmlProbe::Rich, "5215598765432@s.whatsapp.net");
+        let payload = builder.build_payload_value();
+        let primitive = &payload["sections"][0]["view_model"]["primitive"];
+        assert_eq!(primitive["__typename"], "GenAIMarkdownTextUXPrimitive");
+        assert!(primitive.get("payload").is_none());
+        assert!(builder.to_plain_text().contains("Prueba Rich sin HTML"));
+        assert_eq!(html_probe("=/>test html rich"), Some(HtmlProbe::Rich));
     }
 
     #[test]
