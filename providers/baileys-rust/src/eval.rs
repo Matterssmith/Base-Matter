@@ -517,7 +517,7 @@ pub async fn run(messages: &MessagesSocket, chat: &str, original: &WaMessage, co
             if !rich_metadata::within_budget(&builder) { bail!("Presupuesto Rich excedido"); }
             let _ = progress.try_send(format!("AIRich: HTML validado ({} bytes); enviando por SDK Rust", html.len()));
             let sent = tokio::time::timeout(Duration::from_secs(20),
-                messages.send_ai_rich(chat, &builder, opts)).await
+                messages.send_ai_rich(chat, &builder, rich_metadata::rich_send_options(opts))).await
                 .map_err(|_| anyhow!("AIRich: tiempo de envío SDK agotado (20s); entrega desconocida"))?
                 .map_err(|_| anyhow!("SDK Rust rechazó AIRich"))?;
             let _ = progress.try_send("AIRich: SDK devolvió mensaje; ACK y render pendientes".into());
@@ -532,7 +532,7 @@ pub async fn run(messages: &MessagesSocket, chat: &str, original: &WaMessage, co
                 .bot_jid(opts.user_jid.clone().ok_or_else(|| anyhow!("Identidad del bot no disponible"))?);
             if !rich_metadata::within_budget(&builder) { bail!("Presupuesto Rich excedido"); }
             let sent = tokio::time::timeout(Duration::from_secs(20),
-                messages.send_ai_rich(chat, &builder, opts)).await?
+                messages.send_ai_rich(chat, &builder, rich_metadata::rich_send_options(opts))).await?
                 .map_err(|_| anyhow!("SDK rechazó HTML"))?;
             (sent, "HTML_TEST")
         }
@@ -547,7 +547,7 @@ pub async fn run(messages: &MessagesSocket, chat: &str, original: &WaMessage, co
                 .bot_jid(opts.user_jid.clone().ok_or_else(|| anyhow!("Identidad del bot no disponible"))?);
             if !rich_metadata::within_budget(&builder) { bail!("Presupuesto Rich excedido"); }
             let sent = tokio::time::timeout(Duration::from_secs(20),
-                messages.send_ai_rich(chat, &builder, opts)).await?
+                messages.send_ai_rich(chat, &builder, rich_metadata::rich_send_options(opts))).await?
                 .map_err(|_| anyhow!("SDK rechazó HTML nativo"))?;
             (sent, "HTML_NATIVE")
         }
@@ -563,7 +563,7 @@ pub async fn run(messages: &MessagesSocket, chat: &str, original: &WaMessage, co
                 .ok_or_else(|| anyhow!("Embedded Screen: serialización rechazada"))?;
             let _ = progress.try_send("Embedded Screen: hoja validada; enviando mediante SDK Rust".into());
             let sent = tokio::time::timeout(Duration::from_secs(20),
-                messages.send_message(chat, AnyMessageContent::Raw(payload), opts)).await?
+                messages.send_message(chat, AnyMessageContent::Raw(payload), rich_metadata::rich_send_options(opts))).await?
                 .map_err(|_| anyhow!("SDK rechazó Embedded Screen"))?;
             js_return = result;
             (sent, "HTML_SHEET")

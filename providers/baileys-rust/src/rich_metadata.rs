@@ -1,7 +1,7 @@
 //! Central presentation schema, not Meta credentials or authorization.
 //! Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 //! Referencia técnica: IdkDev, colaborador de Matterssmith.
-use baileys_rs::utils::AiRichBuilder;
+use baileys_rs::utils::{AiRichBuilder, MessageGenerationOptions};
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
 use serde_json::{json, Value};
@@ -53,6 +53,15 @@ pub fn eval_html_limit() -> usize {
 
 pub fn menu_html_limit() -> usize {
     profile().limits.menu_html_bytes
+}
+
+/// Global WhatsApp Rich transport policy: use the pinned SDK's typed ViewOnce
+/// option exactly once, at the send boundary, for fresh Rich payloads only.
+/// This preserves the builder's actual type, metadata, identity and quote.
+/// Never apply to ordinary text, protocol edits or already wrapped payloads.
+pub fn rich_send_options(mut options: MessageGenerationOptions) -> MessageGenerationOptions {
+    options.view_once = true;
+    options
 }
 
 pub fn wrap_single_select() -> bool {
@@ -286,6 +295,41 @@ pub fn embedded_sheet_message(title: &str, tab: &str, html: &str, jid: &str) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rich_transport_wraps_sdk_payload_once_without_changing_metadata() {
+        use baileys_rs::utils::{generate_wa_message_content, AnyMessageContent};
+        use prost::Message as _;
+        let jid = "123@s.whatsapp.net";
+        let html = "<p>Control</p><button onclick=\"this.textContent='OK'\">Test</button>";
+        let messages = [
+            html_builder("Matter", "Test", html, None).bot_jid(jid).build_message(),
+            html_builder("Matter", "Test", html, Some("https://example.com")).bot_jid(jid).build_message(),
+            AiRichBuilder::new().bot_jid(jid).add_markdown_section("Control Rich").build_message(),
+            embedded_sheet_message("Matter", "Test", html, jid).unwrap(),
+        ];
+        for original in messages {
+            let options = rich_send_options(MessageGenerationOptions {
+                user_jid: Some(jid.into()),
+                ..Default::default()
+            });
+            assert!(options.view_once);
+            assert_eq!(options.user_jid.as_deref(), Some(jid));
+            let expected = original.encode_to_vec();
+            let wrapped = generate_wa_message_content(AnyMessageContent::Raw(original), &options).unwrap();
+            assert!(wrapped.bot_forwarded_message.is_none());
+            assert!(wrapped.rich_response_message.is_none());
+            let decoded = baileys_rs::proto::Message::decode(wrapped.encode_to_vec().as_slice()).unwrap();
+            let inner = decoded.view_once_message.as_ref().unwrap().message.as_ref().unwrap();
+            assert!(inner.view_once_message.is_none());
+            assert_eq!(inner.encode_to_vec(), expected);
+        }
+        let plain = generate_wa_message_content(
+            AnyMessageContent::Text("Control texto".into()),
+            &MessageGenerationOptions::default(),
+        ).unwrap();
+        assert!(plain.view_once_message.is_none());
+    }
 
     #[test]
     fn aura_presentation_exact_json_order_and_utf16_escape() {
