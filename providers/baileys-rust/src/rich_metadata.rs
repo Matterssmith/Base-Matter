@@ -2,7 +2,7 @@
 //! Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 //! Referencia técnica: IdkDev, colaborador de Matterssmith.
 use anyhow::{anyhow, bail, Result};
-use baileys_rs::proto::{message::FutureProofMessage, protocol_message, Message, ProtocolMessage};
+use baileys_rs::proto::{message::{FutureProofMessage, protocol_message, ProtocolMessage}, Message};
 use baileys_rs::socket::MessagesSocket;
 use baileys_rs::types::{WaMessage, WaMessageKey};
 use baileys_rs::utils::{AiRichBuilder, AnyMessageContent, MessageGenerationOptions};
