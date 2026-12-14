@@ -1,7 +1,8 @@
 //! Central presentation schema, not Meta credentials or authorization.
 //! Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 //! Referencia técnica: IdkDev, colaborador de Matterssmith.
-use baileys_rs::utils::{AiRichBuilder, MessageGenerationOptions};
+use baileys_rs::proto::{message::FutureProofMessage, Message};
+use baileys_rs::utils::AiRichBuilder;
 use serde::{Deserialize, Serialize};
 use std::fmt::Write as _;
 use serde_json::{json, Value};
@@ -55,13 +56,23 @@ pub fn menu_html_limit() -> usize {
     profile().limits.menu_html_bytes
 }
 
-/// Global WhatsApp Rich transport policy: use the pinned SDK's typed ViewOnce
-/// option exactly once, at the send boundary, for fresh Rich payloads only.
-/// This preserves the builder's actual type, metadata, identity and quote.
-/// Never apply to ordinary text, protocol edits or already wrapped payloads.
-pub fn rich_send_options(mut options: MessageGenerationOptions) -> MessageGenerationOptions {
-    options.view_once = true;
-    options
+/// Global Rich policy: wrap the fresh SDK payload once, retaining the original
+/// MessageContextInfo (secrets and authenticated bot metadata) at the root.
+/// The SDK's generic view_once option instead nests that metadata. Use raw
+/// content with normal generation options so quotes still reach the Rich leaf.
+/// Client compatibility is experimental; never apply this to text or edits.
+pub fn rich_transport_message(mut message: Message) -> Message {
+    if message.view_once_message.is_some() {
+        return message;
+    }
+    let message_context_info = message.message_context_info.take();
+    Message {
+        message_context_info,
+        view_once_message: Some(FutureProofMessage {
+            message: Some(Box::new(message)),
+        }.into()),
+        ..Default::default()
+    }
 }
 
 pub fn wrap_single_select() -> bool {
@@ -298,7 +309,7 @@ mod tests {
 
     #[test]
     fn rich_transport_wraps_sdk_payload_once_without_changing_metadata() {
-        use baileys_rs::utils::{generate_wa_message_content, AnyMessageContent};
+        use baileys_rs::utils::{generate_wa_message_content, AnyMessageContent, MessageGenerationOptions};
         use prost::Message as _;
         let jid = "123@s.whatsapp.net";
         let html = "<p>Control</p><button onclick=\"this.textContent='OK'\">Test</button>";
@@ -308,20 +319,26 @@ mod tests {
             AiRichBuilder::new().bot_jid(jid).add_markdown_section("Control Rich").build_message(),
             embedded_sheet_message("Matter", "Test", html, jid).unwrap(),
         ];
-        for original in messages {
-            let options = rich_send_options(MessageGenerationOptions {
+        for mut original in messages {
+            let options = MessageGenerationOptions {
                 user_jid: Some(jid.into()),
                 ..Default::default()
-            });
-            assert!(options.view_once);
-            assert_eq!(options.user_jid.as_deref(), Some(jid));
+            };
+            assert!(!options.view_once);
+            let expected_metadata = original.message_context_info.as_ref().unwrap().encode_to_vec();
+            let wrapped = rich_transport_message(original.clone());
+            let once = wrapped.encode_to_vec();
+            assert_eq!(rich_transport_message(wrapped.clone()).encode_to_vec(), once);
+            original.message_context_info = None;
             let expected = original.encode_to_vec();
-            let wrapped = generate_wa_message_content(AnyMessageContent::Raw(original), &options).unwrap();
+            let wrapped = generate_wa_message_content(AnyMessageContent::Raw(wrapped), &options).unwrap();
             assert!(wrapped.bot_forwarded_message.is_none());
             assert!(wrapped.rich_response_message.is_none());
             let decoded = baileys_rs::proto::Message::decode(wrapped.encode_to_vec().as_slice()).unwrap();
+            assert_eq!(decoded.message_context_info.as_ref().unwrap().encode_to_vec(), expected_metadata);
             let inner = decoded.view_once_message.as_ref().unwrap().message.as_ref().unwrap();
             assert!(inner.view_once_message.is_none());
+            assert!(inner.message_context_info.is_none());
             assert_eq!(inner.encode_to_vec(), expected);
         }
         let plain = generate_wa_message_content(
