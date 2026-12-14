@@ -3,7 +3,7 @@
 //! Referencia técnica: IdkDev, colaborador de Matterssmith.
 use anyhow::{anyhow, bail, Result};
 use baileys_rs::proto::{message::{FutureProofMessage, protocol_message, ProtocolMessage}, Message};
-use baileys_rs::socket::MessagesSocket;
+use baileys_rs::socket::{MessageRelayOptions, MessagesSocket};
 use baileys_rs::types::{WaMessage, WaMessageKey};
 use baileys_rs::utils::{AiRichBuilder, AnyMessageContent, MessageGenerationOptions};
 use serde::{Deserialize, Serialize};
@@ -116,6 +116,13 @@ fn rich_edit_message(chat: &str, sent: &WaMessage) -> Option<Message> {
     })
 }
 
+fn rich_edit_relay_options(edit: &Message) -> MessageRelayOptions {
+    let mut options = MessageRelayOptions::default();
+    options.additional_attributes.insert("edit".into(), "1".into());
+    options.additional_nodes = baileys_rs::utils::extract_experimental_nodes(edit);
+    options
+}
+
 /// One fresh Rich card followed by one edit of that card, never a second card.
 /// Do not regenerate secrets, apply a generic edit wrapper or retry on error.
 pub async fn send_rich(
@@ -128,18 +135,25 @@ pub async fn send_rich(
         bail!("Rich inicial no admite una edición preexistente");
     }
     options.view_once = false;
+    println!("MATTER_BAILEYS_RICH_TRANSPORT=INITIAL_STARTED; RENDER_UNVERIFIED");
     let sent = messages.send_message(
         chat, AnyMessageContent::Raw(rich_transport_message(payload)), options,
-    ).await.map_err(|_| anyhow!("SDK rechazó Rich inicial"))?;
+    ).await.map_err(|_| {
+        println!("MATTER_BAILEYS_RICH_TRANSPORT=INITIAL_REJECTED; RENDER_UNVERIFIED");
+        anyhow!("SDK rechazó Rich inicial")
+    })?;
     println!("MATTER_BAILEYS_RICH_TRANSPORT=INITIAL_ACCEPTED; RENDER_UNVERIFIED");
     let Some(edit) = rich_edit_message(chat, &sent) else {
         println!("MATTER_BAILEYS_RICH_TRANSPORT=EDIT_TARGET_INVALID; RENDER_UNVERIFIED");
         bail!("Rich inicial aceptado; destino de edición no válido");
     };
-    // The edit has its own fresh wire ID, but its protocol key targets the
-    // initial card. The initial generated payload already contains its quote.
-    match messages.send_message(
-        chat, AnyMessageContent::Raw(edit), MessageGenerationOptions::default(),
+    // Relay the already constructed protocol envelope without generating a
+    // second edit wrapper. The pinned SDK adds edit=1 only for options.edit;
+    // Raw + default options would silently omit that stanza attribute.
+    // relay_message allocates a fresh wire ID and keeps the SDK's encryption.
+    println!("MATTER_BAILEYS_RICH_TRANSPORT=EDIT_RELAY_STARTED; STANZA_EDIT=1; RENDER_UNVERIFIED");
+    match messages.relay_message(
+        chat, &edit, rich_edit_relay_options(&edit),
     ).await {
         Ok(_) => {
             println!("MATTER_BAILEYS_RICH_TRANSPORT=EDIT_ACCEPTED; RENDER_UNVERIFIED");
@@ -443,6 +457,9 @@ mod tests {
             ..Default::default()
         };
         let edit = rich_edit_message(chat, &sent).unwrap();
+        let relay = rich_edit_relay_options(&edit);
+        assert_eq!(relay.additional_attributes.get("edit").map(String::as_str), Some("1"));
+        assert!(relay.message_id.is_none());
         let decoded = Message::decode(edit.encode_to_vec().as_slice()).unwrap();
         assert!(decoded.view_once_message.is_none());
         let inner = decoded.bot_forwarded_message.as_ref().unwrap().message.as_ref().unwrap();
