@@ -18,5 +18,39 @@
         "    // Matter overlay: never encrypt against an absent session or silently\n    // accept a failed retry bundle. Use server prekeys for the same device.\n    let refresh = if let Some(bundle) = &job.bundle {\n        repo.inject_e2e_session(&job.participant, bundle).await.is_err()\n    } else {\n        let registration_changed = if let Some(received) = job.registration_id {\n            repo.get_session_info(&job.participant).await.is_some_and(|info| {\n                info.registration_id != 0 && u64::from(info.registration_id) != received\n            })\n        } else {\n            false\n        };\n        registration_changed\n    };\n    if refresh || !repo.validate_session(&job.participant).await.exists {\n        messages\n            .assert_sessions(std::slice::from_ref(&job.participant), true)\n            .await?;\n    }\n    if !repo.validate_session(&job.participant).await.exists {\n        return Err(crate::signal::SignalError::Protocol(\n            crate::signal::ProtocolError::NoOpenSession,\n        ).into());\n    }"
       ]
     ]
+  },
+  {
+    "path": "src/Socket/messages_send.rs",
+    "blob": "4994ded14c9a7353426534ca57bb3089c73a2a99",
+    "pairs": [
+      [
+        "pub struct MessagesSocket {",
+        "/// Matter overlay: discard unversioned delivery hints, not Signal keys.\npub fn prepare_sender_key_memory(\n    memory: &mut HashMap<String, bool>,\n    sender: &str,\n) -> bool {\n    let marker = format!(\"matter-skdm-v2:{sender}\");\n    if memory.get(&marker) == Some(&true) {\n        return false;\n    }\n    memory.clear();\n    memory.insert(marker, true);\n    true\n}\n\n/// Only successful device ciphertext nodes justify a delivery hint.\npub fn mark_sender_key_memory(\n    memory: &mut HashMap<String, bool>,\n    attempted: &[String],\n    nodes: &[BinaryNode],\n) -> bool {\n    let mut changed = false;\n    for node in nodes {\n        if node.tag == \"to\" {\n            if let Some(jid) = node.attrs.get(\"jid\") {\n                if attempted.contains(jid) && memory.insert(jid.clone(), true) != Some(true) {\n                    changed = true;\n                }\n            }\n        }\n    }\n    changed\n}\n\npub struct MessagesSocket {"
+      ],
+      [
+        "        let mut should_include_device_identity = is_retry_resend;",
+        "        let mut pending_sender_key_memory: Option<HashMap<String, bool>> = None;\n        let mut should_include_device_identity = is_retry_resend;"
+      ],
+      [
+        "            let enc_group = self\n                .signal_repository",
+        "            // Existing cache entries may include devices that never got a ciphertext.\n            // Reset delivery hints once per sender identity, preserving all Signal keys.\n            sender_key_map_changed |= prepare_sender_key_memory(\n                &mut sender_key_map, group_sender_identity,\n            );\n            let enc_group = self\n                .signal_repository"
+      ],
+      [
+        "                    sender_key_recipients.push(dev.jid.clone());\n                    sender_key_map.insert(dev.jid.clone(), true);\n                    sender_key_map_changed = true;",
+        "                    sender_key_recipients.push(dev.jid.clone());"
+      ],
+      [
+        "                participants_nodes.extend(res.nodes);\n            }\n\n            let mut enc_attrs = extra_attrs.clone();",
+        "                sender_key_map_changed |= mark_sender_key_memory(\n                    &mut sender_key_map, &sender_key_recipients, &res.nodes,\n                );\n                participants_nodes.extend(res.nodes);\n            }\n\n            let mut enc_attrs = extra_attrs.clone();"
+      ],
+      [
+        "            if !is_status && sender_key_map_changed {\n                let mut map_entries = HashMap::new();\n                map_entries.insert(jid.to_string(), Some(serde_json::to_value(&sender_key_map)?));\n                let mut batch = HashMap::new();\n                batch.insert(\"sender-key-memory\".to_string(), map_entries);\n                let _ = self.auth.set_keys(batch).await;\n            }",
+        "            if !is_status && sender_key_map_changed {\n                pending_sender_key_memory = Some(sender_key_map);\n            }"
+      ],
+      [
+        "        self.socket.send_node(&stanza)?;\n\n        // Remember normal sends",
+        "        self.socket.send_node(&stanza)?;\n\n        // A local send failure must never persist an optimistic delivery hint.\n        // A successful local enqueue is not evidence of client decryption.\n        if let Some(memory) = pending_sender_key_memory {\n            let mut entries = HashMap::new();\n            entries.insert(jid.to_string(), Some(serde_json::to_value(&memory)?));\n            let mut batch = HashMap::new();\n            batch.insert(\"sender-key-memory\".to_string(), entries);\n            let _ = self.auth.set_keys(batch).await;\n        }\n\n        // Remember normal sends"
+      ]
+    ]
   }
 ]
