@@ -515,11 +515,9 @@ pub async fn run(messages: &MessagesSocket, chat: &str, original: &WaMessage, co
             let builder = rich_metadata::html_builder_with_text_control(&title, &footer, html)
                 .bot_jid(opts.user_jid.clone().ok_or_else(|| anyhow!("Identidad del bot no disponible"))?);
             if !rich_metadata::within_budget(&builder) { bail!("Presupuesto Rich excedido"); }
-            let raw = rich_metadata::aura_presentation_message(&builder)
-                .ok_or_else(|| anyhow!("AIRich: serialización del perfil Aura rechazada"))?;
             let _ = progress.try_send(format!("AIRich: HTML validado ({} bytes); enviando por SDK Rust", html.len()));
             let sent = tokio::time::timeout(Duration::from_secs(20),
-                messages.send_message(chat, AnyMessageContent::Raw(raw), opts)).await
+                messages.send_ai_rich(chat, &builder, opts)).await
                 .map_err(|_| anyhow!("AIRich: tiempo de envío SDK agotado (20s); entrega desconocida"))?
                 .map_err(|_| anyhow!("SDK Rust rechazó AIRich"))?;
             let _ = progress.try_send("AIRich: SDK devolvió mensaje; ACK y render pendientes".into());
@@ -534,7 +532,7 @@ pub async fn run(messages: &MessagesSocket, chat: &str, original: &WaMessage, co
                 .bot_jid(opts.user_jid.clone().ok_or_else(|| anyhow!("Identidad del bot no disponible"))?);
             if !rich_metadata::within_budget(&builder) { bail!("Presupuesto Rich excedido"); }
             let sent = tokio::time::timeout(Duration::from_secs(20),
-                messages.send_message(chat, AnyMessageContent::Raw(rich_metadata::aura_presentation_message(&builder).ok_or_else(|| anyhow!("Invalid Aura presentation payload"))?), opts)).await?
+                messages.send_ai_rich(chat, &builder, opts)).await?
                 .map_err(|_| anyhow!("SDK rechazó HTML"))?;
             (sent, "HTML_TEST")
         }
@@ -549,7 +547,7 @@ pub async fn run(messages: &MessagesSocket, chat: &str, original: &WaMessage, co
                 .bot_jid(opts.user_jid.clone().ok_or_else(|| anyhow!("Identidad del bot no disponible"))?);
             if !rich_metadata::within_budget(&builder) { bail!("Presupuesto Rich excedido"); }
             let sent = tokio::time::timeout(Duration::from_secs(20),
-                messages.send_message(chat, AnyMessageContent::Raw(rich_metadata::aura_presentation_message(&builder).ok_or_else(|| anyhow!("Invalid Aura presentation payload"))?), opts)).await?
+                messages.send_ai_rich(chat, &builder, opts)).await?
                 .map_err(|_| anyhow!("SDK rechazó HTML nativo"))?;
             (sent, "HTML_NATIVE")
         }

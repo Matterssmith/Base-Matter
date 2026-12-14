@@ -32,7 +32,7 @@ use matter_baileys_rust::{
     control::{Config, ControlAck, SessionLease},
     ipc::deliver,
     ping::{effective_ping_mode, matter_ping_message, ping_request, plain_ping_message, PingMode, PingTiming},
-    html_probe, native_menu_builder, rich_metadata, HtmlProbe,
+    html_probe, native_menu_builder, rich_metadata, sdk_html_probe_builder, HtmlProbe,
     session::{read_existing, verify_identity},
 };
 use std::{collections::VecDeque, env, path::PathBuf, sync::Arc, time::{Duration, Instant}};
@@ -1840,10 +1840,10 @@ async fn handle(
         }
         if html {
             let rich = creds.me.as_ref().and_then(|me| native_menu_builder(&body)
-                .and_then(|builder| rich_metadata::aura_presentation_message(&builder.bot_jid(me.id.clone()).wrap_bot_forwarded(true))));
-            if let Some(payload) = rich {
+                .map(|builder| builder.bot_jid(me.id.clone()).wrap_bot_forwarded(true)));
+            if let Some(builder) = rich {
                 match response_help::send(&trace, &chat, text, "MENU WEB", Duration::from_secs(5),
-                    messages.send_message(&chat, AnyMessageContent::Raw(payload), MessageGenerationOptions {
+                    messages.send_ai_rich(&chat, &builder, MessageGenerationOptions {
                         user_jid: creds.me.as_ref().map(|me| me.id.clone()), ..Default::default()
                     })).await {
                     Ok(Ok(sent)) => {
@@ -1985,9 +1985,8 @@ async fn handle(
         let sent = match probe {
             Some(HtmlProbe::Experimental) => {
                 println!("MATTER_BAILEYS_HTML_EXAMPLE=LUFEROS_DIRECT");
-                let builder = rich_metadata::html_builder("Matter · Prueba HTML", "Matterssmith",
-                    &matter_baileys_rust::matter_probe_html(HtmlProbe::Experimental), None)
-                    .bot_jid(options.user_jid.clone().ok_or_else(|| anyhow!("Missing authenticated bot identity"))?);
+                let builder = sdk_html_probe_builder(HtmlProbe::Experimental,
+                    options.user_jid.as_deref().ok_or_else(|| anyhow!("Missing authenticated bot identity"))?);
                 if !rich_metadata::within_budget(&builder) { bail!("Rich budget exceeded"); }
                 response_help::send(
                     &trace, &chat, text, "HTML TEST", Duration::from_secs(20),
@@ -1996,11 +1995,8 @@ async fn handle(
             }
             Some(HtmlProbe::Native) => {
                 println!("MATTER_BAILEYS_HTML_EXAMPLE=LUFEROS_NATIVE");
-                let builder = rich_metadata::html_builder("Matter · Prueba HTML nativa", "Matterssmith",
-                    &matter_baileys_rust::matter_probe_html(HtmlProbe::Native),
-                    Some("https://github.com/LuferOS/Baileys-Rust"))
-                    .disclaimer("Respuesta generada por bot")
-                    .bot_jid(options.user_jid.clone().ok_or_else(|| anyhow!("Missing authenticated bot identity"))?);
+                let builder = sdk_html_probe_builder(HtmlProbe::Native,
+                    options.user_jid.as_deref().ok_or_else(|| anyhow!("Missing authenticated bot identity"))?);
                 if !rich_metadata::within_budget(&builder) { bail!("Rich budget exceeded"); }
                 response_help::send(
                     &trace, &chat, text, "HTML NATIVO", Duration::from_secs(20),
@@ -2016,7 +2012,7 @@ async fn handle(
                     .wrap_bot_forwarded(true);
                 response_help::send(
                     &trace, &chat, text, "HTML MENU", Duration::from_secs(20),
-                    messages.send_message(&chat, AnyMessageContent::Raw(rich_metadata::aura_presentation_message(&builder).ok_or_else(|| anyhow!("Invalid Aura presentation payload"))?), options),
+                    messages.send_ai_rich(&chat, &builder, options),
                 ).await
             }
         };

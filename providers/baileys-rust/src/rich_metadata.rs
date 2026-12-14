@@ -266,8 +266,7 @@ pub fn aura_presentation_message(builder: &AiRichBuilder) -> Option<baileys_rs::
     Some(message)
 }
 
-/// Build one embedded sheet using the pinned SDK and the authenticated identity.
-    /// The sample's presentation shape is reproduced, not third-party verification.
+/// Build one embedded sheet using the complete SDK schema and authenticated identity.
 pub fn embedded_sheet_message(title: &str, tab: &str, html: &str, jid: &str) -> Option<baileys_rs::proto::Message> {
     if jid.is_empty() || title.is_empty() || title.len() > 128 || tab.is_empty()
         || tab.len() > 128 || html.is_empty() || html.len() > eval_html_limit()
@@ -281,25 +280,7 @@ pub fn embedded_sheet_message(title: &str, tab: &str, html: &str, jid: &str) -> 
         .add_markdown_section(title)
         .add_embedded_screen_html(title, tab, html, "https://example.com", Vec::new());
     if !within_budget(&builder) { return None; }
-    let mut message = builder.build_message();
-    let rich = message.bot_forwarded_message.as_mut()?.message.as_mut()?.rich_response_message.as_mut()?;
-    let unified = rich.unified_response.as_mut()?;
-    let original: Value = serde_json::from_slice(unified.data.as_ref()?).ok()?;
-    let id = original.get("response_id")?.as_str()?;
-    let payload = json!({
-        "response_id": id,
-        "sections": [{"view_model": {
-            "__typename": profile().types.layout.as_str(),
-            "primitive": {"__typename": "GenAIMarkdownTextUXPrimitive", "text": title}
-        }}],
-        "embedded_screens": original.get("embedded_screens")?
-    });
-    let data = serde_json::to_vec(&payload).ok()?;
-    if data.len() > profile().limits.serialized_json_bytes { return None; }
-    unified.data = Some(data);
-    let meta = message.message_context_info.as_mut()?.bot_metadata.as_mut()?;
-    meta.bot_response_id = Some(id.to_owned());
-    Some(message)
+    Some(builder.build_message())
 }
 
 #[cfg(test)]
@@ -430,7 +411,8 @@ mod tests {
         let message = embedded_sheet_message("Matter", "Test", "<p>Hola</p>", "123@s.whatsapp.net").unwrap();
         let rich = message.bot_forwarded_message.as_ref().unwrap().message.as_ref().unwrap().rich_response_message.as_ref().unwrap();
         let value: Value = serde_json::from_slice(rich.unified_response.as_ref().unwrap().data.as_ref().unwrap()).unwrap();
-        assert_eq!(value.as_object().unwrap().len(), 3);
+        assert_eq!(value["__typename"], "GenAIUnifiedResponse");
+        assert_eq!(value["title"], "Matter");
         assert_eq!(value["sections"][0]["view_model"]["primitive"]["__typename"], "GenAIMarkdownTextUXPrimitive");
         let sheet = &value["embedded_screens"][0]["content"][0];
         assert_eq!(sheet["__typename"], "FOAIDNixelButtonSheets");

@@ -69,7 +69,7 @@ pub fn rich_menu_fixture(menu: &str) -> Option<Message> {
     if html.len() > rich_metadata::menu_html_limit() {
         return None;
     }
-    let builder = rich_metadata::html_builder("Matterssmith", "", &html, Some(""));
+    let builder = rich_metadata::html_builder("Matterssmith", "", &html, None);
     Some(build_html_message(&builder))
 }
 
@@ -89,7 +89,29 @@ pub fn html_probe(command: &str) -> Option<HtmlProbe> {
 
 pub const TEST_HTML: &str = "<div><h1>Matter-Bot</h1><p>Prueba HTML</p><p>Si ves este contenido con formato, WhatsApp lo ha renderizado.</p></div>";
 
-/// Build native menu content using only escaped controller output, not chat HTML.
+/// Minimal upstream example control, separate from Matter's styled HTML.
+/// Use the authenticated bot JID rather than the SDK's external default.
+pub fn sdk_html_probe_builder(probe: HtmlProbe, own_jid: &str) -> AiRichBuilder {
+    let builder = AiRichBuilder::new().bot_jid(own_jid).forwarded_context(false);
+    match probe {
+        HtmlProbe::Experimental => builder
+            .title("Baileys-Rust")
+            .footer("HTML Card")
+            .add_html_section("<h2>Baileys-Rust AI HTML</h2><p>Prueba de HTML en WhatsApp.</p>", Vec::new()),
+        HtmlProbe::Native => builder
+            .title("Panel Nativo")
+            .footer("Baileys-Rust")
+            .disclaimer("Respuesta generada por el bot")
+            .add_native_html_section(
+                "<div style='padding:12px'><h3>Vista Nativa HTML</h3><p>Prueba de HTML nativo.</p></div>",
+                "https://github.com/LuferOS/Baileys-Rust",
+                Vec::new(),
+            ),
+    }
+}
+
+/// Build menu content using only escaped controller output, not chat HTML.
+
 pub fn native_menu_builder(menu: &str) -> Option<AiRichBuilder> {
     if menu.is_empty() || menu.len() > 3800 || menu.chars().any(|c| c.is_control() && c != '\n') { return None; }
     let mut escaped = String::new();
@@ -105,7 +127,7 @@ pub fn native_menu_builder(menu: &str) -> Option<AiRichBuilder> {
     }
     let html = matter_panel("Menú de comandos", &format!("<pre>{escaped}</pre>"), "Consulta · Solo lectura");
     if html.len() > rich_metadata::menu_html_limit() { return None; }
-    let builder = rich_metadata::html_builder("Matter-Bot", "Matterssmith", &html, Some(""));
+    let builder = rich_metadata::html_builder("Matter-Bot", "Matterssmith", &html, None);
     rich_metadata::within_budget(&builder).then_some(builder)
 }
 
@@ -123,7 +145,7 @@ mod tests {
         let raw = rich.unified_response.as_ref().unwrap().data.as_ref().unwrap();
         let payload: serde_json::Value = serde_json::from_slice(raw).unwrap();
         let primitive = &payload["sections"][0]["view_model"]["primitive"];
-        assert_eq!(primitive["__typename"], "GenAIaeacdsnwHtmlPrimitive");
+        assert_eq!(primitive["__typename"], "FOAHtmlPrimitiveDemoDONOTUSE");
         let html = primitive["payload"].as_str().unwrap();
         assert!(html.contains("&lt;script&gt;"));
         assert!(!html.contains("<script>"));
@@ -152,7 +174,7 @@ mod tests {
         assert!(html_probe("=/>test html <script>").is_none());
         let payload = native_menu_builder("<script>\n=/>menu").unwrap().build_payload_value();
         let primitive = &payload["sections"][0]["view_model"]["primitive"];
-        assert_eq!(primitive["__typename"], "GenAIaeacdsnwHtmlPrimitive");
+        assert_eq!(primitive["__typename"], "FOAHtmlPrimitiveDemoDONOTUSE");
         assert!(primitive["payload"].as_str().unwrap().contains("&lt;script&gt;"));
     }
 
@@ -192,6 +214,45 @@ mod tests {
             assert!(metadata.invoker_jid.is_none());
             assert!(metadata.verification_metadata.is_none());
             assert!(!extract_experimental_nodes(&decoded).iter().any(|node| node.tag == "bot"));
+        }
+    }
+
+    #[test]
+    fn sdk_live_probes_keep_complete_wrapper_metadata_and_fallback() {
+        use baileys_rs::utils::{generate_wa_message, AnyMessageContent, MessageGenerationOptions};
+        let own = "5215598765432@s.whatsapp.net";
+        for (probe, primitive_type) in [
+            (HtmlProbe::Experimental, "FOAHtmlPrimitiveDemoDONOTUSE"),
+            (HtmlProbe::Native, "GenAIaeacdsnwHtmlPrimitive"),
+        ] {
+            let builder = sdk_html_probe_builder(probe, own);
+            let generated = generate_wa_message(
+                "120363000000000000@g.us",
+                AnyMessageContent::Raw(builder.build_message()),
+                &MessageGenerationOptions { user_jid: Some(own.to_owned()), ..Default::default() },
+            ).unwrap();
+            let message = generated.message.unwrap();
+            let context = message.message_context_info.as_ref().unwrap();
+            let meta = context.bot_metadata.as_ref().unwrap();
+            assert_eq!(meta.invoker_jid.as_deref(), Some(own));
+            assert_eq!(context.device_list_metadata_version, Some(2));
+            assert_eq!(context.message_secret.as_ref().unwrap().len(), 32);
+            assert_eq!(context.bot_message_secret.as_ref().unwrap().len(), 32);
+            let rich = message.bot_forwarded_message.as_ref().unwrap().message.as_ref().unwrap().rich_response_message.as_ref().unwrap();
+            assert_eq!(rich.message_type, Some(1));
+            assert!(rich.submessages.iter().any(|sub| sub.message_text.as_ref().is_some_and(|text| text.contains("Prueba"))));
+            let json: serde_json::Value = serde_json::from_slice(rich.unified_response.as_ref().unwrap().data.as_ref().unwrap()).unwrap();
+            assert_eq!(json["__typename"], "GenAIUnifiedResponse");
+            assert_eq!(json["response_id"].as_str(), meta.bot_response_id.as_deref());
+            let primitive = &json["sections"][0]["view_model"]["primitive"];
+            assert_eq!(primitive["__typename"], primitive_type);
+            assert_eq!(primitive["trusted_sources"], serde_json::json!([]));
+            if probe == HtmlProbe::Native {
+                assert_eq!(primitive["url"], "https://github.com/LuferOS/Baileys-Rust");
+            } else {
+                assert!(primitive.get("url").is_none());
+            }
+            assert!(!extract_experimental_nodes(&message).iter().any(|node| node.tag == "bot"));
         }
     }
 
