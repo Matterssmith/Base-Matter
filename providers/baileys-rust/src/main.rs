@@ -33,6 +33,7 @@ use matter_baileys_rust::{
     ipc::deliver,
     ping::{effective_ping_mode, matter_ping_message, ping_request, plain_ping_message, PingMode, PingTiming},
     html_probe, native_menu_builder, rich_metadata, sdk_html_probe_builder, HtmlProbe,
+    social_mati, social_mati_menu_builders, social_mati_probe_actions,
     session::{read_existing, verify_identity},
 };
 use std::{collections::VecDeque, env, path::PathBuf, sync::Arc, time::{Duration, Instant}};
@@ -1997,68 +1998,78 @@ async fn handle(
             let _ = response_help::send(&trace, &chat, text, "TEXTO", Duration::from_secs(20), send_text(messages, &chat, AnyMessageContent::Text("HTML desactivado en la configuración del socket.".into()), MessageGenerationOptions::default())).await;
             return Ok(AlertKind::Admission);
         }
-        // All live HTML paths share the bundled presentation schema.
-        // Bind only the authenticated identity, never the SDK default identity.
-        let options = MessageGenerationOptions {
-            user_jid: creds.me.as_ref().map(|m| m.id.clone()),
-            quoted: Some(Box::new(message.clone())),
-            ..Default::default()
-        };
-        let sent = match probe {
-            Some(HtmlProbe::Rich) => {
-                let builder = sdk_html_probe_builder(HtmlProbe::Rich,
-                    options.user_jid.as_deref().ok_or_else(|| anyhow!("Missing authenticated bot identity"))?);
-                response_help::send(
-                    &trace, &chat, text, "RICH CONTROL", Duration::from_secs(20),
-                    messages.send_ai_rich(&chat, &builder, options),
-                ).await
-            }
-            Some(HtmlProbe::Experimental) => {
-                println!("MATTER_BAILEYS_HTML_EXAMPLE=LUFEROS_DIRECT");
-                let builder = sdk_html_probe_builder(HtmlProbe::Experimental,
-                    options.user_jid.as_deref().ok_or_else(|| anyhow!("Missing authenticated bot identity"))?);
-                if !rich_metadata::within_budget(&builder) { bail!("Rich budget exceeded"); }
-                response_help::send(
-                    &trace, &chat, text, "HTML TEST", Duration::from_secs(20),
-                    messages.send_ai_rich(&chat, &builder, options),
-                ).await
-            }
-            Some(HtmlProbe::Native) => {
-                println!("MATTER_BAILEYS_HTML_EXAMPLE=LUFEROS_NATIVE");
-                let builder = sdk_html_probe_builder(HtmlProbe::Native,
-                    options.user_jid.as_deref().ok_or_else(|| anyhow!("Missing authenticated bot identity"))?);
-                if !rich_metadata::within_budget(&builder) { bail!("Rich budget exceeded"); }
-                response_help::send(
-                    &trace, &chat, text, "HTML NATIVO", Duration::from_secs(20),
-                    messages.send_ai_rich(&chat, &builder, options),
-                ).await
+        // Preserve the SDK's authenticated transport. Only presentation and
+        // the owner-approved welcome/card order change.
+        let own_jid = creds.me.as_ref().map(|me| me.id.clone())
+            .ok_or_else(|| anyhow!("Missing authenticated bot identity"))?;
+        let (primary, secondary, variant, diagnostic) = match probe {
+            Some(probe) => {
+                let (variant, diagnostic) = match probe {
+                    HtmlProbe::Experimental => ("HTML TEST", "HTML_TEST"),
+                    HtmlProbe::Native => ("HTML NATIVO", "HTML_NATIVE"),
+                    HtmlProbe::Rich => ("RICH CONTROL", "RICH_CONTROL"),
+                };
+                let primary = sdk_html_probe_builder(probe, &own_jid);
+                let secondary = social_mati_probe_actions(probe, &own_jid);
+                if probe != HtmlProbe::Rich && secondary.is_none() {
+                    bail!("Social Mati actions rejected");
+                }
+                (primary, secondary, variant, diagnostic)
             }
             None => {
-                let own_jid = options.user_jid.clone()
-                    .ok_or_else(|| anyhow!("Missing authenticated bot identity"))?;
-                let builder = native_menu_builder(&body)
-                    .ok_or_else(|| anyhow!("HTML menu rejected"))?
-                    .bot_jid(own_jid)
-                    .wrap_bot_forwarded(true);
-                response_help::send(
-                    &trace, &chat, text, "HTML MENU", Duration::from_secs(20),
-                    messages.send_ai_rich(&chat, &builder, options),
-                ).await
+                let (first, second) = social_mati_menu_builders(&body)
+                    .ok_or_else(|| anyhow!("HTML menu rejected"))?;
+                (first.bot_jid(own_jid.clone()).wrap_bot_forwarded(true),
+                 Some(second.bot_jid(own_jid.clone()).wrap_bot_forwarded(true)),
+                 "HTML MENU", "HTML_MENU")
             }
         };
-        let (label, kind) = match sent {
-            Ok(Ok(sent)) => {
-                if sent.key.from_me == Some(true) && sent.key.remote_jid.as_deref() == Some(chat.as_str()) {
-                    if let Some(id) = sent.key.id.as_deref() {
-                        diagnostics.remember(&chat, id, match probe { Some(HtmlProbe::Experimental) => "HTML_TEST", Some(HtmlProbe::Native) => "HTML_NATIVE", Some(HtmlProbe::Rich) => "RICH_CONTROL", None => "HTML_MENU" });
+        if !rich_metadata::within_budget(&primary) {
+            bail!("Rich budget exceeded");
+        }
+        // The greeting follows Matter's normal blank-then-edit text path.
+        // The Rich-only diagnostic remains exactly one non-HTML message.
+        if secondary.is_some() {
+            response_help::send(
+                &trace, &chat, text, "TEXTO", Duration::from_secs(20),
+                send_text(messages, &chat, AnyMessageContent::Text(social_mati::WELCOME.into()),
+                    MessageGenerationOptions {
+                        user_jid: Some(own_jid.clone()), ..Default::default()
+                    }),
+            ).await?.map_err(|_| anyhow!("Social Mati welcome rejected"))?;
+        }
+        let mut label = "SDK aceptó el envío; ACK del servidor pendiente; visualización sin verificar.";
+        let mut kind = AlertKind::HtmlUnverified;
+        for (index, builder) in std::iter::once(primary).chain(secondary).enumerate() {
+            let options = MessageGenerationOptions {
+                user_jid: Some(own_jid.clone()),
+                quoted: (index == 0).then(|| Box::new(message.clone())),
+                ..Default::default()
+            };
+            match response_help::send(
+                &trace, &chat, text, variant, Duration::from_secs(20),
+                messages.send_ai_rich(&chat, &builder, options),
+            ).await {
+                Ok(Ok(sent)) => {
+                    if sent.key.from_me == Some(true) && sent.key.remote_jid.as_deref() == Some(chat.as_str()) {
+                        if let Some(id) = sent.key.id.as_deref() {
+                            diagnostics.remember(&chat, id, diagnostic);
+                        }
                     }
                 }
-                ("SDK aceptó el envío; ACK del servidor pendiente; visualización sin verificar.", AlertKind::HtmlUnverified)
+                Ok(Err(_)) => {
+                    label = "El SDK rechazó un envío HTML; la secuencia puede estar incompleta.";
+                    kind = AlertKind::Error;
+                    break;
+                }
+                Err(_) => {
+                    label = "Tiempo de espera agotado; secuencia HTML no confirmada.";
+                    kind = AlertKind::HtmlTimeout;
+                    break;
+                }
             }
-            Ok(Err(_)) => ("El SDK rechazó el envío HTML.", AlertKind::Error),
-            Err(_) => ("Tiempo de espera agotado; envío HTML no confirmado.", AlertKind::HtmlTimeout),
-        };
-        // A probe always returns a diagnostic; the menu stays HTML-only on SDK success.
+        }
+        // A probe always returns a diagnostic; the menu has no extra status on SDK success.
         if probe.is_some() || kind != AlertKind::HtmlUnverified {
             let variant = match probe { Some(HtmlProbe::Experimental) => "HTML experimental", Some(HtmlProbe::Native) => "HTML nativo", Some(HtmlProbe::Rich) => "Control AI Rich sin HTML", None => "Menú web" };
             let report = format!("{variant} · {label}");

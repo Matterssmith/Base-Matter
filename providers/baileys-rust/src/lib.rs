@@ -13,6 +13,7 @@ pub mod pairing_wire;
 pub mod session;
 pub mod ui;
 pub mod rich_metadata;
+pub mod social_mati;
 pub mod wallpaper;
 #[path = "../../../src/classic_template.rs"]
 pub mod classic_template;
@@ -26,54 +27,20 @@ pub fn build_html_message(builder: &AiRichBuilder) -> Message {
     builder.clone().bot_jid("").wrap_bot_forwarded(true).build_message()
 }
 
-const MATTER_RICH_CSS: &str = include_str!("../../common/matter-rich.css");
-
-fn matter_panel(title: &str, content: &str, status: &str) -> String {
-    format!(
-        r#"<style>{MATTER_RICH_CSS}</style><section class="matter-shell" aria-label="Matter panel"><header>Matter · MSEL Design<h2>{title}</h2></header><p class="matter-status">{status}</p>{content}<footer>Hecho por Lournyx Matterssmith [Lou-Nyx].</footer></section>"#
-    )
-}
-
+/// Offline preview of both fixed Social Mati cards. The non-HTML control
+/// does not use this function on the wire.
 pub fn matter_probe_html(probe: HtmlProbe) -> String {
-    let (title, status) = match probe {
-        HtmlProbe::Experimental => ("Prueba HTML", "Presentación experimental"),
-        HtmlProbe::Native => ("Prueba HTML nativa", "Presentación nativa experimental"),
-        HtmlProbe::Rich => ("Control Rich", "Control de presentación"),
-    };
-    matter_panel(
-        title,
-        "<p>Comprueba la barra de título, contraste y lectura del panel.</p><p>Ayuda: confirma visualmente el resultado en tu dispositivo.</p>",
-        status,
-    )
+    if probe == HtmlProbe::Rich {
+        return String::new();
+    }
+    let (first, second) = social_mati::cards(None).expect("Bundled Social Mati cards");
+    first + &second
 }
 
-/// Create a bounded, escaped, static Matter HTML fixture, never arbitrary HTML.
+/// Build the same bounded, escaped menu fixture used in the aggregate preview.
 pub fn rich_menu_fixture(menu: &str) -> Option<Message> {
-    if menu.is_empty()
-        || menu.len() > 3800
-        || menu.chars().any(|c| c.is_control() && c != '\n')
-    {
-        return None;
-    }
-    let mut escaped = String::new();
-    for ch in menu.chars() {
-        match ch {
-            '&' => escaped.push_str("&amp;"),
-            '<' => escaped.push_str("&lt;"),
-            '>' => escaped.push_str("&gt;"),
-            '"' => escaped.push_str("&quot;"),
-            '\'' => escaped.push_str("&#39;"),
-            _ => escaped.push(ch),
-        }
-    }
-    let html = matter_panel("Menú de comandos", &format!("<pre>{escaped}</pre>"), "Consulta · Solo lectura");
-    if html.len() > rich_metadata::menu_html_limit() {
-        return None;
-    }
-    let builder = rich_metadata::html_builder("Matterssmith", "", &html, None);
-    Some(build_html_message(&builder))
+    native_menu_builder(menu).map(|builder| build_html_message(&builder))
 }
-
 
 /// Exact test variants, never arbitrary HTML input from chat.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -91,48 +58,58 @@ pub fn html_probe(command: &str) -> Option<HtmlProbe> {
 
 pub const TEST_HTML: &str = "<div><h1>Matter-Bot</h1><p>Prueba HTML</p><p>Si ves este contenido con formato, WhatsApp lo ha renderizado.</p></div>";
 
-/// Minimal upstream example control, separate from Matter's styled HTML.
-/// Use the authenticated bot JID rather than the SDK's external default.
-pub fn sdk_html_probe_builder(probe: HtmlProbe, own_jid: &str) -> AiRichBuilder {
-    let builder = AiRichBuilder::new().bot_jid(own_jid).forwarded_context(false);
+// Keep the SDK's existing Rich primitives, identity and fallback metadata.
+fn social_mati_probe_card(probe: HtmlProbe, own_jid: &str, html: String, primary: bool) -> AiRichBuilder {
+    let mut builder = AiRichBuilder::new().bot_jid(own_jid).forwarded_context(false);
+    if primary {
+        builder = builder.title("Social Mati ⭐");
+    }
     match probe {
-        HtmlProbe::Rich => builder.title("Matter · Control AI Rich")
-            .add_text("Prueba Rich sin HTML: **texto visible**")
-            .add_fallback_text("Prueba Rich sin HTML: respaldo textual"),
-        HtmlProbe::Experimental => builder
-            .title("Baileys-Rust")
-            .footer("HTML Card")
-            .add_html_section("<h2>Baileys-Rust AI HTML</h2><p>Prueba de HTML en WhatsApp.</p>", Vec::new()),
         HtmlProbe::Native => builder
-            .title("Panel Nativo")
-            .footer("Baileys-Rust")
-            .disclaimer("Respuesta generada por el bot")
-            .add_native_html_section(
-                "<div style='padding:12px'><h3>Vista Nativa HTML</h3><p>Prueba de HTML nativo.</p></div>",
-                "https://github.com/LuferOS/Baileys-Rust",
-                Vec::new(),
-            ),
+            .add_native_html_section(html, "https://github.com/LuferOS/Baileys-Rust", Vec::new())
+            .add_fallback_text("Prueba HTML nativa Social Mati"),
+        HtmlProbe::Experimental => builder
+            .add_html_section(html, Vec::new())
+            .add_fallback_text("Prueba HTML Social Mati"),
+        HtmlProbe::Rich => unreachable!("Rich control has no HTML"),
     }
 }
 
-/// Build menu content using only escaped controller output, not chat HTML.
-
-pub fn native_menu_builder(menu: &str) -> Option<AiRichBuilder> {
-    if menu.is_empty() || menu.len() > 3800 || menu.chars().any(|c| c.is_control() && c != '\n') { return None; }
-    let mut escaped = String::new();
-    for ch in menu.chars() {
-        match ch {
-            '&' => escaped.push_str("&amp;"),
-            '<' => escaped.push_str("&lt;"),
-            '>' => escaped.push_str("&gt;"),
-            '"' => escaped.push_str("&quot;"),
-            '\'' => escaped.push_str("&#39;"),
-            _ => escaped.push(ch),
-        }
+pub fn sdk_html_probe_builder(probe: HtmlProbe, own_jid: &str) -> AiRichBuilder {
+    if probe == HtmlProbe::Rich {
+        return AiRichBuilder::new().bot_jid(own_jid).forwarded_context(false)
+            .title("Matter · Control AI Rich")
+            .add_text("Prueba Rich sin HTML: **texto visible**")
+            .add_fallback_text("Prueba Rich sin HTML: respaldo textual");
     }
-    let html = matter_panel("Menú de comandos", &format!("<pre>{escaped}</pre>"), "Consulta · Solo lectura");
-    if html.len() > rich_metadata::menu_html_limit() { return None; }
-    let builder = rich_metadata::html_builder("Matter-Bot", "Matterssmith", &html, None);
+    let (first, _) = social_mati::cards(None).expect("Bundled Social Mati cards");
+    social_mati_probe_card(probe, own_jid, first, true)
+}
+
+pub fn social_mati_probe_actions(probe: HtmlProbe, own_jid: &str) -> Option<AiRichBuilder> {
+    if probe == HtmlProbe::Rich {
+        return None;
+    }
+    let (_, second) = social_mati::cards(None)?;
+    let builder = social_mati_probe_card(probe, own_jid, second, false);
+    rich_metadata::within_budget(&builder).then_some(builder)
+}
+
+/// Two independent cards for the normal web menu; catalog remains read-only.
+pub fn social_mati_menu_builders(menu: &str) -> Option<(AiRichBuilder, AiRichBuilder)> {
+    let (first, second) = social_mati::cards(Some(menu))?;
+    let first = rich_metadata::html_builder("Social Mati ⭐", "", &first, None);
+    let second = rich_metadata::html_builder("", "", &second, None);
+    (rich_metadata::within_budget(&first) && rich_metadata::within_budget(&second))
+        .then_some((first, second))
+}
+
+/// Aggregate full-menus comparison keeps its one Web slot, without adding
+/// extra welcome messages to the classic/buttons comparison.
+pub fn native_menu_builder(menu: &str) -> Option<AiRichBuilder> {
+    let (first, second) = social_mati::cards(Some(menu))?;
+    let html = first + &second;
+    let builder = rich_metadata::html_builder("Social Mati ⭐", "", &html, None);
     rich_metadata::within_budget(&builder).then_some(builder)
 }
 
@@ -273,20 +250,37 @@ mod tests {
     }
 
     #[test]
-    fn matter_design_is_static_and_shared() {
+    fn matter_design_is_bounded_and_shared() {
         for probe in [HtmlProbe::Experimental, HtmlProbe::Native] {
             let html = matter_probe_html(probe);
-            assert!(html.contains("matter-shell"));
+            assert!(html.contains("Accesibilidad rápida"));
             assert!(html.contains("prefers-reduced-motion"));
-            assert!(html.contains("forced-colors"));
+            assert!(html.contains("Ajustes de<br>accesibilidad"));
             assert!(!html.contains("<script"));
         }
         let builder = native_menu_builder("<img src=x onerror=alert(1)>").unwrap();
         let payload = builder.build_payload_value();
         let html = payload["sections"][0]["view_model"]["primitive"]["payload"].as_str().unwrap();
         assert!(html.contains("&lt;img"));
-        assert!(!html.contains("<img"));
+        assert!(!html.contains("<img src=x"));
         assert!(html.contains("Solo lectura"));
+    }
+
+    #[test]
+    fn social_mati_menu_and_probe_cards_share_design_not_identity() {
+        let (first, second) = social_mati_menu_builders("=/>menu\n=/>status").unwrap();
+        let a = first.build_payload_value();
+        let b = second.build_payload_value();
+        let payload = |v: &serde_json::Value| v["sections"][0]["view_model"]["primitive"]["payload"].as_str().unwrap().to_owned();
+        assert!(payload(&a).contains("=/>status"));
+        assert!(payload(&a).contains("Accesibilidad rápida"));
+        assert!(payload(&b).contains("Ajustes de<br>accesibilidad"));
+        for probe in [HtmlProbe::Experimental, HtmlProbe::Native] {
+            let builder = social_mati_probe_actions(probe, "123@s.whatsapp.net").unwrap();
+            assert!(payload(&builder.build_payload_value()).contains("data:image/jpeg;base64,"));
+            assert!(rich_metadata::within_budget(&builder));
+        }
+        assert!(social_mati_probe_actions(HtmlProbe::Rich, "123@s.whatsapp.net").is_none());
     }
 
     #[test]

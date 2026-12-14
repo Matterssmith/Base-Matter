@@ -1,3 +1,7 @@
+## 2026-12-14 — Port Rust del diseño final Social Mati
+
+Por instrucción del propietario se traslada la referencia JS aprobada a plantillas y generador Rust, sin ejecutar Node ni descargar recursos en runtime. JPEG idénticos al App-Matter fijado, incluidos como bytes y Base64; CSS original, dos tarjetas con siete acciones locales. Menú web y test html / native envían saludo normal (vacío→edición), tarjeta principal citada y tarjeta complementaria con el mismo SDK autenticado; pruebas conservan diagnóstico adicional, ACK individual y control test html rich sin HTML. Full menus conserva su único slot Web combinado. Catálogo autorizado escapado y visible en primera tarjeta, sin inventar progreso real ni ejecutar comandos desde HTML. Límite específico Social Mati 48.000 bytes entre tarjetas fijas, catálogo previo 3.800 bytes, límite Eval arbitrario y JSON global intactos. No se modifica SDK, Signal, roles, admisión, credenciales ni identidad; rutas Rich nativas siguen experimentales y no se afirma que implementen vacío→edición. Pruebas offline añadidas; CI y render/interacción reales pendientes. No desplegar ni promover. README revisados: 2/2. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 # Matter · MSEL Design — HTML v1
 
 Rust es la implementación provisional; la segunda versión se implementará en MSEL cuando sea estable. La hoja visual común vive en `providers/common/matter-rich.css`.

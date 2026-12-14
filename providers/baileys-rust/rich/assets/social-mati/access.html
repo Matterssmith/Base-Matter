@@ -1,0 +1,67 @@
+
+<div class="sm">
+
+<img src="{{BANNER}}" alt="Social Mati"
+style="width:100%;height:auto;border-radius:15px 15px 0 0">
+
+<div style="padding:5px 7px 8px">
+
+<table>
+<tr>
+<td width="16%">
+<div style="background:#087cf0;border-radius:12px;color:white;text-align:center;padding:8px 2px;font-size:26px">
+♿
+</div>
+</td>
+<td width="84%">
+<h2>Accesibilidad rápida</h2>
+<p>Activa herramientas de inclusión, consulta tu progreso o recibe ayuda, de forma simple.</p>
+</td>
+</tr>
+</table>
+
+<table>
+<tr>
+
+<td width="50%">
+
+<button class="primary"
+onclick="var s=this.closest('.sm');var o=s.querySelector('output');o.style.display='block';o.textContent='Comunidad · Aprendizaje · Accesibilidad'">
+☰ Abrir menú
+</button>
+</td>
+
+<td width="50%">
+
+<button class=""
+onclick="var s=this.closest('.sm');var o=s.querySelector('output');o.style.display='block';o.textContent='Progreso de ejemplo: 3 de 5 actividades'">
+📊 Ver progreso
+</button>
+</td>
+
+</tr>
+<tr>
+
+<td>
+
+<button class=""
+onclick="var s=this.closest('.sm');var o=s.querySelector('output');o.style.display='block';s.querySelectorAll('p,button,h2').forEach(e=>e.style.setProperty('font-size','17px','important'));o.textContent='Lectura fácil activada'">
+Aa Lectura fácil
+</button>
+</td>
+
+<td>
+
+<button class=""
+onclick="var s=this.closest('.sm');var o=s.querySelector('output');o.style.display='block';o.textContent='¡Hola! Soy Mati. ¿En qué puedo ayudarte?'">
+💬 Ayuda
+</button>
+</td>
+
+</tr>
+</table>
+
+<output aria-live="polite"></output>{{CATALOG}}
+
+</div>
+</div>
