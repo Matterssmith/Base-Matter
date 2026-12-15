@@ -425,7 +425,11 @@ fn apply_matter_rich_presentation(message: &mut Message) -> Result<bool> {
         }
         // Keep the response identifier already generated for this exact payload.
         // A second builder call can generate a different UUID.
-        meta.bot_response_id = Some(payload.get("response_id")?.as_str()?.to_owned());
+        meta.bot_response_id = Some(
+            payload.get("response_id").and_then(Value::as_str)
+                .ok_or_else(|| anyhow!("HTML Rich sin response_id válido"))?
+                .to_owned(),
+        );
     }
     Ok(true)
 }
