@@ -141,6 +141,8 @@ pub enum RichProbeMode {
     DirectInitial,
     DirectSdk,
     DirectLeaf,
+    InlineReference,
+    InlineReferenceViewOnce,
     ViewOnceEdit,
     ViewOnceInitial,
     ViewOnceSdk,
@@ -151,9 +153,10 @@ pub enum RichProbeMode {
 impl RichProbeMode {
     const NORMAL: Self = Self::ViewOnceEdit;
 
-    fn view_once(self) -> bool { !matches!(self, Self::Direct | Self::DirectInitial | Self::DirectSdk | Self::DirectLeaf) }
+    fn view_once(self) -> bool { !matches!(self, Self::Direct | Self::DirectInitial | Self::DirectSdk | Self::DirectLeaf | Self::InlineReference) }
     fn initial_only(self) -> bool { !matches!(self, Self::Direct | Self::ViewOnceEdit) }
     fn sdk_json(self) -> bool { matches!(self, Self::ViewOnceSdk | Self::DirectSdk | Self::DirectLeaf) }
+    fn inline_reference(self) -> bool { matches!(self, Self::InlineReference | Self::InlineReferenceViewOnce) }
 
     pub fn label(self) -> &'static str {
         match self {
@@ -161,6 +164,8 @@ impl RichProbeMode {
             Self::DirectInitial => "RICH DIRECT INITIAL",
             Self::DirectSdk => "RICH DIRECT SDK",
             Self::DirectLeaf => "RICH DIRECT LEAF",
+            Self::InlineReference => "RICH INLINE",
+            Self::InlineReferenceViewOnce => "RICH INLINE VIEWONCE",
             Self::ViewOnceEdit => "RICH VIEWONCE",
             Self::ViewOnceInitial => "RICH VIEWONCE INITIAL",
             Self::ViewOnceSdk => "RICH VIEWONCE SDK",
@@ -176,6 +181,8 @@ pub fn matter_rich_probe_mode(command: &str) -> Option<RichProbeMode> {
         ["=/>test", "html", "direct", "initial"] => Some(RichProbeMode::DirectInitial),
         ["=/>test", "html", "direct", "sdk"] => Some(RichProbeMode::DirectSdk),
         ["=/>test", "html", "leaf"] => Some(RichProbeMode::DirectLeaf),
+        ["=/>test", "html", "inline"] => Some(RichProbeMode::InlineReference),
+        ["=/>test", "html", "inline", "viewonce"] => Some(RichProbeMode::InlineReferenceViewOnce),
         ["=/>test", "html", "inner"] | ["=/>test", "html", "direct", "viewonce", "inner"] => Some(RichProbeMode::ViewOnceInner),
         ["=/>test", "html", "v2"] | ["=/>test", "html", "direct", "viewonce", "v2"] => Some(RichProbeMode::ViewOnceV2),
         ["=/>test", "html", "direct", "viewonce"] => Some(RichProbeMode::ViewOnceEdit),
@@ -187,20 +194,66 @@ pub fn matter_rich_probe_mode(command: &str) -> Option<RichProbeMode> {
 
 pub async fn send_matter_rich_probe(
     messages: &MessagesSocket, chat: &str, own_jid: &str,
-    options: MessageGenerationOptions, mode: RichProbeMode,
+    mut options: MessageGenerationOptions, mode: RichProbeMode,
 ) -> Result<WaMessage> {
     if !chat.ends_with("@g.us") || own_jid.is_empty() {
         bail!("Prueba Rich limitada a grupos autorizados");
     }
-    let builder = html_builder("Matter · Rich", "Control HTML",
-        "<style>p{color:#a855f7;font-weight:bold}</style><p>HTML Matter visible</p>", None)
+    let html = if mode.inline_reference() {
+        options.quoted = None;
+        MATTER_INLINE_DOCUMENT
+    } else {
+        "<style>p{color:#a855f7;font-weight:bold}</style><p>HTML Matter visible</p>"
+    };
+    let builder = html_builder("Matter · Rich", "Control HTML", html, None)
         .bot_jid(own_jid);
     send_rich_mode(messages, chat, builder.build_message(), options, mode).await
 }
 
+// Fixed local document: no external requests, identity claims, clipboard or data collection.
+const MATTER_INLINE_DOCUMENT: &str = r#"<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{font:16px system-ui;color:#f5f3ff;background:#160c28;padding:16px}main{border:1px solid #a855f7;border-radius:14px;padding:16px}button{background:#a855f7;color:white;padding:10px;border:0;border-radius:8px}</style></head><body><main><h2>Matter · HTML</h2><p id="state">HTML visible</p><button id="check" type="button">Probar interacción</button></main><script>document.getElementById('check').addEventListener('click',function(){document.getElementById('state').textContent='JavaScript activo';});</script></body></html>"#;
+
+// Reproduce the documented inline section schema, not an unknown external
+// constructor or captured credentials. Keep the SDK's authenticated root metadata.
+fn apply_inline_reference(message: &mut Message) -> Result<()> {
+    let rich = message.bot_forwarded_message.as_mut()
+        .and_then(|w| w.message.as_mut()).and_then(|m| m.rich_response_message.as_mut())
+        .ok_or_else(|| anyhow!("Prueba inline sin Rich"))?;
+    let unified = rich.unified_response.as_mut().ok_or_else(|| anyhow!("Prueba inline sin JSON"))?;
+    let original: Value = serde_json::from_slice(unified.data.as_deref()
+        .ok_or_else(|| anyhow!("Prueba inline sin datos"))?)?;
+    let id = original.get("response_id").and_then(Value::as_str)
+        .filter(|s| !s.is_empty()).ok_or_else(|| anyhow!("Prueba inline sin response_id"))?;
+    let html = original.pointer("/sections/0/view_model/primitive/payload").and_then(Value::as_str)
+        .ok_or_else(|| anyhow!("Prueba inline sin HTML"))?;
+    let section = |primitive: Value| json!({
+        "__typename": "GenAIUnifiedResponseSection",
+        "view_model": {"__typename": "GenAISingleLayoutViewModel", "primitive": primitive}
+    });
+    let payload = json!({"response_id": id, "sections": [
+        section(json!({"__typename": "FOAHtmlPrimitiveDemoDONOTUSE", "trusted_sources": [], "payload": html})),
+        section(json!({"__typename": "GenAIMetadataTextPrimitive", "text": "Matter · Control HTML"}))
+    ]});
+    // Match Go's JSON HTML escaping; do not claim byte identity with a missing capture.
+    let encoded = serde_json::to_string(&payload)?
+        .replace('<', "\\u003c").replace('>', "\\u003e").replace('&', "\\u0026")
+        .replace('\u{2028}', "\\u2028").replace('\u{2029}', "\\u2029");
+    if encoded.len() > profile().limits.serialized_json_bytes { bail!("Prueba inline excede presupuesto"); }
+    unified.data = Some(encoded.into_bytes());
+    rich.submessages.clear();
+    rich.context_info = None;
+    Ok(())
+}
+
 fn prepare_rich_payload(mut payload: Message, mode: RichProbeMode) -> Result<(Message, &'static str)> {
-    let compatible_profile = !mode.sdk_json() && apply_matter_rich_presentation(&mut payload)?;
-    let profile = if compatible_profile { "MATTER_RICH_JSON" } else { "SDK_JSON" };
+    let profile = if mode.inline_reference() {
+        apply_inline_reference(&mut payload)?;
+        "MATTER_INLINE_SECTIONS"
+    } else if !mode.sdk_json() && apply_matter_rich_presentation(&mut payload)? {
+        "MATTER_RICH_JSON"
+    } else {
+        "SDK_JSON"
+    };
     let payload = match mode {
         RichProbeMode::DirectLeaf => {
             // SDK supports a bare rich_response_message (wrap_bot_forwarded(false)).
@@ -693,6 +746,33 @@ mod tests {
         for mode in [RichProbeMode::DirectInitial, RichProbeMode::DirectSdk, RichProbeMode::ViewOnceInner, RichProbeMode::ViewOnceV2] {
             assert!(mode.initial_only());
         }
+    }
+
+    #[test]
+    fn inline_reference_keeps_both_section_types_and_authenticated_metadata() {
+        use prost::Message as _;
+        let original = html_builder("Matter", "Control", MATTER_INLINE_DOCUMENT, None).build_message();
+        let (direct, profile) = prepare_rich_payload(original.clone(), RichProbeMode::InlineReference).unwrap();
+        let (wrapped, _) = prepare_rich_payload(original.clone(), RichProbeMode::InlineReferenceViewOnce).unwrap();
+        assert_eq!(profile, "MATTER_INLINE_SECTIONS");
+        assert_eq!(direct.message_context_info.as_ref().unwrap().encode_to_vec(), original.message_context_info.as_ref().unwrap().encode_to_vec());
+        assert!(direct.view_once_message.is_none() && wrapped.view_once_message.is_some());
+        let normalized = baileys_rs::utils::normalize_message_content(&direct);
+        let rich = normalized.rich_response_message.as_ref().unwrap();
+        let data = rich.unified_response.as_ref().unwrap().data.as_ref().unwrap();
+        let v: Value = serde_json::from_slice(data).unwrap();
+        assert_eq!(v.as_object().unwrap().len(), 2);
+        assert_eq!(v["sections"].as_array().unwrap().len(), 2);
+        for section in v["sections"].as_array().unwrap() {
+            assert_eq!(section["__typename"], "GenAIUnifiedResponseSection");
+        }
+        assert_eq!(v["sections"][0]["view_model"]["primitive"]["payload"], MATTER_INLINE_DOCUMENT);
+        assert_eq!(v["sections"][1]["view_model"]["primitive"]["__typename"], "GenAIMetadataTextPrimitive");
+        assert!(rich.submessages.is_empty() && rich.context_info.is_none());
+        assert_eq!(normalized.encode_to_vec(), baileys_rs::utils::normalize_message_content(&wrapped).encode_to_vec());
+        assert!(RichProbeMode::InlineReference.initial_only() && RichProbeMode::InlineReferenceViewOnce.initial_only());
+        assert_eq!(matter_rich_probe_mode("=/>test html inline"), Some(RichProbeMode::InlineReference));
+        assert_eq!(matter_rich_probe_mode("=/>test html inline viewonce"), Some(RichProbeMode::InlineReferenceViewOnce));
     }
 
     #[test]
