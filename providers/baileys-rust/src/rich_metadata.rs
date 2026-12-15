@@ -138,24 +138,32 @@ pub async fn send_rich(
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RichProbeMode {
     Direct,
+    DirectInitial,
+    DirectSdk,
     ViewOnceEdit,
     ViewOnceInitial,
     ViewOnceSdk,
+    ViewOnceInner,
+    ViewOnceV2,
 }
 
 impl RichProbeMode {
     const NORMAL: Self = Self::ViewOnceEdit;
 
-    fn view_once(self) -> bool { self != Self::Direct }
-    fn initial_only(self) -> bool { matches!(self, Self::ViewOnceInitial | Self::ViewOnceSdk) }
-    fn sdk_json(self) -> bool { self == Self::ViewOnceSdk }
+    fn view_once(self) -> bool { !matches!(self, Self::Direct | Self::DirectInitial | Self::DirectSdk) }
+    fn initial_only(self) -> bool { !matches!(self, Self::Direct | Self::ViewOnceEdit) }
+    fn sdk_json(self) -> bool { matches!(self, Self::ViewOnceSdk | Self::DirectSdk) }
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Direct => "RICH DIRECT",
+            Self::DirectInitial => "RICH DIRECT INITIAL",
+            Self::DirectSdk => "RICH DIRECT SDK",
             Self::ViewOnceEdit => "RICH VIEWONCE",
             Self::ViewOnceInitial => "RICH VIEWONCE INITIAL",
             Self::ViewOnceSdk => "RICH VIEWONCE SDK",
+            Self::ViewOnceInner => "RICH VIEWONCE INNER",
+            Self::ViewOnceV2 => "RICH VIEWONCE V2",
         }
     }
 }
@@ -163,6 +171,10 @@ impl RichProbeMode {
 pub fn matter_rich_probe_mode(command: &str) -> Option<RichProbeMode> {
     match command.split_whitespace().collect::<Vec<_>>().as_slice() {
         ["=/>test", "html", "direct"] => Some(RichProbeMode::Direct),
+        ["=/>test", "html", "direct", "initial"] => Some(RichProbeMode::DirectInitial),
+        ["=/>test", "html", "direct", "sdk"] => Some(RichProbeMode::DirectSdk),
+        ["=/>test", "html", "direct", "viewonce", "inner"] => Some(RichProbeMode::ViewOnceInner),
+        ["=/>test", "html", "direct", "viewonce", "v2"] => Some(RichProbeMode::ViewOnceV2),
         ["=/>test", "html", "direct", "viewonce"] => Some(RichProbeMode::ViewOnceEdit),
         ["=/>test", "html", "direct", "viewonce", "initial"] => Some(RichProbeMode::ViewOnceInitial),
         ["=/>test", "html", "direct", "viewonce", "sdk"] => Some(RichProbeMode::ViewOnceSdk),
@@ -186,7 +198,30 @@ pub async fn send_matter_rich_probe(
 fn prepare_rich_payload(mut payload: Message, mode: RichProbeMode) -> Result<(Message, &'static str)> {
     let compatible_profile = !mode.sdk_json() && apply_matter_rich_presentation(&mut payload)?;
     let profile = if compatible_profile { "MATTER_RICH_JSON" } else { "SDK_JSON" };
-    let payload = if mode.view_once() { rich_transport_message(payload) } else { payload };
+    let payload = match mode {
+        RichProbeMode::ViewOnceInner => {
+            // Keep the SDK's BotForwarded envelope and authenticated root metadata.
+            // Move only its existing Rich leaf under one ViewOnce wrapper.
+            let inner = payload.bot_forwarded_message.as_mut()
+                .and_then(|wrapper| wrapper.message.as_mut())
+                .ok_or_else(|| anyhow!("Prueba Rich sin BotForwarded"))?;
+            if inner.rich_response_message.is_none() || inner.view_once_message.is_some() {
+                bail!("Prueba Rich: estructura inicial no válida");
+            }
+            let leaf = std::mem::take(inner.as_mut());
+            **inner = rich_transport_message(leaf);
+            payload
+        }
+        RichProbeMode::ViewOnceV2 => {
+            // The pinned protobuf defines viewOnceMessageV2 (field 55).
+            // Keep the same payload and root metadata; change only wrapper field.
+            let mut wrapped = rich_transport_message(payload);
+            wrapped.view_once_message_v2 = wrapped.view_once_message.take();
+            wrapped
+        }
+        _ if mode.view_once() => rich_transport_message(payload),
+        _ => payload,
+    };
     Ok((payload, profile))
 }
 
@@ -600,7 +635,38 @@ mod tests {
         assert_eq!(matter_rich_probe_mode("=/>test html direct viewonce"), Some(RichProbeMode::ViewOnceEdit));
         assert_eq!(matter_rich_probe_mode("=/>test html direct viewonce initial"), Some(RichProbeMode::ViewOnceInitial));
         assert_eq!(matter_rich_probe_mode("=/>test html direct viewonce sdk"), Some(RichProbeMode::ViewOnceSdk));
+        assert_eq!(matter_rich_probe_mode("=/>test html direct initial"), Some(RichProbeMode::DirectInitial));
+        assert_eq!(matter_rich_probe_mode("=/>test html direct sdk"), Some(RichProbeMode::DirectSdk));
+        assert_eq!(matter_rich_probe_mode("=/>test html direct viewonce inner"), Some(RichProbeMode::ViewOnceInner));
+        assert_eq!(matter_rich_probe_mode("=/>test html direct viewonce v2"), Some(RichProbeMode::ViewOnceV2));
         assert_eq!(matter_rich_probe_mode("=/>test html direct other"), None);
+    }
+
+    #[test]
+    fn rich_diagnostics_compare_wrapper_position_and_direct_baselines() {
+        use prost::Message as _;
+        let payload = html_builder("Matter", "Control", "<p>Control</p>", None).build_message();
+        let (direct, _) = prepare_rich_payload(payload.clone(), RichProbeMode::Direct).unwrap();
+        let (initial, _) = prepare_rich_payload(payload.clone(), RichProbeMode::DirectInitial).unwrap();
+        let (sdk, _) = prepare_rich_payload(payload.clone(), RichProbeMode::DirectSdk).unwrap();
+        let (inner, _) = prepare_rich_payload(payload.clone(), RichProbeMode::ViewOnceInner).unwrap();
+        let (v2, _) = prepare_rich_payload(payload.clone(), RichProbeMode::ViewOnceV2).unwrap();
+        assert_eq!(direct.encode_to_vec(), initial.encode_to_vec());
+        assert_eq!(sdk.encode_to_vec(), payload.encode_to_vec());
+        assert!(direct.view_once_message.is_none() && sdk.view_once_message.is_none());
+        let leaf = inner.bot_forwarded_message.as_ref().unwrap().message.as_ref().unwrap();
+        assert!(inner.view_once_message.is_none() && leaf.view_once_message.is_some());
+        assert!(v2.view_once_message.is_none() && v2.view_once_message_v2.is_some());
+        for card in [inner, v2] {
+            assert_eq!(card.message_context_info.as_ref().unwrap().encode_to_vec(), direct.message_context_info.as_ref().unwrap().encode_to_vec());
+            assert_eq!(baileys_rs::utils::normalize_message_content(&card).encode_to_vec(),
+                baileys_rs::utils::normalize_message_content(&direct).encode_to_vec());
+            let wire = Message::decode(card.encode_to_vec().as_slice()).unwrap();
+            assert_eq!(wire.encode_to_vec(), card.encode_to_vec());
+        }
+        for mode in [RichProbeMode::DirectInitial, RichProbeMode::DirectSdk, RichProbeMode::ViewOnceInner, RichProbeMode::ViewOnceV2] {
+            assert!(mode.initial_only());
+        }
     }
 
     #[test]

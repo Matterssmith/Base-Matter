@@ -490,7 +490,9 @@ mod tests {
             ..Default::default()
         };
         for command in ["=/>test html direct", "=/>test html direct viewonce",
-            "=/>test html direct viewonce initial", "=/>test html direct viewonce sdk"] {
+            "=/>test html direct viewonce initial", "=/>test html direct viewonce sdk",
+            "=/>test html direct initial", "=/>test html direct sdk",
+            "=/>test html direct viewonce inner", "=/>test html direct viewonce v2"] {
             let msg = event(command, chat);
             let frame = admit_text(&config, &msg, false, pn, None).unwrap().unwrap();
             assert_eq!(frame.text, "=/>test html");
