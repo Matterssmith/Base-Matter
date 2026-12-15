@@ -1,3 +1,7 @@
+## 2026-12-14 — Atributo de edición Rich y registros de continuidad
+
+El propietario reporta HTML invisible sin error. En a4fdc2ae se corrige la omisión del atributo de stanza edit=1 al enviar manualmente el protocolo Rich: relay_message conserva la envoltura existente, ViewOnce, clave original y cifrado SDK; se añade prueba del atributo y trazas de etapas sin secretos. CI 49423774935: adaptador, proveedor LuferOS y Windows aprobados; núcleo completó pruebas y falló únicamente por omisión de estos cuatro registros (job 152130684688). Se documenta ahora en un commit atómico sin alterar código ni el control obligatorio. README revisados: 2/2 (raíz y proveedor, secciones Rich y Update). Nuevo CI y confirmación visual en grupo pendientes; no desplegar ni promover. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-14 — Reparar import protobuf de la edición Rich
 
 CI de a6d67c9: núcleo, Windows y adaptador aprobados; proveedor y Release fallaron E0432 (jobs 152036915808 y 152037101906). Revisado el SDK Rust fijado b536b0a, src/Utils/messages.rs: ProtocolMessage y protocol_message se exportan bajo proto::message, no proto raíz. Se corrige únicamente la importación, sin cambiar la edición Rich, ViewOnce, Signal ni sesión. CI nuevo pendiente; no desplegar ni promover antes de aprobación. README revisados: 2/2 (revisión registrada previamente). Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
