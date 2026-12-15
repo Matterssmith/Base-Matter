@@ -80,7 +80,7 @@ pub fn rich_transport_message(mut message: Message) -> Message {
 
 /// Reuse only the exact generated Rich payload and its own confirmed SDK key.
 /// Match the AIRich edit envelope: BotForwarded -> Protocol MESSAGE_EDIT.
-/// ViewOnce remains inside edited_message; the protocol itself is not ViewOnce.
+/// The initial payload is preserved exactly, including ViewOnce when enabled.
 fn rich_edit_message(chat: &str, sent: &WaMessage) -> Option<Message> {
     let id = sent.key.id.as_deref()?;
     if sent.key.from_me != Some(true)
@@ -91,7 +91,7 @@ fn rich_edit_message(chat: &str, sent: &WaMessage) -> Option<Message> {
     }
     let payload = sent.message.as_ref()?;
     let normalized = baileys_rs::utils::normalize_message_content(payload);
-    if payload.view_once_message.is_none() || normalized.rich_response_message.is_none() {
+    if normalized.rich_response_message.is_none() {
         return None;
     }
     let target = WaMessageKey {
@@ -118,7 +118,8 @@ fn rich_edit_message(chat: &str, sent: &WaMessage) -> Option<Message> {
 
 fn rich_edit_relay_options(edit: &Message) -> MessageRelayOptions {
     let mut options = MessageRelayOptions::default();
-    options.additional_attributes.insert("edit".into(), "1".into());
+    // Bail AIRich.sendEdit calls relayMessage without an explicit edit attribute.
+    // Keep the protocol edit itself; do not use the SDK's generic text edit.
     options.additional_nodes = baileys_rs::utils::extract_experimental_nodes(edit);
     options
 }
@@ -129,15 +130,50 @@ pub async fn send_rich(
     messages: &MessagesSocket,
     chat: &str,
     payload: Message,
+    options: MessageGenerationOptions,
+) -> Result<WaMessage> {
+    send_rich_mode(messages, chat, payload, options, true).await
+}
+
+/// Only the fixed, owner-authorized group diagnostic can disable ViewOnce.
+pub fn aura_probe_mode(command: &str) -> Option<bool> {
+    match command.split_whitespace().collect::<Vec<_>>().as_slice() {
+        ["=/>test", "html", "aura"] => Some(false),
+        ["=/>test", "html", "aura", "viewonce"] => Some(true),
+        _ => None,
+    }
+}
+
+pub async fn send_aura_probe(
+    messages: &MessagesSocket, chat: &str, own_jid: &str,
+    options: MessageGenerationOptions, view_once: bool,
+) -> Result<WaMessage> {
+    if !chat.ends_with("@g.us") || own_jid.is_empty() {
+        bail!("Prueba Aura limitada a grupos autorizados");
+    }
+    let builder = html_builder("Matter · Aura", "Control HTML",
+        "<style>p{color:#a855f7;font-weight:bold}</style><p>HTML Matter visible</p>", None)
+        .bot_jid(own_jid);
+    send_rich_mode(messages, chat, builder.build_message(), options, view_once).await
+}
+
+async fn send_rich_mode(
+    messages: &MessagesSocket,
+    chat: &str,
+    mut payload: Message,
     mut options: MessageGenerationOptions,
+    view_once: bool,
 ) -> Result<WaMessage> {
     if options.edit.is_some() {
         bail!("Rich inicial no admite una edición preexistente");
     }
     options.view_once = false;
-    println!("MATTER_BAILEYS_RICH_TRANSPORT=INITIAL_STARTED; RENDER_UNVERIFIED");
+    let aura = apply_aura_presentation(&mut payload)?;
+    let profile = if aura { "AURA_JSON" } else { "SDK_JSON" };
+    println!("MATTER_BAILEYS_RICH_TRANSPORT=INITIAL_STARTED; PROFILE={profile}; VIEW_ONCE={view_once}; RENDER_UNVERIFIED");
+    let payload = if view_once { rich_transport_message(payload) } else { payload };
     let sent = messages.send_message(
-        chat, AnyMessageContent::Raw(rich_transport_message(payload)), options,
+        chat, AnyMessageContent::Raw(payload), options,
     ).await.map_err(|_| {
         println!("MATTER_BAILEYS_RICH_TRANSPORT=INITIAL_REJECTED; RENDER_UNVERIFIED");
         anyhow!("SDK rechazó Rich inicial")
@@ -147,11 +183,9 @@ pub async fn send_rich(
         println!("MATTER_BAILEYS_RICH_TRANSPORT=EDIT_TARGET_INVALID; RENDER_UNVERIFIED");
         bail!("Rich inicial aceptado; destino de edición no válido");
     };
-    // Relay the already constructed protocol envelope without generating a
-    // second edit wrapper. The pinned SDK adds edit=1 only for options.edit;
-    // Raw + default options would silently omit that stanza attribute.
+    // Match Bail's explicit AIRich relay, not the generic SDK text edit.
     // relay_message allocates a fresh wire ID and keeps the SDK's encryption.
-    println!("MATTER_BAILEYS_RICH_TRANSPORT=EDIT_RELAY_STARTED; STANZA_EDIT=1; RENDER_UNVERIFIED");
+    println!("MATTER_BAILEYS_RICH_TRANSPORT=EDIT_RELAY_STARTED; PROFILE={profile}; VIEW_ONCE={view_once}; RENDER_UNVERIFIED");
     match messages.relay_message(
         chat, &edit, rich_edit_relay_options(&edit),
     ).await {
@@ -362,10 +396,30 @@ fn aura_presentation_json(payload: &Value) -> Option<Vec<u8>> {
 /// fresh SDK secrets remain unchanged.
 pub fn aura_presentation_message(builder: &AiRichBuilder) -> Option<baileys_rs::proto::Message> {
     let mut message = builder.build_message();
-    let rich = message.bot_forwarded_message.as_mut()?.message.as_mut()?.rich_response_message.as_mut()?;
-    let unified = rich.unified_response.as_mut()?;
-    let payload: Value = serde_json::from_slice(unified.data.as_ref()?).ok()?;
-    unified.data = Some(aura_presentation_json(&payload)?);
+    apply_aura_presentation(&mut message).ok()?.then_some(message)
+}
+
+/// Reuse the exact SDK-generated payload and secrets in every live HTML path.
+/// Non-HTML and embedded sheets retain their distinct SDK schema.
+fn apply_aura_presentation(message: &mut Message) -> Result<bool> {
+    let Some(rich) = message.bot_forwarded_message.as_mut()
+        .and_then(|w| w.message.as_mut()).and_then(|m| m.rich_response_message.as_mut()) else {
+        return Ok(false);
+    };
+    let Some(unified) = rich.unified_response.as_mut() else { return Ok(false); };
+    let Some(data) = unified.data.as_ref() else { return Ok(false); };
+    let payload: Value = serde_json::from_slice(data)?;
+    let types = &profile().types;
+    let html_only = !payload.get("embedded_screens").is_some()
+        && payload.get("sections").and_then(Value::as_array).is_some_and(|sections| {
+            !sections.is_empty() && sections.iter().all(|section| {
+                section.pointer("/view_model/primitive/__typename").and_then(Value::as_str)
+                    .is_some_and(|kind| kind == types.inline_html || kind == types.native_html)
+            })
+        });
+    if !html_only { return Ok(false); }
+    unified.data = Some(aura_presentation_json(&payload)
+        .ok_or_else(|| anyhow!("HTML Aura no cumple el esquema o presupuesto"))?);
     if let Some(meta) = message.message_context_info.as_mut().and_then(|c| c.bot_metadata.as_mut()) {
         if meta.message_disclaimer_text.as_deref().unwrap_or_default().is_empty() {
             meta.message_disclaimer_text = payload.get("title").and_then(Value::as_str).map(str::to_owned);
@@ -374,7 +428,7 @@ pub fn aura_presentation_message(builder: &AiRichBuilder) -> Option<baileys_rs::
         // A second builder call can generate a different UUID.
         meta.bot_response_id = Some(payload.get("response_id")?.as_str()?.to_owned());
     }
-    Some(message)
+    Ok(true)
 }
 
 /// Build one embedded sheet using the complete SDK schema and authenticated identity.
@@ -458,7 +512,7 @@ mod tests {
         };
         let edit = rich_edit_message(chat, &sent).unwrap();
         let relay = rich_edit_relay_options(&edit);
-        assert_eq!(relay.additional_attributes.get("edit").map(String::as_str), Some("1"));
+        assert!(!relay.additional_attributes.contains_key("edit"));
         assert!(relay.message_id.is_none());
         let decoded = Message::decode(edit.encode_to_vec().as_slice()).unwrap();
         assert!(decoded.view_once_message.is_none());
@@ -479,6 +533,32 @@ mod tests {
         sent.key.id = Some("original-card".into());
         sent.message = Some(Message::default());
         assert!(rich_edit_message(chat, &sent).is_none());
+    }
+
+    #[test]
+    fn live_aura_profile_and_viewonce_control() {
+        use prost::Message as _;
+        let builder = html_builder("Matter", "Pie", "<p>Control</p>", None);
+        let mut payload = builder.build_message();
+        assert!(apply_aura_presentation(&mut payload).unwrap());
+        let rich = baileys_rs::utils::normalize_message_content(&payload);
+        let data = rich.rich_response_message.as_ref().unwrap().unified_response.as_ref().unwrap().data.as_ref().unwrap();
+        let json: Value = serde_json::from_slice(data).unwrap();
+        assert_eq!(json.as_object().unwrap().len(), 2);
+        let chat = "120363000000000000@g.us";
+        for view_once in [false, true] {
+            let card = if view_once { rich_transport_message(payload.clone()) } else { payload.clone() };
+            assert_eq!(card.view_once_message.is_some(), view_once);
+            let sent = WaMessage { key: WaMessageKey { remote_jid: Some(chat.into()),
+                id: Some("probe".into()), from_me: Some(true), ..Default::default() },
+                message: Some(card.clone()), ..Default::default() };
+            let edit = rich_edit_message(chat, &sent).unwrap();
+            let protocol = edit.bot_forwarded_message.as_ref().unwrap().message.as_ref().unwrap().protocol_message.as_ref().unwrap();
+            assert_eq!(protocol.edited_message.as_ref().unwrap().encode_to_vec(), card.encode_to_vec());
+        }
+        assert_eq!(aura_probe_mode("=/>test html aura"), Some(false));
+        assert_eq!(aura_probe_mode("=/>test html aura viewonce"), Some(true));
+        assert_eq!(aura_probe_mode("=/>test html aura other"), None);
     }
 
     #[test]

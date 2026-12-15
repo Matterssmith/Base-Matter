@@ -13,6 +13,8 @@ pub const COMMAND: CommandSpec = CommandSpec {
         "test row",
         "test html",
         "test html native",
+        "test html aura",
+        "test html aura viewonce",
         "test ack ui",
         "test ack row",
     ],
