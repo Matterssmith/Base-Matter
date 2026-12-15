@@ -211,6 +211,7 @@ impl RichDiagnostics {
                 "HTML_TEST" => "HTML experimental",
                 "HTML_NATIVE" => "HTML nativo",
                 "RICH_CONTROL" => "Control AI Rich sin HTML",
+                label if label.starts_with("RICH ") => label,
                 _ => return None,
             };
             if self.probe_acks.iter().any(|(c, i)| c == chat && i == id) {
@@ -243,6 +244,7 @@ impl RichDiagnostics {
                     "UI_TEST" => "Prueba UI nativa",
                     "ROW_TEST" => "Prueba ButtonsRow clásica",
                     "ROW_NATIVE" => "Prueba de tres botones NativeFlow",
+                    label if label.starts_with("RICH ") => label,
                     _ => return None,
                 };
                 return Some((
@@ -1188,9 +1190,14 @@ async fn handle(
     let received_at = Instant::now();
     let status_probe = message_text(&message)
         .is_some_and(|text| runtime_pause::status_request(text) || text.trim() == "=/>start");
+    let incoming_rich = message_text(&message).and_then(rich_metadata::matter_rich_probe_mode);
+    if let Some(mode) = incoming_rich {
+        println!("MATTER_BAILEYS_RICH_RECEIVED={}; MODE={}", if is_offline { "OFFLINE" } else { "LIVE" }, mode.label());
+    }
     if is_offline {
         if !normal || !matter_baileys_rust::admission::recent_offline_status(&message, unix_ms() / 1000) {
             if status_probe { eprintln!("MATTER_BAILEYS_STATUS_ADMISSION=OFFLINE_HISTORY"); }
+            if incoming_rich.is_some() { eprintln!("MATTER_BAILEYS_RICH_ADMISSION=OFFLINE_HISTORY"); }
             return Ok(());
         }
         println!("MATTER_BAILEYS_STATUS_ADMISSION=RECENT_OFFLINE_STATUS");
@@ -1210,6 +1217,7 @@ async fn handle(
     };
     let Some(chat) = destination else {
         if status_probe { eprintln!("MATTER_BAILEYS_STATUS_ADMISSION=DESTINATION_REJECTED"); }
+        if incoming_rich.is_some() { eprintln!("MATTER_BAILEYS_RICH_ADMISSION=DESTINATION_REJECTED"); }
         return Ok(());
     };
     let sender = if chat.ends_with("@g.us") {
@@ -1241,6 +1249,7 @@ async fn handle(
     let paused_status = suspended && runtime_pause::status_request(raw_text);
     let direct_power = if normal { runtime_pause::direct_action(raw_text) } else { None };
     if suspended && !runtime_pause::allows_command(raw_text) {
+        if incoming_rich.is_some() { eprintln!("MATTER_BAILEYS_RICH_ADMISSION=RUNTIME_PAUSED"); }
         return Ok(());
     }
     let ui_probe_active = diagnostics.ui_probe_active(&chat, &sender, received_at);
@@ -1265,6 +1274,7 @@ async fn handle(
     let Some(mut frame) = admit_effective_text(config, &message, is_offline, &pn, lid.as_deref(),
         contextual_help.as_ref().map(|context| context.family), ui_probe_active, replay.as_deref())? else {
         if status_probe { eprintln!("MATTER_BAILEYS_STATUS_ADMISSION=FRAME_NOT_ADMITTED"); }
+        if incoming_rich.is_some() { eprintln!("MATTER_BAILEYS_RICH_ADMISSION=FRAME_NOT_ADMITTED"); }
         return Ok(());
     };
     // Group role reads and grants are bound to current roster metadata.
@@ -2010,7 +2020,9 @@ async fn handle(
             rich_metadata::send_matter_rich_probe(messages, &chat, &own_jid, options, probe_mode)).await;
         let (report, kind) = match result {
             Ok(Ok(sent)) => {
-                if let Some(id) = sent.key.id.as_deref() { diagnostics.remember(&chat, id, "HTML_TEST"); }
+                if sent.key.from_me == Some(true) && sent.key.remote_jid.as_deref() == Some(chat.as_str()) {
+                    if let Some(id) = sent.key.id.as_deref() { diagnostics.remember(&chat, id, label); }
+                }
                 ("SDK aceptó; visualización sin verificar", AlertKind::HtmlUnverified)
             }
             Ok(Err(_)) => ("SDK rechazó la prueba", AlertKind::Error),
@@ -2836,6 +2848,10 @@ mod tests {
         assert!(d.observe(&ack("a", false)).is_none());
         assert!(d.observe(&ack("a", true)).unwrap().1.contains("ACK del servidor confirmado"));
         assert!(d.observe(&ack("a", true)).is_none());
+        let mut variant = RichDiagnostics::default();
+        variant.remember("a", "id", "RICH VIEWONCE INNER");
+        assert!(variant.observe(&ack("a", true)).unwrap().1.starts_with("RICH VIEWONCE INNER · ACK"));
+        assert!(variant.observe(&ack("a", true)).is_none());
         d.remember("a", "id", "HTML_MENU");
         assert!(d.observe(&ack("a", true)).is_none());
     }

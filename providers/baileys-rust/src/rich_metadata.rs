@@ -140,6 +140,7 @@ pub enum RichProbeMode {
     Direct,
     DirectInitial,
     DirectSdk,
+    DirectLeaf,
     ViewOnceEdit,
     ViewOnceInitial,
     ViewOnceSdk,
@@ -150,15 +151,16 @@ pub enum RichProbeMode {
 impl RichProbeMode {
     const NORMAL: Self = Self::ViewOnceEdit;
 
-    fn view_once(self) -> bool { !matches!(self, Self::Direct | Self::DirectInitial | Self::DirectSdk) }
+    fn view_once(self) -> bool { !matches!(self, Self::Direct | Self::DirectInitial | Self::DirectSdk | Self::DirectLeaf) }
     fn initial_only(self) -> bool { !matches!(self, Self::Direct | Self::ViewOnceEdit) }
-    fn sdk_json(self) -> bool { matches!(self, Self::ViewOnceSdk | Self::DirectSdk) }
+    fn sdk_json(self) -> bool { matches!(self, Self::ViewOnceSdk | Self::DirectSdk | Self::DirectLeaf) }
 
     pub fn label(self) -> &'static str {
         match self {
             Self::Direct => "RICH DIRECT",
             Self::DirectInitial => "RICH DIRECT INITIAL",
             Self::DirectSdk => "RICH DIRECT SDK",
+            Self::DirectLeaf => "RICH DIRECT LEAF",
             Self::ViewOnceEdit => "RICH VIEWONCE",
             Self::ViewOnceInitial => "RICH VIEWONCE INITIAL",
             Self::ViewOnceSdk => "RICH VIEWONCE SDK",
@@ -173,8 +175,9 @@ pub fn matter_rich_probe_mode(command: &str) -> Option<RichProbeMode> {
         ["=/>test", "html", "direct"] => Some(RichProbeMode::Direct),
         ["=/>test", "html", "direct", "initial"] => Some(RichProbeMode::DirectInitial),
         ["=/>test", "html", "direct", "sdk"] => Some(RichProbeMode::DirectSdk),
-        ["=/>test", "html", "direct", "viewonce", "inner"] => Some(RichProbeMode::ViewOnceInner),
-        ["=/>test", "html", "direct", "viewonce", "v2"] => Some(RichProbeMode::ViewOnceV2),
+        ["=/>test", "html", "leaf"] => Some(RichProbeMode::DirectLeaf),
+        ["=/>test", "html", "inner"] | ["=/>test", "html", "direct", "viewonce", "inner"] => Some(RichProbeMode::ViewOnceInner),
+        ["=/>test", "html", "v2"] | ["=/>test", "html", "direct", "viewonce", "v2"] => Some(RichProbeMode::ViewOnceV2),
         ["=/>test", "html", "direct", "viewonce"] => Some(RichProbeMode::ViewOnceEdit),
         ["=/>test", "html", "direct", "viewonce", "initial"] => Some(RichProbeMode::ViewOnceInitial),
         ["=/>test", "html", "direct", "viewonce", "sdk"] => Some(RichProbeMode::ViewOnceSdk),
@@ -199,6 +202,19 @@ fn prepare_rich_payload(mut payload: Message, mode: RichProbeMode) -> Result<(Me
     let compatible_profile = !mode.sdk_json() && apply_matter_rich_presentation(&mut payload)?;
     let profile = if compatible_profile { "MATTER_RICH_JSON" } else { "SDK_JSON" };
     let payload = match mode {
+        RichProbeMode::DirectLeaf => {
+            // SDK supports a bare rich_response_message (wrap_bot_forwarded(false)).
+            // Preserve the generated response and root metadata, removing only the outer wrapper.
+            let mut wrapper = payload.bot_forwarded_message.take()
+                .ok_or_else(|| anyhow!("Prueba Rich sin BotForwarded"))?;
+            let inner = wrapper.message.take()
+                .ok_or_else(|| anyhow!("Prueba Rich sin contenido"))?;
+            payload.rich_response_message = inner.rich_response_message;
+            if payload.rich_response_message.is_none() {
+                bail!("Prueba Rich sin hoja");
+            }
+            payload
+        }
         RichProbeMode::ViewOnceInner => {
             // Keep the SDK's BotForwarded envelope and authenticated root metadata.
             // Move only its existing Rich leaf under one ViewOnce wrapper.
@@ -639,6 +655,9 @@ mod tests {
         assert_eq!(matter_rich_probe_mode("=/>test html direct sdk"), Some(RichProbeMode::DirectSdk));
         assert_eq!(matter_rich_probe_mode("=/>test html direct viewonce inner"), Some(RichProbeMode::ViewOnceInner));
         assert_eq!(matter_rich_probe_mode("=/>test html direct viewonce v2"), Some(RichProbeMode::ViewOnceV2));
+        assert_eq!(matter_rich_probe_mode("=/>test html inner"), Some(RichProbeMode::ViewOnceInner));
+        assert_eq!(matter_rich_probe_mode("=/>test html v2"), Some(RichProbeMode::ViewOnceV2));
+        assert_eq!(matter_rich_probe_mode("=/>test html leaf"), Some(RichProbeMode::DirectLeaf));
         assert_eq!(matter_rich_probe_mode("=/>test html direct other"), None);
     }
 
@@ -653,6 +672,13 @@ mod tests {
         let (v2, _) = prepare_rich_payload(payload.clone(), RichProbeMode::ViewOnceV2).unwrap();
         assert_eq!(direct.encode_to_vec(), initial.encode_to_vec());
         assert_eq!(sdk.encode_to_vec(), payload.encode_to_vec());
+        let (bare, profile) = prepare_rich_payload(payload.clone(), RichProbeMode::DirectLeaf).unwrap();
+        assert_eq!(profile, "SDK_JSON");
+        assert!(bare.bot_forwarded_message.is_none() && bare.view_once_message.is_none());
+        assert_eq!(bare.rich_response_message.as_ref().unwrap().encode_to_vec(),
+            baileys_rs::utils::normalize_message_content(&sdk).rich_response_message.as_ref().unwrap().encode_to_vec());
+        assert_eq!(bare.message_context_info.as_ref().unwrap().encode_to_vec(), sdk.message_context_info.as_ref().unwrap().encode_to_vec());
+        assert!(RichProbeMode::DirectLeaf.initial_only());
         assert!(direct.view_once_message.is_none() && sdk.view_once_message.is_none());
         let leaf = inner.bot_forwarded_message.as_ref().unwrap().message.as_ref().unwrap();
         assert!(inner.view_once_message.is_none() && leaf.view_once_message.is_some());
