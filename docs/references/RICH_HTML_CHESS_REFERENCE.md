@@ -1,9 +1,9 @@
-# Referencia externa: HTML de ajedrez de Aura Reed
+# Referencia externa: HTML de ajedrez de implementación externa
 
 - Fecha de evidencia aportada por el propietario: 2026-12-02, 16:23 (México).
-- Fuente: Aura Reed, `cmd/games/ajedrez.ts`, consultado mediante `.r cat cmd/games/ajedrez.ts`.
+- Fuente: implementación externa, `cmd/games/ajedrez.ts`, consultado mediante `.r cat cmd/games/ajedrez.ts`.
 - Estado: visualización HTML funcional según el propietario; evidencia de código parcial, sin verificación independiente del transporte.
-- Autoría del ejemplo: Aura Reed. No se atribuye el código externo a Matterssmith ni se presupone una licencia de redistribución.
+- Autoría del ejemplo: implementación externa. No se atribuye el código externo a Matterssmith ni se presupone una licencia de redistribución.
 
 ## Datos observados
 
@@ -23,7 +23,7 @@ No asumir que HTML/CSS por sí solos habilitan el renderizador de WhatsApp. No c
 
 Prioridad: recuperar de la fuente autorizada el tramo de código posterior a la definición HTML, el return de buildChessRichPayload, su invocación, la llamada al socket y cualquier helper o import que construya el mensaje. Identificar el tipo protobuf real, los campos de contenido, wrappers y metadatos; contrastarlos con el proveedor LuferOS Baileys-Rust en alpha. No registrar secretos, sesiones ni identificadores privados.
 
-Comandos de referencia para inspección por el propietario en Aura Reed:
+Comandos de referencia para inspección por el propietario en implementación externa:
 ```sh
 grep -nE 'buildChessRichPayload|sendMessage|relayMessage|richResponse|botForwarded|interactiveMessage|return' cmd/games/ajedrez.ts
 tail -n 120 cmd/games/ajedrez.ts

@@ -1,6 +1,5 @@
 //! Central presentation schema, not Meta credentials or authorization.
 //! Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
-//! Referencia técnica: IdkDev, colaborador de Matterssmith.
 use anyhow::{anyhow, bail, Result};
 use baileys_rs::proto::{message::{FutureProofMessage, protocol_message, ProtocolMessage}, Message};
 use baileys_rs::socket::{MessageRelayOptions, MessagesSocket};
@@ -136,22 +135,22 @@ pub async fn send_rich(
 }
 
 /// Only the fixed, owner-authorized group diagnostic can disable ViewOnce.
-pub fn aura_probe_mode(command: &str) -> Option<bool> {
+pub fn matter_rich_probe_mode(command: &str) -> Option<bool> {
     match command.split_whitespace().collect::<Vec<_>>().as_slice() {
-        ["=/>test", "html", "aura"] => Some(false),
-        ["=/>test", "html", "aura", "viewonce"] => Some(true),
+        ["=/>test", "html", "direct"] => Some(false),
+        ["=/>test", "html", "direct", "viewonce"] => Some(true),
         _ => None,
     }
 }
 
-pub async fn send_aura_probe(
+pub async fn send_matter_rich_probe(
     messages: &MessagesSocket, chat: &str, own_jid: &str,
     options: MessageGenerationOptions, view_once: bool,
 ) -> Result<WaMessage> {
     if !chat.ends_with("@g.us") || own_jid.is_empty() {
-        bail!("Prueba Aura limitada a grupos autorizados");
+        bail!("Prueba Rich limitada a grupos autorizados");
     }
-    let builder = html_builder("Matter · Aura", "Control HTML",
+    let builder = html_builder("Matter · Rich", "Control HTML",
         "<style>p{color:#a855f7;font-weight:bold}</style><p>HTML Matter visible</p>", None)
         .bot_jid(own_jid);
     send_rich_mode(messages, chat, builder.build_message(), options, view_once).await
@@ -168,8 +167,8 @@ async fn send_rich_mode(
         bail!("Rich inicial no admite una edición preexistente");
     }
     options.view_once = false;
-    let aura = apply_aura_presentation(&mut payload)?;
-    let profile = if aura { "AURA_JSON" } else { "SDK_JSON" };
+    let compatible_profile = apply_matter_rich_presentation(&mut payload)?;
+    let profile = if compatible_profile { "MATTER_RICH_JSON" } else { "SDK_JSON" };
     println!("MATTER_BAILEYS_RICH_TRANSPORT=INITIAL_STARTED; PROFILE={profile}; VIEW_ONCE={view_once}; RENDER_UNVERIFIED");
     let payload = if view_once { rich_transport_message(payload) } else { payload };
     let sent = messages.send_message(
@@ -273,26 +272,26 @@ pub fn within_budget(builder: &AiRichBuilder) -> bool {
 // Field order follows the upstream JS presentation object. This is a
 // serialization contract, not an assertion of platform verification.
 #[derive(Serialize)]
-struct AuraPayload<'a> {
+struct MatterRichPayload<'a> {
     response_id: &'a str,
-    sections: Vec<AuraSection<'a>>,
+    sections: Vec<MatterRichSection<'a>>,
 }
 
 #[derive(Serialize)]
-struct AuraSection<'a> {
-    view_model: AuraLayout<'a>,
+struct MatterRichSection<'a> {
+    view_model: MatterRichLayout<'a>,
 }
 
 #[derive(Serialize)]
-struct AuraLayout<'a> {
+struct MatterRichLayout<'a> {
     #[serde(rename = "__typename")]
     kind: &'a str,
-    primitive: AuraPrimitive<'a>,
+    primitive: MatterRichPrimitive<'a>,
 }
 
 #[derive(Serialize)]
 #[serde(untagged)]
-enum AuraPrimitive<'a> {
+enum MatterRichPrimitive<'a> {
     Html {
         #[serde(rename = "__typename")]
         kind: &'a str,
@@ -310,7 +309,7 @@ enum AuraPrimitive<'a> {
 
 // Match the reference's JSON.stringify followed by UTF-16 escaping, including
 // DEL and surrogate pairs. Do not escape ordinary printable ASCII twice.
-fn aura_ascii_json(value: &AuraPayload<'_>) -> Option<Vec<u8>> {
+fn matter_rich_ascii_json(value: &MatterRichPayload<'_>) -> Option<Vec<u8>> {
     let json = serde_json::to_string(value).ok()?;
     let mut output = String::with_capacity(json.len());
     for c in json.chars() {
@@ -329,7 +328,7 @@ fn aura_ascii_json(value: &AuraPayload<'_>) -> Option<Vec<u8>> {
     Some(output.into_bytes())
 }
 
-fn aura_presentation_json(payload: &Value) -> Option<Vec<u8>> {
+fn matter_rich_presentation_json(payload: &Value) -> Option<Vec<u8>> {
     let root = payload.as_object()?;
     if root.contains_key("embedded_screens") {
         return None;
@@ -354,7 +353,7 @@ fn aura_presentation_json(payload: &Value) -> Option<Vec<u8>> {
             let url = primitive.get("url")?.as_str()?;
             if url.is_empty() {
                 // Matter's default menu had a native primitive with no URL;
-                // use the exact inline presentation shape observed in Aura.
+                // use the exact inline presentation shape observed in Rich.
                 (types.inline_html.as_str(), None)
             } else {
                 // Explicit native tests retain their distinct existing format.
@@ -363,10 +362,10 @@ fn aura_presentation_json(payload: &Value) -> Option<Vec<u8>> {
         } else {
             return None;
         };
-        sections.push(AuraSection {
-            view_model: AuraLayout {
+        sections.push(MatterRichSection {
+            view_model: MatterRichLayout {
                 kind: layout,
-                primitive: AuraPrimitive::Html {
+                primitive: MatterRichPrimitive::Html {
                     kind,
                     trusted_sources: [],
                     payload: html,
@@ -376,32 +375,32 @@ fn aura_presentation_json(payload: &Value) -> Option<Vec<u8>> {
         });
     }
     if let Some(footer) = root.get("footer").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-        sections.push(AuraSection {
-            view_model: AuraLayout {
+        sections.push(MatterRichSection {
+            view_model: MatterRichLayout {
                 kind: layout,
-                primitive: AuraPrimitive::Footer {
+                primitive: MatterRichPrimitive::Footer {
                     text: footer,
                     kind: "GenAIMetadataTextPrimitive",
                 },
             },
         });
     }
-    aura_ascii_json(&AuraPayload {
+    matter_rich_ascii_json(&MatterRichPayload {
         response_id: root.get("response_id")?.as_str()?,
         sections,
     })
 }
 
-/// Experimental Aura presentation profile. The authenticated transport and
+/// Experimental Rich presentation profile. The authenticated transport and
 /// fresh SDK secrets remain unchanged.
-pub fn aura_presentation_message(builder: &AiRichBuilder) -> Option<baileys_rs::proto::Message> {
+pub fn matter_rich_presentation_message(builder: &AiRichBuilder) -> Option<baileys_rs::proto::Message> {
     let mut message = builder.build_message();
-    apply_aura_presentation(&mut message).ok()?.then_some(message)
+    apply_matter_rich_presentation(&mut message).ok()?.then_some(message)
 }
 
 /// Reuse the exact SDK-generated payload and secrets in every live HTML path.
 /// Non-HTML and embedded sheets retain their distinct SDK schema.
-fn apply_aura_presentation(message: &mut Message) -> Result<bool> {
+fn apply_matter_rich_presentation(message: &mut Message) -> Result<bool> {
     let Some(rich) = message.bot_forwarded_message.as_mut()
         .and_then(|w| w.message.as_mut()).and_then(|m| m.rich_response_message.as_mut()) else {
         return Ok(false);
@@ -418,8 +417,8 @@ fn apply_aura_presentation(message: &mut Message) -> Result<bool> {
             })
         });
     if !html_only { return Ok(false); }
-    unified.data = Some(aura_presentation_json(&payload)
-        .ok_or_else(|| anyhow!("HTML Aura no cumple el esquema o presupuesto"))?);
+    unified.data = Some(matter_rich_presentation_json(&payload)
+        .ok_or_else(|| anyhow!("HTML Rich no cumple el esquema o presupuesto"))?);
     if let Some(meta) = message.message_context_info.as_mut().and_then(|c| c.bot_metadata.as_mut()) {
         if meta.message_disclaimer_text.as_deref().unwrap_or_default().is_empty() {
             meta.message_disclaimer_text = payload.get("title").and_then(Value::as_str).map(str::to_owned);
@@ -536,11 +535,11 @@ mod tests {
     }
 
     #[test]
-    fn live_aura_profile_and_viewonce_control() {
+    fn live_matter_rich_profile_and_viewonce_control() {
         use prost::Message as _;
         let builder = html_builder("Matter", "Pie", "<p>Control</p>", None);
         let mut payload = builder.build_message();
-        assert!(apply_aura_presentation(&mut payload).unwrap());
+        assert!(apply_matter_rich_presentation(&mut payload).unwrap());
         let rich = baileys_rs::utils::normalize_message_content(&payload);
         let data = rich.rich_response_message.as_ref().unwrap().unified_response.as_ref().unwrap().data.as_ref().unwrap();
         let json: Value = serde_json::from_slice(data).unwrap();
@@ -556,31 +555,31 @@ mod tests {
             let protocol = edit.bot_forwarded_message.as_ref().unwrap().message.as_ref().unwrap().protocol_message.as_ref().unwrap();
             assert_eq!(protocol.edited_message.as_ref().unwrap().encode_to_vec(), card.encode_to_vec());
         }
-        assert_eq!(aura_probe_mode("=/>test html aura"), Some(false));
-        assert_eq!(aura_probe_mode("=/>test html aura viewonce"), Some(true));
-        assert_eq!(aura_probe_mode("=/>test html aura other"), None);
+        assert_eq!(matter_rich_probe_mode("=/>test html direct"), Some(false));
+        assert_eq!(matter_rich_probe_mode("=/>test html direct viewonce"), Some(true));
+        assert_eq!(matter_rich_probe_mode("=/>test html direct other"), None);
     }
 
     #[test]
-    fn aura_presentation_exact_json_order_and_utf16_escape() {
+    fn matter_rich_presentation_exact_json_order_and_utf16_escape() {
         let expected = r#"{"response_id":"fixture","sections":[{"view_model":{"__typename":"GenAISingleLayoutViewModel","primitive":{"__typename":"FOAHtmlPrimitiveDemoDONOTUSE","trusted_sources":[],"payload":"<p>M\u00e9xico \ud83c\udf38</p>"}}},{"view_model":{"__typename":"GenAISingleLayoutViewModel","primitive":{"text":"Pie \u007f","__typename":"GenAIMetadataTextPrimitive"}}}]}"#;
         for url in [None, Some("")] {
             let builder = html_builder("Matter", "Pie \u{7f}", "<p>México 🌸</p>", url);
             let payload = builder.build_payload_value_with_id("fixture");
-            let encoded = aura_presentation_json(&payload).unwrap();
+            let encoded = matter_rich_presentation_json(&payload).unwrap();
             assert_eq!(encoded, expected.as_bytes());
             let decoded: Value = serde_json::from_slice(&encoded).unwrap();
             assert_eq!(decoded["sections"][0]["view_model"]["primitive"]["payload"], "<p>México 🌸</p>");
         }
         let native = html_builder("Matter", "", "<p>Control</p>", Some("https://example.com"));
-        let decoded: Value = serde_json::from_slice(&aura_presentation_json(&native.build_payload_value()).unwrap()).unwrap();
+        let decoded: Value = serde_json::from_slice(&matter_rich_presentation_json(&native.build_payload_value()).unwrap()).unwrap();
         assert_eq!(decoded["sections"][0]["view_model"]["primitive"]["url"], "https://example.com");
     }
 
     #[test]
-    fn aura_text_control_preserves_fallback_and_html() {
+    fn matter_rich_text_control_preserves_fallback_and_html() {
         let builder = html_builder_with_text_control("Matter", "Control", "<p>Hola</p>");
-        let message = aura_presentation_message(&builder).unwrap();
+        let message = matter_rich_presentation_message(&builder).unwrap();
         let rich = message.bot_forwarded_message.as_ref().unwrap().message.as_ref().unwrap().rich_response_message.as_ref().unwrap();
         assert_eq!(rich.submessages.len(), 1);
         assert_eq!(rich.submessages[0].message_text.as_deref(), Some("Matter: alternativa textual de la prueba AIRich."));
@@ -602,9 +601,9 @@ mod tests {
     }
 
     #[test]
-    fn aura_presentation_matches_observed_inline_shape() {
+    fn matter_rich_presentation_matches_observed_inline_shape() {
         let builder = html_builder("Matter title", "Matter footer", "<p>Control</p>", None);
-        let message = aura_presentation_message(&builder).unwrap();
+        let message = matter_rich_presentation_message(&builder).unwrap();
         let context = message.message_context_info.as_ref().unwrap();
         assert_eq!(context.device_list_metadata_version, Some(2));
         let meta = context.bot_metadata.as_ref().unwrap();
@@ -629,8 +628,8 @@ mod tests {
         let inline = html_builder("Matter", "Test", html, None);
         let native = html_builder("Matter", "Test", html, Some("https://example.com"));
         let messages = [
-            (aura_presentation_message(&inline).unwrap(), false),
-            (aura_presentation_message(&native).unwrap(), false),
+            (matter_rich_presentation_message(&inline).unwrap(), false),
+            (matter_rich_presentation_message(&native).unwrap(), false),
             (embedded_sheet_message("Matter", "Test", html, "123@s.whatsapp.net").unwrap(), true),
         ];
         for (message, sheet) in messages {

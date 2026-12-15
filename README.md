@@ -1,10 +1,14 @@
+## Regla de identidad Matter — obligatoria en todo el ecosistema
+
+Por instrucción expresa del propietario (2026-12-14), no usar nombres, marcas, alias o identidades de bots externos como etiquetas, nombres de funciones, comandos, archivos, ejemplos, referencias editoriales, documentación, mensajes, menús, diagnósticos, telemetría ni créditos de Matter. Usar nomenclatura propia de Matter o descripciones técnicas neutrales. La investigación técnica no implica afiliación ni copia de identidad. Conservar exclusivamente las atribuciones legales exigibles, licencias y datos de procedencia indispensables en registros privados o avisos de terceros, sin trasladarlos a la marca del producto; no falsear autoría, ni alterar permisos, credenciales, rutas de infraestructura o historial Git. Esta regla se aplica a cada repo, rama futura y nueva contribución. Créditos propios: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-14 — Separar ACK real, tarjeta Rich y render HTML
 
 El propietario informa que HTML sigue invisible después de 6204d9a; CI Rust 49326651782 aprobado, Release no disparó por filtro de rutas. SDK upstream main sigue b536b0a, 0.2.0. Se mantiene el formato original del SDK, la identidad autenticada y la sesión recuperada. Se añade control explícito =/>test html rich sin HTML (Markdown y texto de respaldo internos) con la misma envoltura y autorización de las pruebas HTML existentes. Los tres controles notifican una sola vez el MessageAck correlacionado por chat, ID y from_me, sin afirmar render; BadAck conserva código acotado; no se envía éxito a menús normales. El aviso usa send_text (vacío y edición). No se altera cifrado, permisos, roles, credenciales ni se añade identidad externa. Regresiones de control y ACK; ampliar trigger Release a código del proveedor/controlador y overlay de entrega. CI pendiente. No desplegar hasta verificaciones; distinguir recepción del aviso, ACK, respaldo textual dentro de la tarjeta y HTML realmente renderizado. Si Rich tampoco se ve con ACK, investigar compatibilidad del cliente/envoltura; no cambiar Signal ni afirmar solución. README revisados: 2/2. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 ## 2026-12-14 — Verificación real de texto y controles HTML según SDK 0.2.0
 
-El propietario confirma que los mensajes antes afectados por «Esperando mensaje» ya son visibles después de las correcciones de alpha 5d032c51; CI Rust 49312605018 y Release 49312605024 aprobados. HTML sigue sin renderizar. GitHub upstream main de LuferOS/Baileys-Rust confirma HEAD b536b0a64073018a2c0c633f5ddb7c585157ee4b, 2026-12-08, versión 0.2.0; coincide con el pin de Matter. Revisadas README §10.6/§12.1–12.6 y examples/bot.rs (.aihtml, .ainative), ai_rich.rs y generación/envío. Las pruebas Matter anteriores usaban CSS MSEL y los menús/Eval alteraban unified_response al perfil Aura; se aíslan controles mínimos =/>test html y =/>test html native basados en ejemplo upstream, sin CSS propio salvo padding nativo, conservando JID autenticado (no identidad AI externa), cita y fallback automático. Menú web conserva diseño MSEL y usa HTML inline sin URL vacía ni reescritura; Eval HTML, nativo, AIRich y hoja embebida usan salida SDK completa con wrapper, tipo, respuesta, secretos frescos y submensajes de respaldo. Se conserva perfil Aura como fixture de investigación, no ruta por defecto. Sin stanza bot ni atribución externa; sin cambios en cifrado, sesiones, reglas, roles, permisos ni live_progress. Tarjetas Rich continúan como payload nativo experimental del SDK, no se convierte la ruta textual vacío→edición a envío directo ni se afirma que un cliente admita edición de Rich. Prueba offline de generación completa y metadata, CI nuevo pendiente. Prueba real: primero controles mínimos, luego =/>menu web; distinguir texto fallback, tarjeta y render HTML; ACK no prueba render. No desplegar antes de CI ni abrir socket adicional. README revisados: 2/2. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx]; SDK original LuferOS, Apache-2.0.
+El propietario confirma que los mensajes antes afectados por «Esperando mensaje» ya son visibles después de las correcciones de alpha 5d032c51; CI Rust 49312605018 y Release 49312605024 aprobados. HTML sigue sin renderizar. GitHub upstream main de LuferOS/Baileys-Rust confirma HEAD b536b0a64073018a2c0c633f5ddb7c585157ee4b, 2026-12-08, versión 0.2.0; coincide con el pin de Matter. Revisadas README §10.6/§12.1–12.6 y examples/bot.rs (.aihtml, .ainative), ai_rich.rs y generación/envío. Las pruebas Matter anteriores usaban CSS MSEL y los menús/Eval alteraban unified_response al perfil Rich compatible; se aíslan controles mínimos =/>test html y =/>test html native basados en ejemplo upstream, sin CSS propio salvo padding nativo, conservando JID autenticado (no identidad AI externa), cita y fallback automático. Menú web conserva diseño MSEL y usa HTML inline sin URL vacía ni reescritura; Eval HTML, nativo, AIRich y hoja embebida usan salida SDK completa con wrapper, tipo, respuesta, secretos frescos y submensajes de respaldo. Se conserva perfil Rich compatible como fixture de investigación, no ruta por defecto. Sin stanza bot ni atribución externa; sin cambios en cifrado, sesiones, reglas, roles, permisos ni live_progress. Tarjetas Rich continúan como payload nativo experimental del SDK, no se convierte la ruta textual vacío→edición a envío directo ni se afirma que un cliente admita edición de Rich. Prueba offline de generación completa y metadata, CI nuevo pendiente. Prueba real: primero controles mínimos, luego =/>menu web; distinguir texto fallback, tarjeta y render HTML; ACK no prueba render. No desplegar antes de CI ni abrir socket adicional. README revisados: 2/2. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx]; SDK original LuferOS, Apache-2.0.
 
 ## 2026-12-12 — Unificar pruebas SDK y Release
 
@@ -12,7 +16,7 @@ CI d28d8262: Release y snapshot 49040785397 aprobados; 3/4 jobs principales apro
 
 ## 2026-12-12 — Recuperación Signal en retry del SDK 0.2.0
 
-En idkbot el propietario observa repetidos `[retry] resend failed: signal error: protocol error: no open session`. Auditoría del SDK b536b0a: inject_e2e_session_locked guardaba la sesión nueva antes de save_identity, que elimina la sesión al rotar la identidad; handle_retry_job ignoraba errores de inyección y no comprobaba la sesión después de obtener prekeys. Se añade overlay Matter verificable y atribuido sobre los blobs upstream de libsignal.rs y messages_recv.rs: validar estado nuevo, guardar identidad y descartar sesión anterior si cambió, persistir sesión nueva; reintento obtiene prekeys del servidor para el mismo dispositivo si la inyección falla, cambia registro o falta sesión, y comprueba disponibilidad antes de cifrar. No se modifica la selección autorizada de destinatarios ni el límite de reintentos del SDK, no se borran credenciales ni se fuerza pairing. Upgrade de checkout SDK previo acepta exclusivamente el overlay de socket ya verificado y los nuevos archivos originales o parchados exactos. Regresión offline con identidades distintas, cifrado y descifrado tras rotación. CI y Release pendientes, no desplegar hasta pasar. No garantiza recuperar mensajes anteriores fuera de la caché ni render HTML. README revisados: 2/2. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx]; código SDK original LuferOS, Apache-2.0.
+En equipo de pruebas el propietario observa repetidos `[retry] resend failed: signal error: protocol error: no open session`. Auditoría del SDK b536b0a: inject_e2e_session_locked guardaba la sesión nueva antes de save_identity, que elimina la sesión al rotar la identidad; handle_retry_job ignoraba errores de inyección y no comprobaba la sesión después de obtener prekeys. Se añade overlay Matter verificable y atribuido sobre los blobs upstream de libsignal.rs y messages_recv.rs: validar estado nuevo, guardar identidad y descartar sesión anterior si cambió, persistir sesión nueva; reintento obtiene prekeys del servidor para el mismo dispositivo si la inyección falla, cambia registro o falta sesión, y comprueba disponibilidad antes de cifrar. No se modifica la selección autorizada de destinatarios ni el límite de reintentos del SDK, no se borran credenciales ni se fuerza pairing. Upgrade de checkout SDK previo acepta exclusivamente el overlay de socket ya verificado y los nuevos archivos originales o parchados exactos. Regresión offline con identidades distintas, cifrado y descifrado tras rotación. CI y Release pendientes, no desplegar hasta pasar. No garantiza recuperar mensajes anteriores fuera de la caché ni render HTML. README revisados: 2/2. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx]; código SDK original LuferOS, Apache-2.0.
 
 ## 2026-12-12 — Migración SDK Baileys-Rust 0.2.0
 
@@ -36,7 +40,7 @@ El propietario reporta círculo rosa en cualquier mensaje. Causa en código: la 
 
 ## 2026-12-12 — Status permanente durante STOP
 
-Por instrucción expresa del propietario, STOP y STOP FULL detienen los comandos normales, conservan una sola conexión Baileys de diagnóstico y mantienen la autorización de Owner principal. START limpia el marcador privado persistente de STOP; SUSPEND/HIBERNATE conservan sus modos. Solo Status/Estado originales sin argumentos de hasta 120 segundos pueden entrar desde la recepción offline normal, con timestamp original, HMAC, autorización y replay del controlador; no se admite ningún otro comando histórico ni Capture automático en esa ruta. Si falla IPC, un Status vivo firmado devuelve únicamente el estado local y señala los datos no verificados; no hay fallback histórico sin replay. Prueba del marcador añadida. No se garantiza respuesta si el proceso, WhatsApp o el servidor físico están apagados; un control externo y recuperación de alta disponibilidad siguen pendientes. CI y prueba real en idkbot pendientes. README revisados: 2/2. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+Por instrucción expresa del propietario, STOP y STOP FULL detienen los comandos normales, conservan una sola conexión Baileys de diagnóstico y mantienen la autorización de Owner principal. START limpia el marcador privado persistente de STOP; SUSPEND/HIBERNATE conservan sus modos. Solo Status/Estado originales sin argumentos de hasta 120 segundos pueden entrar desde la recepción offline normal, con timestamp original, HMAC, autorización y replay del controlador; no se admite ningún otro comando histórico ni Capture automático en esa ruta. Si falla IPC, un Status vivo firmado devuelve únicamente el estado local y señala los datos no verificados; no hay fallback histórico sin replay. Prueba del marcador añadida. No se garantiza respuesta si el proceso, WhatsApp o el servidor físico están apagados; un control externo y recuperación de alta disponibilidad siguen pendientes. CI y prueba real en equipo de pruebas pendientes. README revisados: 2/2. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 ## 2026-12-10 — Verificación Release de Update sin servidor
 
@@ -44,7 +48,7 @@ CI principal 48671450064 de 5c39699: cuatro trabajos aprobados, incluido SDK fij
 
 ## 2026-12-07 — Diagnóstico separado Embedded Screen
 
-El propietario aporta registro idkbot con SHA activo b346aa717f16f2d2139ba2899039044eed64bfbc y múltiples PARTICIPANT_RECEIPT bajo HTML_NATIVE. No prueba render ni distingue hoja de HTML nativo porque ambas acciones comparten etiqueta. Se separa HTML_SHEET para Eval Rust y JS, se informa formato en respuesta y SDK_RETURNED en consola al correlacionar envío propio. Se añade regresión de rechazo correlacionado; sin cambiar payload, identidad, permisos, sandbox, sesiones ni transporte. La causa visual permanece sin confirmar; CI y prueba real de esta revisión pendientes. README revisados: 2/2. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+El propietario aporta registro equipo de pruebas con SHA activo b346aa717f16f2d2139ba2899039044eed64bfbc y múltiples PARTICIPANT_RECEIPT bajo HTML_NATIVE. No prueba render ni distingue hoja de HTML nativo porque ambas acciones comparten etiqueta. Se separa HTML_SHEET para Eval Rust y JS, se informa formato en respuesta y SDK_RETURNED en consola al correlacionar envío propio. Se añade regresión de rechazo correlacionado; sin cambiar payload, identidad, permisos, sandbox, sesiones ni transporte. La causa visual permanece sin confirmar; CI y prueba real de esta revisión pendientes. README revisados: 2/2. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 ## 2026-12-06 — Exec: suites y nombres de pruebas, entrega de progreso
 
@@ -52,11 +56,11 @@ El propietario confirmó que cargo test completó en 168.46 s pero se mostraron 
 
 ## 2026-12-06 — Exec: separar compilador C de Claude Code
 
-El propietario aclara que usa cc para Claude Code en idkbot. Exec no consulta cc ni aliases, ni modifica el comando del usuario: selecciona /usr/bin/gcc y, si no está disponible o verificado, /usr/bin/clang; acepta únicamente destinos canónicos de GCC/Clang del sistema (incluido LLVM bajo /usr/lib ya montado en solo lectura), archivos regulares ejecutables root-owned sin escritura de grupo/otros. Se mantiene ar validado, la prueba de enlace dentro del sandbox, autorización Vault, cache y límites. No instala software ni altera Eval, PATH del host, Claude Code u otros procesos. Regresiones de nombres y fallback añadidas; compilación y ejecución en idkbot pendientes. README revisados: 2/2. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+El propietario aclara que usa cc para Claude Code en equipo de pruebas. Exec no consulta cc ni aliases, ni modifica el comando del usuario: selecciona /usr/bin/gcc y, si no está disponible o verificado, /usr/bin/clang; acepta únicamente destinos canónicos de GCC/Clang del sistema (incluido LLVM bajo /usr/lib ya montado en solo lectura), archivos regulares ejecutables root-owned sin escritura de grupo/otros. Se mantiene ar validado, la prueba de enlace dentro del sandbox, autorización Vault, cache y límites. No instala software ni altera Eval, PATH del host, Claude Code u otros procesos. Regresiones de nombres y fallback añadidas; compilación y ejecución en equipo de pruebas pendientes. README revisados: 2/2. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 ## 2026-12-06 — Exec: enlazador Debian y diagnóstico tipado
 
-El propietario confirmó autorización, cache vendor y fetch en idkbot, pero cargo test falla con linker cc not found. Se resuelve cc y ar a ejecutables reales bajo /usr/bin, sin montar /etc/alternatives ni heredar PATH; se añaden CC, AR y RUSTFLAGS con enlazador explícito y /usr/libexec de solo lectura. Se prueba un enlace C fijo dentro del sandbox antes de las operaciones de compilación. Se distinguen etapas snapshot, toolchain, permisos/cache, lock, archivo Git y enlazador; se clasifican errores Cargo mediante categorías acotadas, incluido código Rust y salida numérica, sin emitir logs brutos, rutas ni secretos. Se conserva el registro privado, el cache por Cargo.lock, los límites, la red exclusiva de fetch, la lista de operaciones y la autorización Vault. No se cambian permisos del host, otros procesos, sesiones ni sandbox de Eval. Regresiones Python añadidas; CI, compilación y prueba en idkbot pendientes. README revisados: 2/2. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+El propietario confirmó autorización, cache vendor y fetch en equipo de pruebas, pero cargo test falla con linker cc not found. Se resuelve cc y ar a ejecutables reales bajo /usr/bin, sin montar /etc/alternatives ni heredar PATH; se añaden CC, AR y RUSTFLAGS con enlazador explícito y /usr/libexec de solo lectura. Se prueba un enlace C fijo dentro del sandbox antes de las operaciones de compilación. Se distinguen etapas snapshot, toolchain, permisos/cache, lock, archivo Git y enlazador; se clasifican errores Cargo mediante categorías acotadas, incluido código Rust y salida numérica, sin emitir logs brutos, rutas ni secretos. Se conserva el registro privado, el cache por Cargo.lock, los límites, la red exclusiva de fetch, la lista de operaciones y la autorización Vault. No se cambian permisos del host, otros procesos, sesiones ni sandbox de Eval. Regresiones Python añadidas; CI, compilación y prueba en equipo de pruebas pendientes. README revisados: 2/2. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 ## 2026-12-06 — Motor Eval configurable
 
@@ -64,7 +68,7 @@ El propietario confirmó autorización, cache vendor y fetch en idkbot, pero car
 
 ## 2026-12-02 — Motor de Eval visible en cada informe
 
-El propietario informa error de Node.js ausente en /usr/bin/node. La selección confiable Rust o JavaScript se conserva desde el comando autenticado (incluidas citas resueltas) hasta el aviso inicial, progreso, resultado, error, denegación y bloqueo por otra operación. Se elimina duplicación de la ayuda y se mantiene Exec sin etiqueta de motor. El informe de engines enumera motores en lugar de afirmar ejecución. Se añade regresión de etiquetas. Node.js debe ser instalado explícitamente por el administrador del host; no se instala ni se amplía el sandbox automáticamente. CI y activación en idkbot pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+El propietario informa error de Node.js ausente en /usr/bin/node. La selección confiable Rust o JavaScript se conserva desde el comando autenticado (incluidas citas resueltas) hasta el aviso inicial, progreso, resultado, error, denegación y bloqueo por otra operación. Se elimina duplicación de la ayuda y se mantiene Exec sin etiqueta de motor. El informe de engines enumera motores en lugar de afirmar ejecución. Se añade regresión de etiquetas. Node.js debe ser instalado explícitamente por el administrador del host; no se instala ni se amplía el sandbox automáticamente. CI y activación en equipo de pruebas pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 ## 2026-12-02 — Eval por respuesta a código
 
@@ -72,7 +76,7 @@ Los comandos exactos =/>eval (Rust predeterminado), =/>eval rust y =/>eval js (a
 
 ## 2026-12-02 — Formato de autorización IPC
 
-CI job 143636798568 detectó únicamente el salto de línea del guard owner_check en src/vault_ipc.rs. Se aplica el diff exacto de rustfmt; no se cambia la lógica de autorización, Eval ni Exec. El adaptador local JavaScript fue probado con Node 22 para aritmética, await, el fragmento AIRich y rechazo de otro destino, sin afirmar aislamiento o entrega reales. CI y prueba en idkbot pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+CI job 143636798568 detectó únicamente el salto de línea del guard owner_check en src/vault_ipc.rs. Se aplica el diff exacto de rustfmt; no se cambia la lógica de autorización, Eval ni Exec. El adaptador local JavaScript fue probado con Node 22 para aritmética, await, el fragmento AIRich y rechazo de otro destino, sin afirmar aislamiento o entrega reales. CI y prueba en equipo de pruebas pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 ## 2026-12-02 — Eval JavaScript secundario y compatibilidad AIRich
 
@@ -80,7 +84,7 @@ Rust permanece predeterminado; `=/>eval rust`, `=/>eval js` / `javascript` y `=/
 
 ## 2026-12-02 — Reparar autorización IPC del Owner principal
 
-Eval confirmado en idkbot; Exec denegado antes de Cargo incluso tras actualizar Vault a 78502a0 (15 pruebas locales aprobadas). Se admite únicamente el registro exacto primary-owner-check-v1 en el cliente IPC, que antes lo rechazaba localmente. Se conserva la comprobación autenticada de slot 1, sin cache, sin permisos nuevos ni cambios de roles, sesión o aislamiento. Regresión verifica llegada a transporte ausente y rechazo de registros desconocidos. CI y activación real pendientes. README revisados. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+Eval confirmado en equipo de pruebas; Exec denegado antes de Cargo incluso tras actualizar Vault a 78502a0 (15 pruebas locales aprobadas). Se admite únicamente el registro exacto primary-owner-check-v1 en el cliente IPC, que antes lo rechazaba localmente. Se conserva la comprobación autenticada de slot 1, sin cache, sin permisos nuevos ni cambios de roles, sesión o aislamiento. Regresión verifica llegada a transporte ausente y rechazo de registros desconocidos. CI y activación real pendientes. README revisados. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 ## 2026-12-02 — Reparar sintaxis de Update (salida 2)
 
@@ -211,7 +215,7 @@ El lanzador Baileys normal, pilot-build y check/build-only ejecutan Cargo con sa
 
 ## 2026-11-30 — Metadatos WAProto adicionales para Rich HTML
 
-Comparación de Aura Reed JS (commands/system/testv2.js, 58eb537) con WAProto de Baileys fijado: se añade DeviceListMetadata vacío explícito, messageDisclaimerText vacío y response_id JSON igual al botResponseId propio. Se aplica por defecto a todos los HTML. Se excluyen proofs, firmas, cadenas de certificados y atribución de reenvío de terceros: su procedencia Meta no está verificada y no corresponden a mensajes generados localmente. Pruebas de serialización ampliadas; compilación, ACK 479 y render pendientes de verificar. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+Comparación de implementación externa JS (commands/system/testv2.js, 58eb537) con WAProto de Baileys fijado: se añade DeviceListMetadata vacío explícito, messageDisclaimerText vacío y response_id JSON igual al botResponseId propio. Se aplica por defecto a todos los HTML. Se excluyen proofs, firmas, cadenas de certificados y atribución de reenvío de terceros: su procedencia Meta no está verificada y no corresponden a mensajes generados localmente. Pruebas de serialización ampliadas; compilación, ACK 479 y render pendientes de verificar. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 ## 2026-11-30 — Contexto WAProto por defecto para HTML Baileys
 
@@ -589,13 +593,13 @@ Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 ## 2026-11-26 — Rangos WA y Matter independientes en consola
 
-Por solicitud del propietario, la terminal muestra Rango WA, Rango Matter e ID en filas independientes de la plantilla compartida. El rango WA procede de metadatos del grupo; Matter muestra Owner global únicamente con ACK positivo del controlador, Owner socket cuando corresponde o Sin verificar si no hay confirmación. No se confunde ausencia de confirmación con ausencia de autoridad global. No se cambian permisos, resolución de identidad, autenticación, sesiones ni Vault. Prueba de regresión añadida; compilación, CI y comprobación de la identidad real en idkbot pendientes. README revisados: 2/2.
+Por solicitud del propietario, la terminal muestra Rango WA, Rango Matter e ID en filas independientes de la plantilla compartida. El rango WA procede de metadatos del grupo; Matter muestra Owner global únicamente con ACK positivo del controlador, Owner socket cuando corresponde o Sin verificar si no hay confirmación. No se confunde ausencia de confirmación con ausencia de autoridad global. No se cambian permisos, resolución de identidad, autenticación, sesiones ni Vault. Prueba de regresión añadida; compilación, CI y comprobación de la identidad real en equipo de pruebas pendientes. README revisados: 2/2.
 
 Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 ## 2026-11-26 — Resolución de presentación por usuario autenticado
 
-El IPC selecciona el actor real de la solicitud firmada y utiliza `effective-style` de Vault para decorar las respuestas y reconstruir menús y ayuda admitidos. Los adaptadores que no cuentan con actor verificado mantienen la API anterior. Ante indisponibilidad de Vault se usa el estilo de fábrica, sin reutilizar preferencias personales potencialmente revocadas. La consulta de anti acepta también `--chat` y `--socket`. Validación Rust y prueba integral en idkbot pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+El IPC selecciona el actor real de la solicitud firmada y utiliza `effective-style` de Vault para decorar las respuestas y reconstruir menús y ayuda admitidos. Los adaptadores que no cuentan con actor verificado mantienen la API anterior. Ante indisponibilidad de Vault se usa el estilo de fábrica, sin reutilizar preferencias personales potencialmente revocadas. La consulta de anti acepta también `--chat` y `--socket`. Validación Rust y prueba integral en equipo de pruebas pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 ## 2026-11-26 — Ámbitos explícitos y preferencias de grupo
 
@@ -607,7 +611,7 @@ El analizador común admite `--chat` como equivalente explícito al chat actual 
 
 ## 2026-11-26 — Formato Rustfmt de resolución PN/LID
 
-Aplicadas las diferencias reportadas por idkbot en el filtro de PN y la prueba de conflicto de identidades del proveedor WhatsApp. Sin cambios funcionales. Vault ya autorizó las cuatro identidades globales y confirmó respaldo remoto cifrado (722 objetos); compilación y prueba real del proveedor siguen pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+Aplicadas las diferencias reportadas por equipo de pruebas en el filtro de PN y la prueba de conflicto de identidades del proveedor WhatsApp. Sin cambios funcionales. Vault ya autorizó las cuatro identidades globales y confirmó respaldo remoto cifrado (722 objetos); compilación y prueba real del proveedor siguen pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 ## 2026-11-26 — Consola con JID íntegros y resolución PN de grupos
 
@@ -619,7 +623,7 @@ La consola local muestra los JID completos (PN, LID, grupos y canales) sin abrev
 
 ## 2026-11-26 — CI: formato y orden de pruebas del rango global
 
-Aplicadas las diferencias exactas de Rustfmt para `src/control_ipc.rs` y `src/vault_ipc.rs` del run 45926476278. Movido sin cambios el módulo `console_rank_ack_tests` al final de `providers/whatsapp-rust/src/lib.rs` para resolver `items_after_test_module` del run 45926476282; Clippy conserva `-D warnings`. Sin cambios en autoridad, criptografía, sesión ni comportamiento del ACK. CI y prueba real en idkbot pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+Aplicadas las diferencias exactas de Rustfmt para `src/control_ipc.rs` y `src/vault_ipc.rs` del run 45926476278. Movido sin cambios el módulo `console_rank_ack_tests` al final de `providers/whatsapp-rust/src/lib.rs` para resolver `items_after_test_module` del run 45926476282; Clippy conserva `-D warnings`. Sin cambios en autoridad, criptografía, sesión ni comportamiento del ACK. CI y prueba real en equipo de pruebas pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 ## 2026-11-26 — Rango global verificado en consola
 
@@ -695,7 +699,7 @@ Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 ## 2026-11-26 — Identidad visual Matter y formato del proveedor
 
-El propietario solicita conservar el símbolo 💠, la tipografía 𝗠𝗮𝘁𝘁𝗲𝗿 y el marco original de consola. Se restauran el encabezado, las líneas │·♪· y el cierre ╰─╮╭────⟨ ✦, manteniendo los límites, rangos verificados y colores de la consola compacta. Se separa el rango del nombre para reducir desbordamientos. Aplicadas las ocho diferencias exactas de rustfmt del CI del proveedor para a6c52e3, incluida la aserción reportada en idkbot. CI del núcleo de ese SHA aprobado; proveedor bloqueado en formato antes de compilar. Nuevo CI pendiente; no se modifica la admisión, las sesiones ni Vault. README revisados: 2/2.
+El propietario solicita conservar el símbolo 💠, la tipografía 𝗠𝗮𝘁𝘁𝗲𝗿 y el marco original de consola. Se restauran el encabezado, las líneas │·♪· y el cierre ╰─╮╭────⟨ ✦, manteniendo los límites, rangos verificados y colores de la consola compacta. Se separa el rango del nombre para reducir desbordamientos. Aplicadas las ocho diferencias exactas de rustfmt del CI del proveedor para a6c52e3, incluida la aserción reportada en equipo de pruebas. CI del núcleo de ese SHA aprobado; proveedor bloqueado en formato antes de compilar. Nuevo CI pendiente; no se modifica la admisión, las sesiones ni Vault. README revisados: 2/2.
 
 Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
@@ -731,7 +735,7 @@ Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 ## 2026-11-25 — Rustfmt del catálogo compartido
 
-CI del SHA 0a2b1e6 y servidor idkbot detuvieron el arranque en formato. Aplicadas todas las diferencias exactas de rustfmt de los dos workflows Linux: src/menu.rs, src/control_ipc.rs y proveedor src/lib.rs y src/ui.rs. Sin cambios de comportamiento, permisos, sesión ni Vault. README revisados: 2/2. Nuevo CI pendiente; no declarar aprobación hasta comprobar resultados.
+CI del SHA 0a2b1e6 y servidor equipo de pruebas detuvieron el arranque en formato. Aplicadas todas las diferencias exactas de rustfmt de los dos workflows Linux: src/menu.rs, src/control_ipc.rs y proveedor src/lib.rs y src/ui.rs. Sin cambios de comportamiento, permisos, sesión ni Vault. README revisados: 2/2. Nuevo CI pendiente; no declarar aprobación hasta comprobar resultados.
 
 Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
@@ -749,7 +753,7 @@ Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 ## 2026-11-25 — Formato de la prueba de menú web
 
-El propietario reportó bloqueo MATTER_GATE=FORMAT en idkbot. Se aplica exactamente la diferencia de rustfmt en providers/whatsapp-rust/tests/ui.rs; no cambia el comportamiento, la sesión ni Vault. README revisados: 2/2. CI y arranque pendientes de confirmación.
+El propietario reportó bloqueo MATTER_GATE=FORMAT en equipo de pruebas. Se aplica exactamente la diferencia de rustfmt en providers/whatsapp-rust/tests/ui.rs; no cambia el comportamiento, la sesión ni Vault. README revisados: 2/2. CI y arranque pendientes de confirmación.
 
 Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
@@ -836,19 +840,19 @@ El menú principal ahora admite los modos `web` (predeterminado), `classic` y `b
 
 **Límite funcional:** la vista HTML `GenAIaeacdsnwHtmlPrimitive` no se ha demostrado visible en el cliente WhatsApp del usuario. Se mantiene como experimento para el chat propio con `MATTER_WA_RICH_HTML=1`, **no** se falsifican pruebas de identidad Meta ni firmas, y la vista nativa funciona como respaldo. Envío aceptado != HTML representado. Confirmar el resultado de `=/>test html` y los diagnósticos `MATTER_WA_DIAG=1`.
 
-Guía detallada: `docs/WHATSAPP_COLLAPSIBLE_MENU.md`. Las suites y compilaciones deben pasar antes de reiniciar `idkbot`. Los cambios están en la rama `alpha`, sin modificación de sesiones ni Vault.
+Guía detallada: `docs/WHATSAPP_COLLAPSIBLE_MENU.md`. Las suites y compilaciones deben pasar antes de reiniciar `equipo de pruebas`. Los cambios están en la rama `alpha`, sin modificación de sesiones ni Vault.
 
 Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 ## 2026-11-24 — Pruebas `provider`: plantilla y firma externa sin privilegios
 
-En `idkbot` se reportaron dos fallos de `cargo test --manifest-path providers/whatsapp-rust/Cargo.toml --test provider`: `standalone_provider_uses_exact_same_external_matterssmith_template` y `incoming_readonly_commands_bind_real_sender_and_never_gain_owner_authority` (17 pruebas sí pasaban).
+En `equipo de pruebas` se reportaron dos fallos de `cargo test --manifest-path providers/whatsapp-rust/Cargo.toml --test provider`: `standalone_provider_uses_exact_same_external_matterssmith_template` y `incoming_readonly_commands_bind_real_sender_and_never_gain_owner_authority` (17 pruebas sí pasaban).
 
 La primera aserción duplicaba un prefijo obsoleto `╭─💠`, diferente de la plantilla oficial `templates/matterssmith-control.txt` con `╭─ 💠`. El test ahora carga la plantilla con `include_str!` y comprueba prefijo/sufijo exactos, texto, saltos de línea e idempotencia.
 
 La segunda aserción consideraba inválidos `=/>group on`, `=/>bot on` y `=/>set role 12345678901 admin` a nivel de firma. Sin embargo, el proveedor permite enviar estos intentos como eventos **externos y no privilegiados** para que el controlador compruebe después si el actor es un owner global verificado por Vault. La prueba se corrigió para exigir `from_me=false`, `actor_id` igual al remitente real y distinto de `config.actor_id`, JID de destino intacto y HMAC íntegro. La lista negativa conserva comandos desconocidos, variantes inválidas y el probe HTML del propietario. **Firmar no concede autoridad; Vault sigue siendo obligatorio para ejecutar acciones.** No se modificó el código de autorización.
 
-Commit correctivo en `Base-Matter/alpha`: `61d1eea64c102f17a1bf828388a9e4e0bfddf101`. Validación pendiente en `idkbot`:
+Commit correctivo en `Base-Matter/alpha`: `61d1eea64c102f17a1bf828388a9e4e0bfddf101`. Validación pendiente en `equipo de pruebas`:
 
 ```bash
 cd /home/Sakura/Matter-Ecosystem/Base-Matter && export PATH="$HOME/.cargo/bin:$PATH" && git fetch origin alpha && git merge --ff-only origin/alpha && CARGO_BUILD_JOBS=2 cargo test --manifest-path providers/whatsapp-rust/Cargo.toml --test provider
@@ -858,11 +862,11 @@ Solo después de obtener el resultado verde continuar con el resto de pruebas/co
 
 Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
-## 2026-11-24 — Reparación de regresión control_ipc en idkbot
+## 2026-11-24 — Reparación de regresión control_ipc en equipo de pruebas
 
 La prueba `local_tcp_loopback_roundtrip_rejects_replay_before_second_effect` falló porque esperaba el prefijo literal `╭─💠 𝗖𝗼𝗻𝘁𝗿𝗼𝗹`, mientras la plantilla oficial `templates/matterssmith-control.txt` contiene `╭─ 💠 𝗖𝗼𝗻𝘁𝗿𝗼𝗹` (espacio intencional). La prueba de integración ahora importa la plantilla real con `include_str!`, divide por `{{BODY}}` y verifica prefijo, sufijo, contenido y saltos de línea sin asumir un espaciado duplicado. No se cambiaron la lógica de producción, la autenticación ni Vault por este error.
 
-Corrección publicada en `Base-Matter/alpha`: commit `2962d25f8574a1e45b1088f03b3f335a70baba97` (o SHA posterior si hubo más commits). Validación pendiente de `cargo test --test control_ipc` en `idkbot`; no afirmar pruebas verdes antes de ejecutar.
+Corrección publicada en `Base-Matter/alpha`: commit `2962d25f8574a1e45b1088f03b3f335a70baba97` (o SHA posterior si hubo más commits). Validación pendiente de `cargo test --test control_ipc` en `equipo de pruebas`; no afirmar pruebas verdes antes de ejecutar.
 
 Comando local: `cd /home/Sakura/Matter-Ecosystem/Base-Matter && git fetch origin alpha && git merge --ff-only origin/alpha && CARGO_BUILD_JOBS=2 cargo test --test control_ipc`.
 
@@ -872,13 +876,13 @@ Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 En `Base-Matter/alpha` se agregaron `=/>menu web`, `=/>menu classic`, `=/>set menu`, `=/>set menu web` y `=/>set menu classic`. La preferencia `web|classic` se guarda en el SQLite privado de menús del controlador (predeterminado **web**), se migra desde esquemas existentes sin alterar el idioma/estilo, y se comunica al proveedor como metadato de una respuesta IPC previamente autenticada para `=/>menu`. En el modo web se intenta HTML experimental en chat propio cuando `MATTER_WA_RICH_HTML=1`, junto con el respaldo NativeFlow: categorías y botón «Menú clásico», sin cuerpo visible. El modo clásico devuelve el antiguo menú de texto. `menu all` conserva su catálogo completo.
 
-No se ha comprobado que WhatsApp Android represente el HTML, ni compilado/deplegado esta revisión en `idkbot`. Mantener sesión alfa y Vault sin modificar. Guía completa: [docs/WHATSAPP_COLLAPSIBLE_MENU.md](docs/WHATSAPP_COLLAPSIBLE_MENU.md).
+No se ha comprobado que WhatsApp Android represente el HTML, ni compilado/deplegado esta revisión en `equipo de pruebas`. Mantener sesión alfa y Vault sin modificar. Guía completa: [docs/WHATSAPP_COLLAPSIBLE_MENU.md](docs/WHATSAPP_COLLAPSIBLE_MENU.md).
 
 Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 ## 2026-11-24 — Diagnóstico de estado WhatsApp: un comando y luego silencio
 
-Incidente comunicado por el propietario en `idkbot`: tras actualizar `wa-alpha`, el proveedor sigue conectado, pero `=/>status` responde una vez y los comandos posteriores pueden quedar sin respuesta, sin error visible. **Causa no demostrada en un dispositivo todavía**.
+Incidente comunicado por el propietario en `equipo de pruebas`: tras actualizar `wa-alpha`, el proveedor sigue conectado, pero `=/>status` responde una vez y los comandos posteriores pueden quedar sin respuesta, sin error visible. **Causa no demostrada en un dispositivo todavía**.
 
 Análisis del código: `providers/whatsapp-rust/src/main.rs` recibía eventos en `on_message` y esperaba sin plazo para `ctx.reply` / `ctx.send_message`. Con `MATTER_WA_RICH_HTML=1`, la raíz `=/>menu` podía hacer dos envíos (HTML experimental + NativeFlow) durante un mismo evento. Un envío pendiente es una causa plausible de bloqueo silencioso; alternativamente, el proveedor puede no recibir más eventos o el filtro de identidad/antirreplay puede descartar mensajes. Los mensajes `Ignored` eran principalmente silenciosos.
 
@@ -899,7 +903,7 @@ Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 ## 2026-11-24 — Menú WhatsApp simplificado tras prueba en Android
 
-En `providers/whatsapp-rust` se reemplazó la tarjeta inicial «Control · Categorías 1/2» por dos respuestas rápidas: **«Ver más»** (`=/>menu page 1`, abre selector de categorías) y **«Menú clásico»** (`=/>menu all`, entrega el menú completo **como texto**, sin otro selector). No se fuerzan colores: WhatsApp controla la apariencia de los botones. El ensayo de HTML Rich queda separado con `MATTER_WA_RICH_HTML=1`: el proveedor puede serializar y enviar la estructura, pero la compilación y las pruebas de protobuf **no prueban representación en el cliente**. Para el HTML se usa el catálogo original acotado, evitando rechazos por tamaño del menú dinámico. Conservar `wa-alpha` y Vault, no reemplazar el proveedor sin prueba de dispositivo. Estado: código y pruebas actualizados en `alpha`; **no desplegado ni verificado en idkbot**. Detalles: [docs/WHATSAPP_COLLAPSIBLE_MENU.md](docs/WHATSAPP_COLLAPSIBLE_MENU.md).
+En `providers/whatsapp-rust` se reemplazó la tarjeta inicial «Control · Categorías 1/2» por dos respuestas rápidas: **«Ver más»** (`=/>menu page 1`, abre selector de categorías) y **«Menú clásico»** (`=/>menu all`, entrega el menú completo **como texto**, sin otro selector). No se fuerzan colores: WhatsApp controla la apariencia de los botones. El ensayo de HTML Rich queda separado con `MATTER_WA_RICH_HTML=1`: el proveedor puede serializar y enviar la estructura, pero la compilación y las pruebas de protobuf **no prueban representación en el cliente**. Para el HTML se usa el catálogo original acotado, evitando rechazos por tamaño del menú dinámico. Conservar `wa-alpha` y Vault, no reemplazar el proveedor sin prueba de dispositivo. Estado: código y pruebas actualizados en `alpha`; **no desplegado ni verificado en equipo de pruebas**. Detalles: [docs/WHATSAPP_COLLAPSIBLE_MENU.md](docs/WHATSAPP_COLLAPSIBLE_MENU.md).
 
 Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
@@ -909,13 +913,13 @@ El propietario pidió usar Matter Register como referencia visual directa. Se re
 
 Se adaptaron **sin copiar formularios ni identidad civil** esos elementos a `providers/whatsapp-rust/src/rich_preview.rs`: `menu_inline_html` crea una tarjeta compacta Matterssmith con `<details>` cerrado, texto escapado, estética cian/índigo, encabezado y crédito. `menu_html_preview` para navegador conserva sus pruebas de audio y tarjetas desactivadas y ahora usa la misma familia visual. Las regresiones en `providers/whatsapp-rust/tests/rich_preview.rs` comprueban paleta, cierre por defecto y escape de HTML.
 
-El envío enriquecido sigue opt-in mediante `MATTER_WA_RICH_HTML=1` y la validación Android/CI sigue pendiente; no se ha actualizado un binario en idkbot ni interrumpido WhatsApp o Vault. El HTML local colapsado **no ejecuta comandos de chat por sí solo**: los comandos reales permanecen en NativeFlow y en el dispatcher autenticado. Si un cliente no interpreta Rich UI, usar `=/>menu all` o el selector nativo.
+El envío enriquecido sigue opt-in mediante `MATTER_WA_RICH_HTML=1` y la validación Android/CI sigue pendiente; no se ha actualizado un binario en equipo de pruebas ni interrumpido WhatsApp o Vault. El HTML local colapsado **no ejecuta comandos de chat por sí solo**: los comandos reales permanecen en NativeFlow y en el dispatcher autenticado. Si un cliente no interpreta Rich UI, usar `=/>menu all` o el selector nativo.
 
 Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 ## 2026-11-24 — Menú WhatsApp compacto y desplegable (alpha)
 
-Se implementó en el proveedor `whatsapp-rust` una tarjeta raíz `=/>menu` **breve** con selector nativo de categorías y botón `Ver texto`, sin mostrar el catálogo completo hasta el clic. Los IDs existentes devuelven `=/>menu <categoría>` o `=/>menu all` tras autorización, HMAC y comprobación antirreplay, sin nuevos privilegios; `=/>help` conserva su comportamiento. En alpha el selector queda habilitado por defecto con opción `MATTER_WA_NATIVE_BUTTONS=0` para regresar al texto; si el cliente acepta un envío pero no dibuja botones, el usuario puede escribir `=/>menu all` manualmente. La vista HTML offline utiliza `<details>` cerrado por defecto; **WhatsApp no interpreta HTML arbitrario** y su RichResponse experimental no equivale a soporte del cliente. Código y pruebas escritos en alpha; **CI/compilación, renderizado Android y despliegue en idkbot todavía no verificados**. Sesión WhatsApp, Vault y beta/stable no modificados. Detalles: [docs/WHATSAPP_COLLAPSIBLE_MENU.md](docs/WHATSAPP_COLLAPSIBLE_MENU.md).
+Se implementó en el proveedor `whatsapp-rust` una tarjeta raíz `=/>menu` **breve** con selector nativo de categorías y botón `Ver texto`, sin mostrar el catálogo completo hasta el clic. Los IDs existentes devuelven `=/>menu <categoría>` o `=/>menu all` tras autorización, HMAC y comprobación antirreplay, sin nuevos privilegios; `=/>help` conserva su comportamiento. En alpha el selector queda habilitado por defecto con opción `MATTER_WA_NATIVE_BUTTONS=0` para regresar al texto; si el cliente acepta un envío pero no dibuja botones, el usuario puede escribir `=/>menu all` manualmente. La vista HTML offline utiliza `<details>` cerrado por defecto; **WhatsApp no interpreta HTML arbitrario** y su RichResponse experimental no equivale a soporte del cliente. Código y pruebas escritos en alpha; **CI/compilación, renderizado Android y despliegue en equipo de pruebas todavía no verificados**. Sesión WhatsApp, Vault y beta/stable no modificados. Detalles: [docs/WHATSAPP_COLLAPSIBLE_MENU.md](docs/WHATSAPP_COLLAPSIBLE_MENU.md).
 
 Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
@@ -928,7 +932,7 @@ La preparación actual modifica solo documentación de `alpha`: no mover el runt
 Créditos:
 Hecho por Lournyx Matterssmith [Lou-Nyx].
 
-## 2026-11-23 — Activación segura de Vault alpha documentada para idkbot
+## 2026-11-23 — Activación segura de Vault alpha documentada para equipo de pruebas
 
 Nueva guía `docs/ACTIVAR_VAULT_ALPHA.md`: diagnosticar el servicio y `base-wa-alpha`, probar ping y self-test sintético, verificar el lanzador `--check --vault-env`, y reiniciar de manera controlada el único proveedor alpha existente con `--resume-only --vault-env`. Preserva `wa-alpha`, evita reenrolar, mezclar `wa-test-1`, generar pairing o tocar las claves. Hace explícita la validación CI de binarios, revisión de credenciales y limitación del grant de configuración. La activación no desbloquea `=/>register start`, roles ni registro civil. Documentación reflejada en Vault-Matter alpha; no hay despliegue realizado desde esta conversación. README raíz y README proveedor revisados (2/2); sólo documentación alpha.
 
@@ -955,7 +959,7 @@ Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 ## 2026-11-23 — Control del ingreso WhatsApp: rechazo estricto de variantes de lectura
 
-El CI del SHA cec5997 reportó 17/18 pruebas del proveedor correctas y fallo en incoming_readonly_commands_bind_real_sender_and_never_gain_owner_authority. Causa: el fallback genérico de signed_public_readonly admitía variantes rechazadas por el catálogo (por ejemplo =/>menu unset, =/>status --debug, =/>test run). Se limita ese fallback a verbos con potencial de mutación que el controlador y Vault autentican; todas las rutas de menú, estado, ayuda, prueba visual, Vault y crédito usan patrones explícitos de admisión. Se conserva verificación de remitente, HMAC, alcance de socket y ausencia de privilegios automáticos para terceros. Prueba real de vinculación no realizada, nuevo CI pendiente. No tocar sesiones, bases SQLite ni servicios idkbot. README revisados (2/2).
+El CI del SHA cec5997 reportó 17/18 pruebas del proveedor correctas y fallo en incoming_readonly_commands_bind_real_sender_and_never_gain_owner_authority. Causa: el fallback genérico de signed_public_readonly admitía variantes rechazadas por el catálogo (por ejemplo =/>menu unset, =/>status --debug, =/>test run). Se limita ese fallback a verbos con potencial de mutación que el controlador y Vault autentican; todas las rutas de menú, estado, ayuda, prueba visual, Vault y crédito usan patrones explícitos de admisión. Se conserva verificación de remitente, HMAC, alcance de socket y ausencia de privilegios automáticos para terceros. Prueba real de vinculación no realizada, nuevo CI pendiente. No tocar sesiones, bases SQLite ni servicios equipo de pruebas. README revisados (2/2).
 
 Créditos:
 Hecho por Lournyx Matterssmith [Lou-Nyx].
@@ -978,11 +982,11 @@ Por rectificación expresa del propietario, no se imita ninguna interfaz externa
 
 ## 2026-11-23 — Validación y decisión sobre telemetría del menú
 
-Conservamos en alpha el bloque de información dinámica (fecha, versión, prefijo, conteo de catálogo) y solo para propietario autenticado las métricas del host y proceso controlador. El CI del SHA 73311eba pasó rustfmt, compilación, todas las pruebas predeterminadas y Clippy en Linux, pero exigió sincronizar los cuatro documentos obligatorios en cada commit; esta revisión los actualiza simultáneamente. Los contadores y métricas de proveedor siguen sin registro; no inferir datos de Aura Reed. Prueba en WhatsApp y despliegue no realizados. Véase docs/MENU_TELEMETRY_AUTOMATION.md. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+Conservamos en alpha el bloque de información dinámica (fecha, versión, prefijo, conteo de catálogo) y solo para propietario autenticado las métricas del host y proceso controlador. El CI del SHA 73311eba pasó rustfmt, compilación, todas las pruebas predeterminadas y Clippy en Linux, pero exigió sincronizar los cuatro documentos obligatorios en cada commit; esta revisión los actualiza simultáneamente. Los contadores y métricas de proveedor siguen sin registro; no inferir datos de implementación externa. Prueba en WhatsApp y despliegue no realizados. Véase docs/MENU_TELEMETRY_AUTOMATION.md. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 ## 2026-11-23 — Datos automáticos en el menú de Matter
 
-El menú `=/>menu` ahora incorpora en `alpha` un bloque informativo propio con fecha y versión real de Base-Matter, comando de control y número de comandos del catálogo; el propietario del socket verificado puede consultar hostname, SO, RAM del host, RSS y uptime del proceso controlador. Los contadores de sub-bots/premium y las métricas del proveedor WhatsApp **no están conectados todavía** y no se muestran números inventados. Es diseño derivado de campos sugeridos por el propietario, nunca copia de identidad o datos de Aura Reed. Contrato, límites, privacidad, pendientes y pruebas en [docs/MENU_TELEMETRY_AUTOMATION.md](docs/MENU_TELEMETRY_AUTOMATION.md). CI y verificación WhatsApp en dispositivo pendientes; Bot-Matter sigue bloqueado. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+El menú `=/>menu` ahora incorpora en `alpha` un bloque informativo propio con fecha y versión real de Base-Matter, comando de control y número de comandos del catálogo; el propietario del socket verificado puede consultar hostname, SO, RAM del host, RSS y uptime del proceso controlador. Los contadores de sub-bots/premium y las métricas del proveedor WhatsApp **no están conectados todavía** y no se muestran números inventados. Es diseño derivado de campos sugeridos por el propietario, nunca copia de identidad o datos de implementación externa. Contrato, límites, privacidad, pendientes y pruebas en [docs/MENU_TELEMETRY_AUTOMATION.md](docs/MENU_TELEMETRY_AUTOMATION.md). CI y verificación WhatsApp en dispositivo pendientes; Bot-Matter sigue bloqueado. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 ## 2026-11-21 — Windows Clippy MSEL test imports
 
@@ -1755,7 +1759,7 @@ MATTER_WA_RICH_HTML=1. El audio requiere pulsar reproducir;
 HTML no ejecuta JavaScript y puede no aparecer en WhatsApp.
 README revisados: 2/2. CI y teléfono pendientes.
 
-### 2026-11-18 — Continuidad obligatoria y permiso Aura Reed comunicado
+### 2026-11-18 — Continuidad obligatoria y permiso implementación externa comunicado
 
 El usuario exige registrar cada idea y cambio en instrucciones, un
 historial de decisiones y un checkpoint exacto para reiniciar tras
@@ -2105,7 +2109,7 @@ de visualización real en móvil.
 El puente privado acepta `matter` en su lista
 autenticada; la API sigue bloqueada hasta
 existir el gateway Vault y concesiones del titular.
-Alya Core/Aura Reed: **PERMISO PENDIENTE**,
+servicio externo/implementación externa: **PERMISO PENDIENTE**,
 sin credenciales provisionadas. Sistema, sandbox,
 test, console, eval, adjuntos citados y ejecución
 real de moderación siguen pendientes.
@@ -2146,7 +2150,7 @@ Se reservó el comando `matter` para programación asistida y
 Venice Chat Completions y OpenAI Responses en orden
 Claude > Venice > OpenAI, con claves/modelos **solo del entorno
 del controlador**. No se copió ningún secreto desde
-`jbeckforddev/Aura-Bot-2.0`: no se encontró una integración
+`repositorio externo`: no se encontró una integración
 identificable de Claude/Venice en las rutas de IA verificadas.
 
 `matter ask`, `matter plan` y `matter status` son comandos
@@ -2320,7 +2324,7 @@ No se modifican sesiones ni alcances. Nuevo CI obligatorio.
 - Se normalizaron las diferencias publicadas por Rustfmt y se actualizó la expectativa estricta de la prueba. **CI aún no verificado para este cambio**; no se promueve a `beta` ni `stable`.
 - El almacenamiento/configuración `anti` está en fase de prueba: la moderación automática no está conectada al flujo real de mensajes. No se afirma funcionamiento operativo de expulsión/borrado ni se habilita por defecto.
 
-## 2026-11-18 — Menú global compacto, créditos explícitos y referencias Aura/YoSoyYo (alpha)
+## 2026-11-18 — Menú global compacto, créditos explícitos y referencias Rich compatible/referencia externa (alpha)
 
 Tras la validación local íntegra del operador en `61b45ee`
 (Clippy estricto, suite Base, 21 pruebas del proveedor Rust y auditoría),
@@ -2345,10 +2349,10 @@ compilación Debian ni prueba de recepción real de este cambio**.
   `{{TITLE}}` y `{{ACCENT}}` cuando un tema los solicita, pero deja
   de obligarlos en la plantilla común. Rechaza un pie automático de
   créditos y sigue exigiendo un marco válido alrededor de `{{BODY}}`.
-- Inspección de `jbeckforddev/Aura-Bot-2.0` (lectura): el menú Aura
+- Inspección de `repositorio externo` (lectura): el menú Rich compatible
   utiliza metadatos de miniatura y un mensaje enriquecido; otros
   comandos usan el tipo experimental `FOAHtmlPrimitiveDemoDONOTUSE`.
-  El ZIP proporcionado `YoSoyYo-BaseV3.2-ofc.zip` incluye
+  El ZIP proporcionado `referencia externa-BaseV3.2-ofc.zip` incluye
   `interactiveMessage/nativeFlowMessage` con botones
   `quick_reply/cta_url` y una heurística del SO a partir del ID,
   **no una prueba fiable Android/iPhone**.
@@ -3688,7 +3692,7 @@ Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 ### Eval de desarrollo (Baileys-Rust)
 
-`=/>eval` ejecutaba expresiones o bloques JavaScript (histórico, sustituido por Rust) (inspirado en la interfaz de Aura Reed, `cmd/system/eval.ts`), fuera del proceso del bot. No entrega el socket, el sistema de archivos, credenciales ni el entorno al código. Requiere Linux con Node en /usr/bin/node, bubblewrap con --disable-userns, espacios de nombres de usuario habilitados, util-linux (prlimit) y coreutils (timeout). Si el aislamiento no arranca, no hay ejecución alternativa.
+`=/>eval` ejecutaba expresiones o bloques JavaScript (histórico, sustituido por Rust) (inspirado en la interfaz de implementación externa, `cmd/system/eval.ts`), fuera del proceso del bot. No entrega el socket, el sistema de archivos, credenciales ni el entorno al código. Requiere Linux con Node en /usr/bin/node, bubblewrap con --disable-userns, espacios de nombres de usuario habilitados, util-linux (prlimit) y coreutils (timeout). Si el aislamiento no arranca, no hay ejecución alternativa.
 
 Eval solo está autorizado para los owners globales activos de Vault (principal y secundario; este último es el co-owner actualmente representable por la autoridad global). Funciona en chats privados y grupos activos, sin MATTER_EVAL_ENABLED, MATTER_EVAL_DEVELOPER_JIDS ni MATTER_EVAL_GROUP_JID. Los administradores de WhatsApp, propietarios locales sin autoridad global y JID configurados no conceden acceso. La comprobación es fresca, con rechazo si Vault falta o deniega, y protección contra replay. No se ejecuta en piloto read-only. Se mantiene el aislamiento del proceso.
 
@@ -3699,7 +3703,7 @@ Ejemplos:
 - `=/>eval api.native("Panel","Matter","<div>Hola</div>","https://github.com/LuferOS/Baileys-Rust","Prueba")`
 - `=/>eval api.selector("Prueba","Seleccionar","Uno","Dos",true)`
 
-Solo una acción SDK por evaluación, en el chat autenticado actual. El código JS no es Rust dinámico ni tiene acceso al contexto interno de Aura Reed. Los envíos siguen las opciones del socket y se reportan como no verificados hasta comprobarse en WhatsApp. No se deben incluir secretos en el comando; es un mensaje de chat y puede figurar en registros. Requiere validación de CI y prueba real del aislamiento en el host antes de habilitar.
+Solo una acción SDK por evaluación, en el chat autenticado actual. El código JS no es Rust dinámico ni tiene acceso al contexto interno de implementación externa. Los envíos siguen las opciones del socket y se reportan como no verificados hasta comprobarse en WhatsApp. No se deben incluir secretos en el comando; es un mensaje de chat y puede figurar en registros. Requiere validación de CI y prueba real del aislamiento en el host antes de habilitar.
 
 Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
@@ -3730,22 +3734,22 @@ El informe final de Exec/Eval conserva las filas de su página, crea una continu
 
 ## 2026-12-02 — Snapshot Eval con rutas reales de Cargo
 
-El servidor idkbot compiló 836398c pero rechazó el snapshot porque Cargo usa release/build/<crate>/<hash>/out y no release/deps. Se registran los artefactos de enlace transitivos emitidos por Cargo y se normalizan en release/deps dentro del snapshot privado; se conservan externs, rutas nativas y SHA256SUMS. Los conflictos de nombre y artefactos ausentes fallan de forma cerrada. Prueba de regresión para ambos layouts en CI; ejecución en idkbot y enlace Rust real pendientes. No se modifica el snapshot activo ni se omite su integridad. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+El servidor equipo de pruebas compiló 836398c pero rechazó el snapshot porque Cargo usa release/build/<crate>/<hash>/out y no release/deps. Se registran los artefactos de enlace transitivos emitidos por Cargo y se normalizan en release/deps dentro del snapshot privado; se conservan externs, rutas nativas y SHA256SUMS. Los conflictos de nombre y artefactos ausentes fallan de forma cerrada. Prueba de regresión para ambos layouts en CI; ejecución en equipo de pruebas y enlace Rust real pendientes. No se modifica el snapshot activo ni se omite su integridad. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 
 ## 2026-12-02 — Workers Tokio de Baileys
 
-Se fija el runtime multihilo del proveedor a cuatro workers por defecto, con ajuste local `MATTER_BAILEYS_TOKIO_WORKERS=2|3|4` y diagnóstico del número efectivo al arrancar. No se modifica Tokio del sistema, otros procesos, el pool de tareas bloqueantes ni la medición de ping. Los valores inválidos se rechazan. La selección explícita puede coincidir con el valor automático anterior; la mejora de latencia requiere medir p50/p95 con el mismo nivel y carga en idkbot. Prueba unitaria de límites y workers efectivos incorporada; CI y validación real pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+Se fija el runtime multihilo del proveedor a cuatro workers por defecto, con ajuste local `MATTER_BAILEYS_TOKIO_WORKERS=2|3|4` y diagnóstico del número efectivo al arrancar. No se modifica Tokio del sistema, otros procesos, el pool de tareas bloqueantes ni la medición de ping. Los valores inválidos se rechazan. La selección explícita puede coincidir con el valor automático anterior; la mejora de latencia requiere medir p50/p95 con el mismo nivel y carga en equipo de pruebas. Prueba unitaria de límites y workers efectivos incorporada; CI y validación real pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 
 ## 2026-12-02 — Eval namespaces y diagnóstico de autorización
 
-En idkbot, 09a0bcc activó correctamente el snapshot, pero Eval falló en preflight y Exec fue denegado por IPC. Eval solicita explícitamente --unshare-user antes de --disable-userns, igual que Exec; mantiene todos los límites y el rechazo sin alternativa. Se clasifican errores de aislamiento sin exponer stderr y se informa una denegación de comandos de desarrollo sin conceder acceso ni divulgar identidades. Exec sigue exclusivo del Owner principal verificado por Vault; autorización efectiva pendiente de verificar. Ping 4 observado: 122.146 ms, Send 108.573 ms; SDK fijado consulta participantes del grupo antes de relay. No se omite consulta ni se falsea medición; falta perfil de subetapas y verificación real en host. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+En equipo de pruebas, 09a0bcc activó correctamente el snapshot, pero Eval falló en preflight y Exec fue denegado por IPC. Eval solicita explícitamente --unshare-user antes de --disable-userns, igual que Exec; mantiene todos los límites y el rechazo sin alternativa. Se clasifican errores de aislamiento sin exponer stderr y se informa una denegación de comandos de desarrollo sin conceder acceso ni divulgar identidades. Exec sigue exclusivo del Owner principal verificado por Vault; autorización efectiva pendiente de verificar. Ping 4 observado: 122.146 ms, Send 108.573 ms; SDK fijado consulta participantes del grupo antes de relay. No se omite consulta ni se falsea medición; falta perfil de subetapas y verificación real en host. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 
 ## 2026-12-02 — Enlazador de Eval dentro del sandbox
 
-En idkbot, dda399d superó Bubblewrap pero rustc no encontró cc. Eval resuelve /usr/bin/cc al ejecutable real dentro de /usr/bin, lo pasa explícitamente a rustc y conserva compilación y ejecución aisladas sin montar /etc/alternatives ni instalar paquetes. Se registra el resultado SDK de los informes de denegación y se informa también si falta el token de autorización; no se cambia la autoridad de Vault. Pendientes CI, enlace y ejecución real y diagnóstico de la autorización primaria. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+En equipo de pruebas, dda399d superó Bubblewrap pero rustc no encontró cc. Eval resuelve /usr/bin/cc al ejecutable real dentro de /usr/bin, lo pasa explícitamente a rustc y conserva compilación y ejecución aisladas sin montar /etc/alternatives ni instalar paquetes. Se registra el resultado SDK de los informes de denegación y se informa también si falta el token de autorización; no se cambia la autoridad de Vault. Pendientes CI, enlace y ejecución real y diagnóstico de la autorización primaria. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 
 ## 2026-12-02 — Restaurar activación de grupos por respuesta en Baileys
@@ -3755,7 +3759,7 @@ El proveedor no enviaba las pruebas de selección del bot que ya admite el contr
 
 ## 2026-12-02 — Exec visual, diagnóstico final de Eval y selección UI
 
-Exec no tenía una plantilla registrada: se añade el bloque oficial al renderer compartido y una prueba exacta, sin modificar autorización primaria. Eval mantiene namespaces y límites, añade /bin como alias del árbol de binarios ya montado y /usr/libexec en solo lectura si existe. La captura acotada conserva el final de los errores del linker en vez de truncar la orden GCC; la salida exitosa sigue limitada a 8192 bytes. Los selectores de la prueba UI aceptan como texto únicamente las dos combinaciones exactas de título y descripción observadas, dentro de la prueba activa por chat/remitente; no se declaran pulsaciones nativas sin callback. HTML nativo obtuvo ACK/recibos en idkbot, render no verificado. CI y prueba real pendientes; no se conoce aún la causa final de ld. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+Exec no tenía una plantilla registrada: se añade el bloque oficial al renderer compartido y una prueba exacta, sin modificar autorización primaria. Eval mantiene namespaces y límites, añade /bin como alias del árbol de binarios ya montado y /usr/libexec en solo lectura si existe. La captura acotada conserva el final de los errores del linker en vez de truncar la orden GCC; la salida exitosa sigue limitada a 8192 bytes. Los selectores de la prueba UI aceptan como texto únicamente las dos combinaciones exactas de título y descripción observadas, dentro de la prueba activa por chat/remitente; no se declaran pulsaciones nativas sin callback. HTML nativo obtuvo ACK/recibos en equipo de pruebas, render no verificado. CI y prueba real pendientes; no se conoce aún la causa final de ld. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 
 ## 2026-12-02 — Corregir aserción Exec y mostrar causa tipada de update
@@ -3782,9 +3786,9 @@ Por instrucción del propietario, =/>stop suspende todos los comandos del socket
 
 Durante suspensión, =/>status y =/>estado exactos se autorizan únicamente para el owner autenticado del socket o cualquier owner global verificado por Vault, sin heredar identidad de citas. La respuesta muestra solo Estado: Suspendido (STOP) mediante marco Matter Status; no revela políticas, sesión ni rangos. Otros usuarios no reciben respuesta; los comandos de reactivación mantienen su autorización global original. Fuera de suspensión, Status sigue su ruta habitual para todos los usuarios. Se añade prueba de lista cerrada de comandos suspendidos; compilación y WhatsApp pendientes. README revisados: 2/2. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
-## 2026-12-02 — Esquema Rich centralizado y colaboración de IdkDev
+## 2026-12-02 — Esquema Rich centralizado y colaboración de colaborador técnico
 
-Se conserva la guía de IdkDev (colaborador técnico de Matterssmith) en el repositorio privado Vault-Matter, sin redistribución pública del original. El esquema versionado `providers/baileys-rust/rich/metadata.json` y su módulo tipado gobiernan los constructores HTML de menú, tests y Eval Rust/JS y la envoltura normal de single-select. Se corrige la sección JS sin typename exterior mediante normalización y reconstrucción, sin aceptar campos arbitrarios. Se conserva identidad autenticada del propio bot, sandbox y límites previos; presupuesto JSON 700.000 bytes es experimental, no se amplía el límite de Eval. Pruebas offline comparan tipos con SDK fijado y construyen hoja local con Canvas sin envío. No se añaden firmas, credenciales ni identidad ajena. Hoja en vivo, autodescarga, render e interacción siguen sin verificar. Ver docs/RICH_PRESENTATION_METADATA.md. CI y prueba en idkbot pendientes. README revisados: 2/2. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx]. Referencia técnica: IdkDev, colaborador de Matterssmith.
+Se conserva la guía de colaborador técnico (colaborador técnico de Matterssmith) en el repositorio privado Vault-Matter, sin redistribución pública del original. El esquema versionado `providers/baileys-rust/rich/metadata.json` y su módulo tipado gobiernan los constructores HTML de menú, tests y Eval Rust/JS y la envoltura normal de single-select. Se corrige la sección JS sin typename exterior mediante normalización y reconstrucción, sin aceptar campos arbitrarios. Se conserva identidad autenticada del propio bot, sandbox y límites previos; presupuesto JSON 700.000 bytes es experimental, no se amplía el límite de Eval. Pruebas offline comparan tipos con SDK fijado y construyen hoja local con Canvas sin envío. No se añaden firmas, credenciales ni identidad ajena. Hoja en vivo, autodescarga, render e interacción siguen sin verificar. Ver docs/RICH_PRESENTATION_METADATA.md. CI y prueba en equipo de pruebas pendientes. README revisados: 2/2. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx]. Referencia técnica: colaborador técnico, colaborador de Matterssmith.
 
 ## 2026-12-07 — Eval Embedded Screen (experimental)
 Se incorpora `api::sheet(title, tab, html)` y un adaptador local restringido de `sock.relayMessage(from, envelope, {})` para una única hoja con `embedded_screens → FOAIDNixelButtonSheets → GenAIaeacdsnwHtmlPrimitive`. Rust reconstruye el mensaje con el SDK fijado, identidad propia y respuesta correlacionada; sin firmas/certificados ajenos ni reenvío de metadatos arbitrarios. URL fija de prueba https://example.com, trusted_sources vacío, límite 2048 bytes de HTML, chat actual, mismos permisos y sandbox. El SDK devuelve mensaje, no prueba render. El ejemplo de hora recibido depende de html/hora.html no entregado; no se publica el código de terceros con pruebas de verificación en este repositorio público. Pruebas de esquema y frontera añadidas; compilación, CI y prueba WhatsApp pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
@@ -3802,4 +3806,4 @@ El proveedor Baileys presenta el status integral en el marco Matter clásico exi
 
 ## 2026-12-07 — Update: prueba MSEL local y continuidad Status Classic
 
-El propietario informa rechazo de f07f4c3 en idkbot por subprocess_streams_normalized_event_without_any_credentials. CI job 146990502158 aprobó esa prueba (0,04 s para el conjunto), las pruebas del núcleo, rustfmt y Clippy; falló posteriormente la verificación documental de continuidad. El proveedor Baileys-Rust offline, Windows y adaptador aprobaron. Se preserva el Status integral/clásico, incluido agrupado de Antis. Se amplía exclusivamente el presupuesto de la prueba sintética MSEL de 3 a 15 s para tolerar carga de compilación, sin modificar el timeout de producción, permisos, validación de replies ni la prueba de timeout inválido. Se distinguen las fases de fallo del fixture. Es endurecimiento preventivo: la causa exacta del panic local exige el extracto privado de baileys-build.log, no se presume timeout confirmado. Se corrigen los cuatro registros de continuidad omitidos en commits previos. README revisados: 2/2 (secciones actuales). No se desactivan pruebas, no se cambia Vault, sesión ni versión activa; nuevo CI y ejecución local pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+El propietario informa rechazo de f07f4c3 en equipo de pruebas por subprocess_streams_normalized_event_without_any_credentials. CI job 146990502158 aprobó esa prueba (0,04 s para el conjunto), las pruebas del núcleo, rustfmt y Clippy; falló posteriormente la verificación documental de continuidad. El proveedor Baileys-Rust offline, Windows y adaptador aprobaron. Se preserva el Status integral/clásico, incluido agrupado de Antis. Se amplía exclusivamente el presupuesto de la prueba sintética MSEL de 3 a 15 s para tolerar carga de compilación, sin modificar el timeout de producción, permisos, validación de replies ni la prueba de timeout inválido. Se distinguen las fases de fallo del fixture. Es endurecimiento preventivo: la causa exacta del panic local exige el extracto privado de baileys-build.log, no se presume timeout confirmado. Se corrigen los cuatro registros de continuidad omitidos en commits previos. README revisados: 2/2 (secciones actuales). No se desactivan pruebas, no se cambia Vault, sesión ni versión activa; nuevo CI y ejecución local pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
