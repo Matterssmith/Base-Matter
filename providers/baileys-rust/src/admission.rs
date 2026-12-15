@@ -401,7 +401,16 @@ pub fn admit_effective_text(
     let help = response_family.filter(|_| matches!(text.trim(), "=/>help" | "=/>h" | "=/>ayuda"))
         .map(|family| format!("=/>help --quoted {}", URL_SAFE_NO_PAD.encode(family)))
         .or_else(|| if replay.is_none() { help_from_quote(message, text, &chat) } else { None });
-    let text = if full_menus_request(text) {
+    // Fixed Rich probes share the existing signed read-only HTML admission.
+    // Normalize BEFORE the public allowlist; retain the original event identity.
+    // The socket still checks the controller's global-owner ACK before sending.
+    let rich_probe = crate::rich_metadata::matter_rich_probe_mode(text).is_some();
+    if rich_probe && (!is_group || replay.is_some() || is_offline) {
+        return Ok(None);
+    }
+    let text = if rich_probe {
+        "=/>test html"
+    } else if full_menus_request(text) {
         "=/>menu buttons"
     } else if ping_request(text).is_some() {
         "=/>ping"
@@ -457,6 +466,45 @@ mod tests {
         for text in ["=/>start", "=/>stop", "=/>stop full", "=/>eval 1", "=/>exec cargo test", "=/>update", "=/>status capture", "=/>status extra"] {
             assert!(!recent_offline_status(&event(text, Some(now)), now));
         }
+    }
+
+    #[test]
+    fn rich_diagnostics_reach_signed_public_admission_without_granting_owner() {
+        use baileys_rs::{proto::Message, types::WaMessageKey};
+        use std::{net::{Ipv4Addr, SocketAddrV4}, time::{SystemTime, UNIX_EPOCH}};
+        let pn = "5215512345678@s.whatsapp.net";
+        let sender = "12345678901234@lid";
+        let chat = "120363123456789@g.us";
+        let config = Config {
+            phone: "5215512345678".into(), owner_jid: pn.into(),
+            socket_id: "test-socket".into(), actor_id: "test-owner".into(),
+            session_db: std::path::PathBuf::new(),
+            bridge_addr: SocketAddrV4::new(Ipv4Addr::LOCALHOST, 12345),
+            bridge_key: zeroize::Zeroizing::new([1; 32]),
+        };
+        let event = |text: &str, remote: &str| WaMessage {
+            key: WaMessageKey { remote_jid: Some(remote.into()), participant: Some(sender.into()),
+                id: Some("test-id".into()), from_me: Some(false), ..Default::default() },
+            message: Some(Message { conversation: Some(text.into()), ..Default::default() }.into()),
+            message_timestamp: Some(SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs()),
+            ..Default::default()
+        };
+        for command in ["=/>test html direct", "=/>test html direct viewonce",
+            "=/>test html direct viewonce initial", "=/>test html direct viewonce sdk"] {
+            let msg = event(command, chat);
+            let frame = admit_text(&config, &msg, false, pn, None).unwrap().unwrap();
+            assert_eq!(frame.text, "=/>test html");
+            assert_eq!(frame.actor_id, sender);
+            assert_eq!(frame.chat_jid, chat);
+            assert_eq!(frame.message_id, "test-id");
+            assert!(!frame.from_me);
+            assert!(!frame.signature.is_empty());
+            assert!(admit_text(&config, &msg, true, pn, None).unwrap().is_none());
+            assert!(admit_text(&config, &event(command, sender), false, pn, None).unwrap().is_none());
+            assert!(admit_effective_text(&config, &event("=/>execute", chat), false,
+                pn, None, None, false, Some(command)).unwrap().is_none());
+        }
+        assert!(admit_text(&config, &event("=/>test html direct other", chat), false, pn, None).unwrap().is_none());
     }
 
     #[test]

@@ -1477,10 +1477,10 @@ async fn handle(
         frame.text = "=/>capture help".to_owned();
         frame.signature = matter_baileys_rust::control::sign_frame(&frame, &config.bridge_key)?;
     }
-    // Fixed diagnostics reuse normal signed test admission; never Eval.
+    // Fixed Rich diagnostics were canonicalized before signing by admission.
+    // Keep the original text for local dispatch; never sign a second frame.
     if normal && replay.is_none() && rich_metadata::matter_rich_probe_mode(text).is_some() {
-        frame.text = "=/>test html".to_owned();
-        frame.signature = matter_baileys_rust::control::sign_frame(&frame, &config.bridge_key)?;
+        println!("MATTER_BAILEYS_RICH_ADMISSION=SIGNED_HTML_TEST");
     }
     let trace = console::Trace::new(received_at);
     let key = reaction_target(&message, &chat);
@@ -1996,7 +1996,8 @@ async fn handle(
         return Ok(AlertKind::Success);
     }
     if let Some(probe_mode) = rich_metadata::matter_rich_probe_mode(text) {
-        if !normal || !global_owner || !valid_test_group(&chat) || !html {
+        if !normal || replay.is_some() || is_offline || frame.text != "=/>test html" || !global_owner || !valid_test_group(&chat) || !html {
+            println!("MATTER_BAILEYS_RICH_ADMISSION=DENIED");
             let _ = response_help::send(&trace, &chat, text, "TEXTO", Duration::from_secs(20),
                 send_text(messages, &chat, AnyMessageContent::Text("Prueba Rich: requiere Owner global, grupo y HTML activo.".into()), MessageGenerationOptions::default())).await;
             return Ok(AlertKind::Admission);
@@ -2004,6 +2005,7 @@ async fn handle(
         let own_jid = creds.me.as_ref().map(|me| me.id.clone()).ok_or_else(|| anyhow!("Missing authenticated bot identity"))?;
         let options = MessageGenerationOptions { user_jid: Some(own_jid.clone()), quoted: Some(Box::new(message.clone())), ..Default::default() };
         let label = probe_mode.label();
+        println!("MATTER_BAILEYS_RICH_ADMISSION=AUTHORIZED; MODE={label}");
         let result = response_help::send(&trace, &chat, text, label, Duration::from_secs(20),
             rich_metadata::send_matter_rich_probe(messages, &chat, &own_jid, options, probe_mode)).await;
         let (report, kind) = match result {
