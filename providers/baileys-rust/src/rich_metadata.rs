@@ -131,21 +131,48 @@ pub async fn send_rich(
     payload: Message,
     options: MessageGenerationOptions,
 ) -> Result<WaMessage> {
-    send_rich_mode(messages, chat, payload, options, true).await
+    send_rich_mode(messages, chat, payload, options, RichProbeMode::NORMAL).await
 }
 
-/// Only the fixed, owner-authorized group diagnostic can disable ViewOnce.
-pub fn matter_rich_probe_mode(command: &str) -> Option<bool> {
+/// Fixed, owner-authorized group diagnostics only. Production retains its edit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RichProbeMode {
+    Direct,
+    ViewOnceEdit,
+    ViewOnceInitial,
+    ViewOnceSdk,
+}
+
+impl RichProbeMode {
+    const NORMAL: Self = Self::ViewOnceEdit;
+
+    fn view_once(self) -> bool { self != Self::Direct }
+    fn initial_only(self) -> bool { matches!(self, Self::ViewOnceInitial | Self::ViewOnceSdk) }
+    fn sdk_json(self) -> bool { self == Self::ViewOnceSdk }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Direct => "RICH DIRECT",
+            Self::ViewOnceEdit => "RICH VIEWONCE",
+            Self::ViewOnceInitial => "RICH VIEWONCE INITIAL",
+            Self::ViewOnceSdk => "RICH VIEWONCE SDK",
+        }
+    }
+}
+
+pub fn matter_rich_probe_mode(command: &str) -> Option<RichProbeMode> {
     match command.split_whitespace().collect::<Vec<_>>().as_slice() {
-        ["=/>test", "html", "direct"] => Some(false),
-        ["=/>test", "html", "direct", "viewonce"] => Some(true),
+        ["=/>test", "html", "direct"] => Some(RichProbeMode::Direct),
+        ["=/>test", "html", "direct", "viewonce"] => Some(RichProbeMode::ViewOnceEdit),
+        ["=/>test", "html", "direct", "viewonce", "initial"] => Some(RichProbeMode::ViewOnceInitial),
+        ["=/>test", "html", "direct", "viewonce", "sdk"] => Some(RichProbeMode::ViewOnceSdk),
         _ => None,
     }
 }
 
 pub async fn send_matter_rich_probe(
     messages: &MessagesSocket, chat: &str, own_jid: &str,
-    options: MessageGenerationOptions, view_once: bool,
+    options: MessageGenerationOptions, mode: RichProbeMode,
 ) -> Result<WaMessage> {
     if !chat.ends_with("@g.us") || own_jid.is_empty() {
         bail!("Prueba Rich limitada a grupos autorizados");
@@ -153,24 +180,30 @@ pub async fn send_matter_rich_probe(
     let builder = html_builder("Matter · Rich", "Control HTML",
         "<style>p{color:#a855f7;font-weight:bold}</style><p>HTML Matter visible</p>", None)
         .bot_jid(own_jid);
-    send_rich_mode(messages, chat, builder.build_message(), options, view_once).await
+    send_rich_mode(messages, chat, builder.build_message(), options, mode).await
+}
+
+fn prepare_rich_payload(mut payload: Message, mode: RichProbeMode) -> Result<(Message, &'static str)> {
+    let compatible_profile = !mode.sdk_json() && apply_matter_rich_presentation(&mut payload)?;
+    let profile = if compatible_profile { "MATTER_RICH_JSON" } else { "SDK_JSON" };
+    let payload = if mode.view_once() { rich_transport_message(payload) } else { payload };
+    Ok((payload, profile))
 }
 
 async fn send_rich_mode(
     messages: &MessagesSocket,
     chat: &str,
-    mut payload: Message,
+    payload: Message,
     mut options: MessageGenerationOptions,
-    view_once: bool,
+    mode: RichProbeMode,
 ) -> Result<WaMessage> {
     if options.edit.is_some() {
         bail!("Rich inicial no admite una edición preexistente");
     }
     options.view_once = false;
-    let compatible_profile = apply_matter_rich_presentation(&mut payload)?;
-    let profile = if compatible_profile { "MATTER_RICH_JSON" } else { "SDK_JSON" };
-    println!("MATTER_BAILEYS_RICH_TRANSPORT=INITIAL_STARTED; PROFILE={profile}; VIEW_ONCE={view_once}; RENDER_UNVERIFIED");
-    let payload = if view_once { rich_transport_message(payload) } else { payload };
+    let view_once = mode.view_once();
+    let (payload, profile) = prepare_rich_payload(payload, mode)?;
+    println!("MATTER_BAILEYS_RICH_TRANSPORT=INITIAL_STARTED; PROFILE={profile}; VIEW_ONCE={view_once}; INITIAL_ONLY={}; RENDER_UNVERIFIED", mode.initial_only());
     let sent = messages.send_message(
         chat, AnyMessageContent::Raw(payload), options,
     ).await.map_err(|_| {
@@ -178,6 +211,10 @@ async fn send_rich_mode(
         anyhow!("SDK rechazó Rich inicial")
     })?;
     println!("MATTER_BAILEYS_RICH_TRANSPORT=INITIAL_ACCEPTED; RENDER_UNVERIFIED");
+    if mode.initial_only() {
+        println!("MATTER_BAILEYS_RICH_TRANSPORT=EDIT_SKIPPED_DIAGNOSTIC; RENDER_UNVERIFIED");
+        return Ok(sent);
+    }
     let Some(edit) = rich_edit_message(chat, &sent) else {
         println!("MATTER_BAILEYS_RICH_TRANSPORT=EDIT_TARGET_INVALID; RENDER_UNVERIFIED");
         bail!("Rich inicial aceptado; destino de edición no válido");
@@ -559,9 +596,29 @@ mod tests {
             let protocol = edit.bot_forwarded_message.as_ref().unwrap().message.as_ref().unwrap().protocol_message.as_ref().unwrap();
             assert_eq!(protocol.edited_message.as_ref().unwrap().encode_to_vec(), card.encode_to_vec());
         }
-        assert_eq!(matter_rich_probe_mode("=/>test html direct"), Some(false));
-        assert_eq!(matter_rich_probe_mode("=/>test html direct viewonce"), Some(true));
+        assert_eq!(matter_rich_probe_mode("=/>test html direct"), Some(RichProbeMode::Direct));
+        assert_eq!(matter_rich_probe_mode("=/>test html direct viewonce"), Some(RichProbeMode::ViewOnceEdit));
+        assert_eq!(matter_rich_probe_mode("=/>test html direct viewonce initial"), Some(RichProbeMode::ViewOnceInitial));
+        assert_eq!(matter_rich_probe_mode("=/>test html direct viewonce sdk"), Some(RichProbeMode::ViewOnceSdk));
         assert_eq!(matter_rich_probe_mode("=/>test html direct other"), None);
+    }
+
+    #[test]
+    fn rich_diagnostics_isolate_edit_and_json_without_changing_viewonce() {
+        use prost::Message as _;
+        let payload = html_builder("Matter", "Control", "<p>HTML Matter visible</p>", None).build_message();
+        let (normal, normal_profile) = prepare_rich_payload(payload.clone(), RichProbeMode::NORMAL).unwrap();
+        let (initial, initial_profile) = prepare_rich_payload(payload.clone(), RichProbeMode::ViewOnceInitial).unwrap();
+        let (sdk, sdk_profile) = prepare_rich_payload(payload.clone(), RichProbeMode::ViewOnceSdk).unwrap();
+        assert_eq!(normal_profile, "MATTER_RICH_JSON");
+        assert_eq!(initial_profile, normal_profile);
+        assert_eq!(normal.encode_to_vec(), initial.encode_to_vec());
+        assert_eq!(sdk_profile, "SDK_JSON");
+        assert_eq!(sdk.encode_to_vec(), rich_transport_message(payload).encode_to_vec());
+        assert!(normal.view_once_message.is_some() && initial.view_once_message.is_some() && sdk.view_once_message.is_some());
+        assert!(!RichProbeMode::NORMAL.initial_only());
+        assert!(RichProbeMode::ViewOnceInitial.initial_only() && RichProbeMode::ViewOnceSdk.initial_only());
+        assert!(!RichProbeMode::Direct.initial_only());
     }
 
     #[test]
