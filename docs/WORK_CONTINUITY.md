@@ -1,3 +1,7 @@
+## 2026-12-14 — Corregir E0277 de Rich y completar continuidad
+
+En 3a97fe5f se reemplazaron los dos operadores ? sobre Option en apply_matter_rich_presentation por and_then(Value::as_str) y ok_or_else(anyhow), preservando response_id del payload, ViewOnce, edición, sesión y permisos. CI Rust 49434083417: Windows, proveedor y adaptador aprobados; núcleo supera pruebas y Clippy, falla únicamente check_continuity.py (job 152166430448) por omitir estos cuatro registros. Release 49434083371 aprobado. Se registra la decisión en un único commit documental, sin alterar el control obligatorio ni el código. README revisados: 2/2 (secciones pertinentes de Rich y Update). CI del nuevo HEAD pendiente, visualización real y Update en vivo sin verificar; no desplegar ni promover. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-14 — Identidad propia de Matter y diagnóstico Rich
 
 Se renombra el perfil Rich compatible, funciones, etiquetas, pruebas y documentación; el comando de comparación pasa a =/>test html direct y =/>test html direct viewonce. Se mantiene el protocolo, autorización de Owner global y comportamiento ViewOnce. Se normalizan menciones editoriales a implementaciones externas y equipos de pruebas, sin atribuir su código a Matter. CI y render pendientes; no desplegar. README revisados: 2/2. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
