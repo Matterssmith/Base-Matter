@@ -302,14 +302,14 @@ pub fn tracked_file_changes(diff: &str, previous_tree: &str) -> Result<FileChang
 }
 
 fn append_file_changes(output: &mut String, files: &FileChanges) {
-    output.push_str(&format!("│\n│ *📂 Archivos cambiados ({})*\n│ ⏭️ Sin cambios: {}\n", files.total(), files.unchanged));
+    output.push_str(&format!("│\n│·♪·╠[ *📂 Archivos cambiados ({})*\n│ ⏭️ Sin cambios: {}\n", files.total(), files.unchanged));
     let mut kept = 0;
     for (icon, title, count) in [
         ("📝", "Modificados", files.modified),
         ("📄", "Creados", files.created),
         ("🗑️", "Eliminados", files.deleted),
     ] {
-        output.push_str(&format!("│\n│ *{icon} {title} ({count})*\n"));
+        output.push_str(&format!("│\n│·♪·╠[ *{icon} {title} ({count})*\n"));
         for (_, path) in files.entries.iter().filter(|(kind, _)| *kind == icon) {
             let line = format!("│ └ {path}\n");
             // Reserve space for the command catalog and remaining headings.
@@ -403,7 +403,7 @@ fn update_entry(entry: &str, kind: &str) -> String {
 /// The second, post-reconnect message is independent of the live Update report.
 /// Only the caller's verified restart branch may invoke this renderer.
 pub fn completed_update(commands: Option<&CommandChanges>, files: Option<&FileChanges>) -> Result<String> {
-    let mut output = format!("{} 𝗠𝗮𝘁𝘁𝗲𝗿 · 𝗖𝗵𝗮𝗻𝗴𝗲𝗹𝗼𝗴\n│ ✅ *Actualización completada*\n│ Bot: _Reiniciado y conectado_\n│ Cambios: aplicados\n", classic_template::expand("{{CLASSIC_HEADER}}"));
+    let mut output = format!("{} 𝗥𝗲𝘀𝘁𝗮𝗿𝘁\n│·♪·╠[ Estado: ✅ *Actualización completada*\n│·♪·╠[ Bot: _Reiniciado y conectado_\n│·♪·╠[ Cambios: aplicados\n│ *📑 Informe de cambios*\n", classic_template::expand("{{CLASSIC_HEADER}}"));
     if let Some(files) = files {
         append_file_changes(&mut output, files);
     } else {
@@ -422,7 +422,7 @@ pub fn completed_update(commands: Option<&CommandChanges>, files: Option<&FileCh
             for (title, kind, entries) in groups {
                 if entries.is_empty() { continue; }
                 any = true;
-                output.push_str(&format!("│\n│ *{title}*\n"));
+                output.push_str(&format!("│\n│·♪·╠[ *{title}*\n"));
                 let mut kept = 0;
                 for entry in entries.iter().take(5) {
                     if entry.chars().any(char::is_control) { bail!("Invalid command report entry"); }
@@ -575,20 +575,24 @@ pub fn update_message(
     for (index, block) in blocks.iter().enumerate() {
         if index > 0 { output.push_str("\n   ││\n"); }
         let title = match block.title {
-            "Update" => "𝗠𝗮𝘁𝘁𝗲𝗿 · 𝗨𝗽𝗱𝗮𝘁𝗲",
+            "Update" => "𝗨𝗽𝗱𝗮𝘁𝗲",
             "Restart" => "𝗥𝗲𝘀𝘁𝗮𝗿𝘁",
             "Reload" => "𝗥𝗲𝗹𝗼𝗮𝗱",
             _ => bail!("Invalid update section"),
         };
         output.push_str(&format!("{} {title}\n", classic_template::expand("{{CLASSIC_HEADER}}")));
-        for row in &block.rows {
+        for (row_index, row) in block.rows.iter().enumerate() {
             if row.text.chars().any(char::is_control) || row.children.iter().any(|line| line.chars().any(char::is_control)) {
                 bail!("Invalid maintenance row");
             }
-            if !row.children.is_empty() { output.push('\n'); }
+            let prefix = if row_index + 1 == block.rows.len() { "│·♪·╚[ " } else { "│·♪·╠[ " };
+            // Keep the classic frame; the bar and long child rows use a
+            // shallow gutter so the percentage and command stay readable.
+            output.push_str(if row.text.starts_with('[') { "│ " } else { prefix });
             output.push_str(row.text);
             output.push('\n');
-            for child in &row.children {
+            for (child_index, child) in row.children.iter().enumerate() {
+                output.push_str(if child_index + 1 == row.children.len() { "│ └ " } else { "│ ├ " });
                 output.push_str(child);
                 output.push('\n');
             }
@@ -761,11 +765,13 @@ mod tests {
     #[test]
     fn update_start_is_styled_and_does_not_claim_completion() {
         let start = update_start("123abcd", "restart").unwrap();
-        assert!(start.starts_with("╭─ 💠 𝗠𝗮𝘁𝘁𝗲𝗿 · 𝗨𝗽𝗱𝗮𝘁𝗲\n"));
+        assert!(start.starts_with("╭─ 💠 𝗨𝗽𝗱𝗮𝘁𝗲\n"));
         for field in ["Estado: Actualizando", "Versión en ejecución: 123abcd", "Commits aplicados:", "Archivos modificados:", "Compilación:", "𝗖𝗮𝗺𝗯𝗶𝗼𝘀", "𝗩𝗲𝗿𝗶𝗳𝗶𝗰𝗮𝗰𝗶ó𝗻", "Duración:", "Bot: Activo", "𝗥𝗲𝘀𝘁𝗮𝗿𝘁", "Activación: no iniciada"] {
             assert!(start.contains(field), "missing {field}");
         }
         assert!(start.ends_with("╰───────────⟨ 🌀"));
+        assert!(start.contains("│·♪·╠[ Estado: Actualizando"));
+        assert!(start.lines().any(|line| line == "│ [░░░░░] 0%"));
         for premature in ["Reiniciando", "Código actualizado", "Completado", "Pruebas: OK"] {
             assert!(!start.contains(premature));
         }
@@ -796,7 +802,7 @@ mod tests {
         assert!(output.contains("│ `=/>bot status`\n│ → `=/>status bot`"));
         assert!(!output.contains("`=/>bot status` →"));
         assert!(output.contains("│ `=/>bot on`\n│ Requiere cita del socket"));
-        assert!(!output.contains("│·♪·"));
+        assert!(output.contains("│·♪·╠[ Estado:"));
         assert!(output.ends_with(&classic_template::expand("{{CLASSIC_CLOSE}}")));
         let dense = CommandChanges {
             aliases: (0..100).map(|n| format!("`=/>alias{n}` → `=/>status bot`")).collect(),
@@ -823,7 +829,7 @@ mod tests {
         assert!(rendered.contains("Modificados (2)"));
         assert!(rendered.contains("Creados (1)"));
         assert!(rendered.contains("Eliminados (1)"));
-        assert!(rendered.contains("𝗠𝗮𝘁𝘁𝗲𝗿 · 𝗖𝗵𝗮𝗻𝗴𝗲𝗹𝗼𝗴"));
+        assert!(rendered.contains("𝗥𝗲𝘀𝘁𝗮𝗿𝘁"));
         assert!(!rendered.contains("README.md"));
         assert!(tracked_file_changes("A\0partial", "").is_err());
         let unsafe_path = tracked_file_changes("A\0bad\nname\0", "").unwrap();
@@ -882,7 +888,7 @@ mod tests {
     fn no_new_commits_can_still_show_verified_activation() {
         let output = update_message("Estado: Sin actualizaciones\nCommits aplicados: 0",
             Some("Pruebas: OK"), &UpdateAction::Note("Activación: Reinicio autorizado.".into()), false).unwrap();
-        assert!(output.starts_with("╭─ 💠 𝗠𝗮𝘁𝘁𝗲𝗿 · 𝗨𝗽𝗱𝗮𝘁𝗲"));
+        assert!(output.starts_with("╭─ 💠 𝗨𝗽𝗱𝗮𝘁𝗲"));
         assert!(output.contains("𝗩𝗲𝗿𝗶𝗳𝗶𝗰𝗮𝗰𝗶ó𝗻"));
         assert!(output.contains("Pruebas: OK"));
     }
@@ -892,7 +898,7 @@ mod tests {
         let body = "Estado: Código actualizado\nCommits aplicados: 1\nCambios (máx. 5):\n• abc1234 fix: prueba\nBot: Activo";
         let restart = update_message(body, Some("Integridad: OK"), &UpdateAction::Restart(
             "Estado: Completado\nControlador: activo\nWhatsApp: conectado\nSesión: conservada.".into()), false).unwrap();
-        assert!(restart.starts_with("╭─ 💠 𝗠𝗮𝘁𝘁𝗲𝗿 · 𝗨𝗽𝗱𝗮𝘁𝗲"));
+        assert!(restart.starts_with("╭─ 💠 𝗨𝗽𝗱𝗮𝘁𝗲"));
         assert!(restart.contains("╰─╮╭────────⟨ 🌀\n   ││\n╭─ 💠 𝗥𝗲𝘀𝘁𝗮𝗿𝘁"));
         assert_eq!(restart.matches("╭─ 💠").count(), 2);
         assert!(restart.ends_with("╰───────────⟨ 🌀"));
@@ -907,8 +913,8 @@ mod tests {
     fn update_report_keeps_original_sections() {
         let body = "Estado: Código actualizado\nCommits aplicados: 1\nCambios (máx. 5):\n• abc1234 fix: prueba\nDuración: 1s";
         let output = update_message(body, Some("Integridad: OK"), &UpdateAction::Note("Activar: =/>restart".into()), false).unwrap();
-        assert!(output.starts_with("╭─ 💠 𝗠𝗮𝘁𝘁𝗲𝗿 · 𝗨𝗽𝗱𝗮𝘁𝗲"));
-        assert!(output.contains("𝗖𝗮𝗺𝗯𝗶𝗼𝘀\nabc1234 fix: prueba"));
+        assert!(output.starts_with("╭─ 💠 𝗨𝗽𝗱𝗮𝘁𝗲"));
+        assert!(output.contains("𝗖𝗮𝗺𝗯𝗶𝗼𝘀\n│ └ abc1234 fix: prueba"));
         assert!(output.contains("𝗩𝗲𝗿𝗶𝗳𝗶𝗰𝗮𝗰𝗶ó𝗻"));
         assert!(output.ends_with("╰───────────⟨ 🌀"));
         assert!(output.contains("Integridad: OK"));
