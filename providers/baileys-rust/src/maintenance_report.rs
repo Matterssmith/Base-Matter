@@ -43,7 +43,7 @@ pub fn update_duration(elapsed_ms: u64) -> String {
 pub struct UpdateDetails<'a> {
     pub candidate: &'a str,
     pub commits: u64,
-    pub files: usize,
+    pub files: &'a FileChanges,
     pub changes: &'a [String],
 }
 
@@ -93,7 +93,7 @@ pub fn estimated_update_percent(phase: &str, phase_elapsed_ms: u64) -> u8 {
 }
 
 pub fn update_progress_bar(percent: u8) -> String {
-    const WIDTH: usize = 8;
+    const WIDTH: usize = 6;
     const STEPS_PER_CELL: usize = 8;
     let percent = percent.min(100);
     let total_steps = WIDTH * STEPS_PER_CELL;
@@ -108,7 +108,7 @@ pub fn update_progress_bar(percent: u8) -> String {
     let partials = ["", "▏", "▎", "▍", "▌", "▋", "▊", "▉"];
     let partial = partials[steps % STEPS_PER_CELL];
     let empty = WIDTH - filled - usize::from(!partial.is_empty());
-    format!("Preparación: [{}{}{}] {percent}%", "█".repeat(filled), partial, "░".repeat(empty))
+    format!("[{}{}{}] {percent}%", "█".repeat(filled), partial, "░".repeat(empty))
 }
 
 pub fn update_failure_percent(phase: &str) -> u8 {
@@ -142,12 +142,12 @@ pub fn update_progress(active: &str, policy: &str, phase: &str, elapsed_ms: u64,
     let spinner = frames[((elapsed_ms / UPDATE_PROGRESS_INTERVAL_MS) % frames.len() as u64) as usize];
     let candidate = details.as_ref().map_or("pendiente", |d| d.candidate);
     let commits = details.as_ref().map_or_else(|| "Pendiente".to_owned(), |d| d.commits.to_string());
-    let files = details.as_ref().map_or_else(|| "Pendiente".to_owned(), |d| d.files.to_string());
+    let files = details.as_ref().map_or_else(|| "Archivos modificados: Pendiente".to_owned(), |d| d.files.summary());
     let changes = details.as_ref().map_or_else(|| "• Buscando cambios".to_owned(), |d| {
         d.changes.iter().map(|line| format!("• {line}")).collect::<Vec<_>>().join("\n")
     });
     let duration = update_duration(elapsed_ms);
-    let body = format!("Estado: Actualizando\n{bar} {spinner} · estimado\nVersión: {active} → {candidate}\nCommits aplicados: {commits}\nArchivos modificados: {files}\nVersión en ejecución: {active}\nEtapa: {stage}\nCompilación: {compile}\nSesión: conservada\nCambios (máx. 5):\n{changes}\nDuración: {duration}\nBot: Activo");
+    let body = format!("Estado: Actualizando\nRama: alpha\n{bar} {spinner}\nProgreso estimado\nVersión: {active} → {candidate}\nCommits aplicados: {commits}\n{files}\nVersión en ejecución: {active}\nEtapa: {stage}\nCompilación: {compile}\nSesión: conservada\nCambios (máx. 5):\n{changes}\nDuración: {duration}\nBot: Activo");
     let action = match policy {
         "restart" => UpdateAction::Restart(format!("Estado: Pendiente de verificación\nVersión anterior: {active}\nVersión candidata: {candidate}\nSesión: conservada.\nActivación: no iniciada")),
         "reload" => UpdateAction::Reload(format!("Estado: Pendiente de verificación\nÁmbito: socket actual\nVersión activa: {active}\nSesión: conservada.\nActivación: no iniciada")),
@@ -159,7 +159,7 @@ pub fn update_progress(active: &str, policy: &str, phase: &str, elapsed_ms: u64,
 /// The start notice contains only facts known before staging begins.
 pub fn update_start(active: &str, policy: &str) -> Result<String> {
     let bar = update_progress_bar(0);
-    let body = format!("Estado: Actualizando\n{bar}\nVersión: {active} → pendiente\nCommits aplicados: Pendiente\nArchivos modificados: Pendiente\nVersión en ejecución: {active}\nCompilación: pendiente\nSesión: conservada\nCambios (máx. 5):\n• Buscando cambios\nDuración: 0.000s (0 ms)\nBot: Activo");
+    let body = format!("Estado: Actualizando\nRama: alpha\n{bar}\nVersión: {active} → pendiente\nCommits aplicados: Pendiente\nArchivos modificados: Pendiente\nVersión en ejecución: {active}\nCompilación: pendiente\nSesión: conservada\nCambios (máx. 5):\n• Buscando cambios\nDuración: 0.000s (0 ms)\nBot: Activo");
     let action = match policy {
         "restart" => UpdateAction::Restart(format!("Estado: Pendiente de verificación\nVersión anterior: {active}\nVersión preparada: pendiente\nSesión: conservada.\nActivación: no iniciada")),
         "reload" => UpdateAction::Reload(format!("Estado: Pendiente de verificación\nÁmbito: socket actual\nVersión activa: {active}\nSesión: conservada.")),
@@ -253,6 +253,71 @@ pub fn behavior_notes(source: &str) -> std::collections::BTreeSet<(String, Strin
     }).collect()
 }
 
+/// Net changes between committed trees only. No working-tree or session files.
+#[derive(Default)]
+pub struct FileChanges {
+    pub modified: usize,
+    pub created: usize,
+    pub deleted: usize,
+    pub unchanged: usize,
+    entries: Vec<(&'static str, String)>,
+}
+
+impl FileChanges {
+    pub fn total(&self) -> usize { self.modified + self.created + self.deleted }
+
+    pub fn summary(&self) -> String {
+        format!("Archivos modificados: {}\nArchivos creados: {}\nArchivos eliminados: {}\nSin cambios: {}\nTotal de cambios: {}", self.modified, self.created, self.deleted, self.unchanged, self.total())
+    }
+}
+
+/// NUL-delimited Git name-status output with rename detection disabled.
+/// Renames count as deletion + creation; type changes count as modifications.
+pub fn tracked_file_changes(diff: &str, previous_tree: &str) -> Result<FileChanges> {
+    if (!diff.is_empty() && !diff.ends_with('\0')) || (!previous_tree.is_empty() && !previous_tree.ends_with('\0')) {
+        bail!("Incomplete committed file metadata");
+    }
+    let mut result = FileChanges::default();
+    let mut fields = diff.split_terminator('\0');
+    while let Some(status) = fields.next() {
+        let path = fields.next().filter(|path| !path.is_empty()).ok_or_else(|| anyhow::anyhow!("Missing committed path"))?;
+        let icon = match status {
+            "A" => { result.created += 1; "📄" }
+            "D" => { result.deleted += 1; "🗑️" }
+            "M" | "T" => { result.modified += 1; "📝" }
+            _ => bail!("Unexpected committed file status"),
+        };
+        // Only safe, bounded relative paths; never interpolate control
+        // characters, absolute paths or formatting delimiters.
+        if path.len() <= 200 && !path.starts_with('/')
+            && path.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"/_.-".contains(&byte))
+            && !path.split('/').any(|part| matches!(part, "" | "." | ".."))
+        {
+            result.entries.push((icon, path.to_owned()));
+        }
+    }
+    result.unchanged = previous_tree.split_terminator('\0').count()
+        .checked_sub(result.modified + result.deleted).ok_or_else(|| anyhow::anyhow!("Inconsistent committed tree"))?;
+    Ok(result)
+}
+
+fn append_file_changes(output: &mut String, files: &FileChanges) {
+    output.push_str(&format!("│\n│ *📂 Archivos cambiados ({})*\n", files.total()));
+    for line in files.summary().lines() {
+        output.push_str(&format!("│ {line}\n"));
+    }
+    let mut kept = 0;
+    for (icon, path) in files.entries.iter().take(12) {
+        let line = format!("│ {icon} {path}\n");
+        if output.len() + line.len() > 1400 { break; }
+        output.push_str(&line);
+        kept += 1;
+    }
+    if kept < files.total() {
+        output.push_str(&format!("│ _{} archivos más no mostrados._\n", files.total() - kept));
+    }
+}
+
 #[derive(Default)]
 pub struct CommandCatalog {
     pub usages: std::collections::BTreeSet<String>,
@@ -332,8 +397,11 @@ fn update_entry(entry: &str, kind: &str) -> String {
 
 /// The second, post-reconnect message is independent of the live Update report.
 /// Only the caller's verified restart branch may invoke this renderer.
-pub fn completed_update(commands: Option<&CommandChanges>) -> Result<String> {
+pub fn completed_update(commands: Option<&CommandChanges>, files: Option<&FileChanges>) -> Result<String> {
     let mut output = format!("{} 𝗥𝗲𝘀𝘁𝗮𝗿𝘁\n│ _Informe de actualización_\n│\n│ *Estado*\n│ ✅ *Actualización completada*\n│ Bot: _Reiniciado y conectado_\n│ Cambios: aplicados\n", classic_template::expand("{{CLASSIC_HEADER}}"));
+    if let Some(files) = files {
+        append_file_changes(&mut output, files);
+    }
     match commands {
         Some(changes) => {
             let groups = [
@@ -494,7 +562,35 @@ pub fn update_message(
     action: &UpdateAction,
     plain: bool,
 ) -> Result<String> {
-    render_update_blocks(&update_blocks(body, verification, action, plain), plain)
+    let blocks = update_blocks(body, verification, action, plain);
+    if plain { return render_update_blocks(&blocks, true); }
+    let mut output = String::new();
+    for (index, block) in blocks.iter().enumerate() {
+        if index > 0 { output.push_str("\n   ││\n"); }
+        let title = match block.title {
+            "Update" => "𝗨𝗽𝗱𝗮𝘁𝗲",
+            "Restart" => "𝗥𝗲𝘀𝘁𝗮𝗿𝘁",
+            "Reload" => "𝗥𝗲𝗹𝗼𝗮𝗱",
+            _ => bail!("Invalid update section"),
+        };
+        output.push_str(&format!("{} {title}\n", classic_template::expand("{{CLASSIC_HEADER}}")));
+        for row in &block.rows {
+            if row.text.chars().any(char::is_control) || row.children.iter().any(|line| line.chars().any(char::is_control)) {
+                bail!("Invalid maintenance row");
+            }
+            if !row.children.is_empty() { output.push('\n'); }
+            output.push_str(row.text);
+            output.push('\n');
+            for child in &row.children {
+                output.push_str(child);
+                output.push('\n');
+            }
+        }
+        let footer = if index + 1 == blocks.len() { "{{CLASSIC_CLOSE}}" } else { "{{CLASSIC_JOINED_CLOSE}}" };
+        output.push_str(&classic_template::expand(footer));
+    }
+    if output.len() > 3800 { bail!("Maintenance report exceeds transport limit"); }
+    Ok(output)
 }
 
 fn policy_path(session: &Path) -> Result<PathBuf> {
@@ -582,8 +678,8 @@ mod tests {
             assert!(!report.contains("100%"));
         }
         assert_eq!(update_phase_percent("untrusted"), None);
-        assert_eq!(update_progress_bar(40), "Preparación: [███▎░░░░] 40%");
-        assert_eq!(update_progress_bar(100), "Preparación: [████████] 100%");
+        assert_eq!(update_progress_bar(40), "[██▍░░░] 40%");
+        assert_eq!(update_progress_bar(100), "[██████] 100%");
         assert_eq!(update_failure_percent("Pruebas / compilación"), 20);
         assert_eq!(update_failure_percent("Integridad / snapshot"), 85);
         assert!(update_start("123abcd", "manual").unwrap().contains(&update_progress_bar(0)));
@@ -599,7 +695,7 @@ mod tests {
         }
         let changes = vec!["abcdef1 fix: ejemplo".to_owned()];
         let report = update_progress("123abcd", "restart", "BUILD", 750, 750, Some(UpdateDetails {
-            candidate: "abcdef1", commits: 1, files: 2, changes: &changes,
+            candidate: "abcdef1", commits: 1, files: &FileChanges { modified: 2, ..Default::default() }, changes: &changes,
         })).unwrap();
         for field in ["123abcd → abcdef1", "Commits aplicados: 1", "Archivos modificados: 2", "abcdef1 fix: ejemplo", "Activación: no iniciada"] {
             assert!(report.contains(field), "missing {field}");
@@ -625,16 +721,16 @@ mod tests {
         }
         assert!(estimated_update_percent("BUILD_PROVIDER", 30_000) > 70);
         assert_eq!(estimated_update_percent("unknown", u64::MAX), 0);
-        assert_eq!(update_progress_bar(45), "Preparación: [███▋░░░░] 45%");
+        assert_eq!(update_progress_bar(45), "[██▊░░░] 45%");
     }
 
     #[test]
-    fn compact_update_bar_keeps_eight_cells_and_exact_percentage() {
+    fn compact_update_bar_keeps_six_cells_and_exact_percentage() {
         let mut previous = 0;
         for percent in 0..=u8::MAX {
             let rendered = update_progress_bar(percent);
-            let (bar, label) = rendered.strip_prefix("Preparación: [").unwrap().split_once("] ").unwrap();
-            assert_eq!(bar.chars().count(), 8);
+            let (bar, label) = rendered.strip_prefix("[").unwrap().split_once("] ").unwrap();
+            assert_eq!(bar.chars().count(), 6);
             assert_eq!(label, format!("{}%", percent.min(100)));
             let steps: usize = bar.chars().map(|cell| match cell {
                 '░' => 0,
@@ -649,7 +745,7 @@ mod tests {
                 _ => panic!("unexpected progress cell"),
             }).sum();
             assert!(steps >= previous);
-            assert_eq!(steps == 64, percent >= 100);
+            assert_eq!(steps == 48, percent >= 100);
             assert_eq!(steps == 0, percent == 0);
             previous = steps;
         }
@@ -684,7 +780,7 @@ mod tests {
             behavior: behavior_notes("bot on\tRequiere cita del socket\n"),
         };
         let changes = compare_commands(&before, &after);
-        let output = completed_update(Some(&changes)).unwrap();
+        let output = completed_update(Some(&changes), None).unwrap();
         for value in ["Actualización completada", "Comandos nuevos", "Comandos ampliados", "Alias nuevos o modificados", "Comportamiento modificado", "Opciones retiradas", "=/>status bot", "=/>bot status", "=/>status old", "Requiere cita del socket"] {
             assert!(output.contains(value), "missing {value}: {output}");
         }
@@ -700,14 +796,29 @@ mod tests {
             modified: (0..100).map(|n| format!("`=/>status opt{n}`: {}", "Detalle de comportamiento. ".repeat(5))).collect(),
             ..Default::default()
         };
-        let compact = completed_update(Some(&dense)).unwrap();
+        let compact = completed_update(Some(&dense), None).unwrap();
         assert!(compact.len() <= 3800);
         assert!(compact.contains("95 más"));
         assert!(!compact.lines().any(|line| line.contains("` → `")));
-        assert!(completed_update(Some(&CommandChanges::default())).unwrap().contains("Sin cambios registrados"));
-        assert!(completed_update(None).unwrap().contains("No se pudo comparar"));
+        assert!(completed_update(Some(&CommandChanges::default()), None).unwrap().contains("Sin cambios registrados"));
+        assert!(completed_update(None, None).unwrap().contains("No se pudo comparar"));
         let many = CommandChanges { expanded: (0..30).map(|n| format!("`=/>status option{n}`")).collect(), ..Default::default() };
-        assert!(completed_update(Some(&many)).unwrap().contains("25 más"));
+        assert!(completed_update(Some(&many), None).unwrap().contains("25 más"));
+    }
+
+    #[test]
+    fn committed_files_count_and_display_without_local_paths() {
+        let files = tracked_file_changes("M\0src/menu.rs\0A\0docs/new.md\0D\0src/old.rs\0T\0src/type.rs\0", "src/menu.rs\0src/old.rs\0src/type.rs\0README.md\0").unwrap();
+        assert_eq!((files.modified, files.created, files.deleted, files.unchanged, files.total()), (2, 1, 1, 1, 4));
+        let rendered = completed_update(None, Some(&files)).unwrap();
+        for path in ["src/menu.rs", "docs/new.md", "src/old.rs", "src/type.rs"] { assert!(rendered.contains(path)); }
+        assert!(rendered.contains("Sin cambios: 1"));
+        assert!(!rendered.contains("README.md"));
+        assert!(tracked_file_changes("A\0partial", "").is_err());
+        let unsafe_path = tracked_file_changes("A\0bad\nname\0", "").unwrap();
+        let rendered = completed_update(None, Some(&unsafe_path)).unwrap();
+        assert!(!rendered.contains("bad"));
+        assert!(rendered.contains("1 archivos más"));
     }
 
     #[test]
@@ -786,7 +897,7 @@ mod tests {
         let body = "Estado: Código actualizado\nCommits aplicados: 1\nCambios (máx. 5):\n• abc1234 fix: prueba\nDuración: 1s";
         let output = update_message(body, Some("Integridad: OK"), &UpdateAction::Note("Activar: =/>restart".into()), false).unwrap();
         assert!(output.starts_with("╭─ 💠 𝗨𝗽𝗱𝗮𝘁𝗲"));
-        assert!(output.contains("│·♪·╠[ 𝗖𝗮𝗺𝗯𝗶𝗼𝘀\n│·♪·　 └ abc1234 fix: prueba"));
+        assert!(output.contains("𝗖𝗮𝗺𝗯𝗶𝗼𝘀\nabc1234 fix: prueba"));
         assert!(output.contains("𝗩𝗲𝗿𝗶𝗳𝗶𝗰𝗮𝗰𝗶ó𝗻"));
         assert!(output.ends_with("╰───────────⟨ 🌀"));
         assert!(output.contains("Integridad: OK"));

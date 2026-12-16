@@ -638,7 +638,7 @@ struct UpdateReport {
     before: String,
     after: String,
     commits: u64,
-    files: usize,
+    files: maintenance_report::FileChanges,
     changes: Vec<String>,
     elapsed: Duration,
 }
@@ -707,15 +707,24 @@ fn revision_command_catalog(root: &std::path::Path, revision: &str) -> Result<ma
     Ok(maintenance_report::CommandCatalog { usages, aliases, behavior })
 }
 
-fn new_revision_commands(root: &std::path::Path, previous: &str, active: &str) -> Result<maintenance_report::CommandChanges> {
+fn revision_files(root: &std::path::Path, previous: &str, active: &str) -> Result<maintenance_report::FileChanges> {
+    if !valid_revision(previous) || !valid_revision(active) { bail!("Invalid file metadata revisions"); }
+    let diff = git_report(root, &["diff", "--name-status", "-z", "--no-renames", "--no-ext-diff", previous, active, "--"])?;
+    let tree = git_report(root, &["ls-tree", "-r", "--name-only", "-z", previous])?;
+    maintenance_report::tracked_file_changes(&diff, &tree)
+}
+
+fn new_revision_details(root: &std::path::Path, previous: &str, active: &str) -> Result<(Option<maintenance_report::CommandChanges>, Option<maintenance_report::FileChanges>)> {
     if !root.is_absolute() || std::fs::canonicalize(root)? != root
         || !valid_revision(previous) || !valid_revision(active) || previous == active
         || !fixed_command("git", root).args(["merge-base", "--is-ancestor", previous, active]).status()?.success() {
-        bail!("Unverified command catalog range");
+        bail!("Unverified update report range");
     }
-    let before = revision_command_catalog(root, previous)?;
-    let after = revision_command_catalog(root, active)?;
-    Ok(maintenance_report::compare_commands(&before, &after))
+    let commands = revision_command_catalog(root, previous).and_then(|before| {
+        revision_command_catalog(root, active).map(|after| maintenance_report::compare_commands(&before, &after))
+    }).ok();
+    let files = revision_files(root, previous, active).ok();
+    Ok((commands, files))
 }
 
 #[derive(Debug)]
@@ -840,7 +849,7 @@ fn stage_update(root: PathBuf) -> Result<UpdateReport> {
 fn collect_update_report(root: &std::path::Path, before: &str, after: &str, started: Instant) -> Result<UpdateReport> {
     let range = format!("{before}..{after}");
     let commits = git_report(root, &["rev-list", "--count", &range])?.trim().parse()?;
-    let files = git_report(root, &["diff", "--name-only", before, after])?.lines().count();
+    let files = revision_files(root, before, after)?;
     let changes = git_report(root, &["--no-pager", "log", "--format=%h %s", "-n", "5", &range])?.lines().map(|line| {
         line.chars().filter(|c| !c.is_control() && !matches!(*c, '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}')).take(96).collect::<String>()
     }).filter(|s| !s.is_empty()).collect();
@@ -972,10 +981,11 @@ async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: M
             }
             let mut lines = vec![
                 format!("Estado: {}", if report.commits > 0 { "Código actualizado" } else if pending { "Sin actualizaciones" } else { "Actualizado" }),
+                "Rama: alpha".into(),
                 maintenance_report::update_progress_bar(100),
                 format!("Versión: {} → {}", short_revision(&report.before), short_revision(&report.after)),
                 format!("Commits aplicados: {}", report.commits),
-                format!("Archivos modificados: {}", report.files),
+                report.files.summary(),
                 format!("Versión en ejecución: {}", short_revision(&active)),
             ];
             if !report.changes.is_empty() {
@@ -1130,9 +1140,9 @@ async fn report_restart(messages: &MessagesSocket, config: &Config) -> Result<()
             let rendered = if verified && state.trim() == "restarted" && target.operation == "restart" {
                 let previous = target.previous.clone();
                 let active = revision.clone();
-                let commands = match env::var_os("MATTER_WA_BAILEYS_ROOT") {
+                let details = match env::var_os("MATTER_WA_BAILEYS_ROOT") {
                     Some(root) => {
-                        let task = tokio::task::spawn_blocking(move || new_revision_commands(&PathBuf::from(root), &previous, &active));
+                        let task = tokio::task::spawn_blocking(move || new_revision_details(&PathBuf::from(root), &previous, &active));
                         match timeout(Duration::from_secs(4), task).await {
                             Ok(Ok(Ok(commands))) => Some(commands),
                             _ => None,
@@ -1140,7 +1150,8 @@ async fn report_restart(messages: &MessagesSocket, config: &Config) -> Result<()
                     }
                     None => None,
                 };
-                maintenance_report::completed_update(commands.as_ref())
+                let (commands, files) = details.unwrap_or_default();
+                maintenance_report::completed_update(commands.as_ref(), files.as_ref())
             } else {
                 maintenance_report::styled(title, confirmation, false)
             };
@@ -2382,7 +2393,7 @@ async fn run() -> Result<u8> {
                             }
                         }
                         let details = job.live_report.as_ref().map(|r| maintenance_report::UpdateDetails {
-                            candidate: short_revision(&r.after), commits: r.commits, files: r.files, changes: &r.changes,
+                            candidate: short_revision(&r.after), commits: r.commits, files: &r.files, changes: &r.changes,
                         });
                         if let Ok(body) = maintenance_report::update_progress(short_revision(&job.target.previous), &job.policy, &job.last_phase, unix_ms().saturating_sub(job.target.started_ms), job.phase_started.elapsed().as_millis().min(u64::MAX as u128) as u64, details) {
                             let _ = job.notice.publish_live_update(&messages, &job.target.chat, &body).await;
