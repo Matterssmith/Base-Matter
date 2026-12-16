@@ -850,9 +850,11 @@ fn collect_update_report(root: &std::path::Path, before: &str, after: &str, star
     let range = format!("{before}..{after}");
     let commits = git_report(root, &["rev-list", "--count", &range])?.trim().parse()?;
     let files = revision_files(root, before, after)?;
-    let changes = git_report(root, &["--no-pager", "log", "--format=%h %s", "-n", "5", &range])?.lines().map(|line| {
+    let changes = git_report(root, &["--no-pager", "log", "--format=%h %cs %s", "-n", "5", &range])?.lines().map(|line| {
         line.chars().filter(|c| !c.is_control() && !matches!(*c, '\u{061c}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}')).take(96).collect::<String>()
-    }).filter(|s| !s.is_empty()).collect();
+    }).filter(|s| !s.is_empty()).enumerate().map(|(index, line)| {
+        if index == 0 { format!("Último commit: {line}") } else { line }
+    }).collect();
     Ok(UpdateReport { before: before.into(), after: after.into(), commits, files, changes, elapsed: started.elapsed() })
 }
 
@@ -1007,7 +1009,8 @@ async fn finish_update(messages: &MessagesSocket, config: &Config, mut target: M
             terminal_notice = format!("Estado: Fallido\nEtapa: {phase}\nVersión activa: {}\nSesión: conservada\nConsulta el informe Update para el diagnóstico.", short_revision(&active));
             let mut lines = vec![
                 "Estado: Fallido".to_owned(),
-                format!("{} · interrumpida (hito alcanzado)", maintenance_report::update_progress_bar(maintenance_report::update_phase_percent(last_phase).unwrap_or(0).max(maintenance_report::update_failure_percent(phase)))),
+                maintenance_report::update_progress_bar(maintenance_report::update_phase_percent(last_phase).unwrap_or(0).max(maintenance_report::update_failure_percent(phase))),
+                "Progreso interrumpido (hito alcanzado)".to_owned(),
                 "Recuperación: versión activa conservada".to_owned(),
                 "Sesión: conservada".to_owned(),
                 format!("Versión activa: {}", short_revision(&active)),
