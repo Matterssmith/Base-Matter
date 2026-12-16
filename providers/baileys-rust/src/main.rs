@@ -9,6 +9,7 @@ mod response_help;
 mod eval;
 mod terminal;
 mod live_progress;
+mod link_preview;
 mod reconnect_targets;
 mod role_mentions;
 mod capture;
@@ -895,7 +896,7 @@ fn request_maintenance(config: &Config, target: &MaintenanceTarget) -> Result<()
 }
 
 async fn maintenance_send(messages: &MessagesSocket, chat: &str, body: String, command: &str) -> Result<WaMessageKey> {
-    let sent = timeout(Duration::from_secs(20), send_text(messages, chat, AnyMessageContent::Text(body), MessageGenerationOptions::default())).await?
+    let sent = timeout(Duration::from_secs(20), live_progress::send_presented_text(messages, chat, body, MessageGenerationOptions::default(), command)).await?
         .map_err(|_| anyhow!("Maintenance report send rejected"))?;
     response_help::remember(chat, command, &sent);
     Ok(sent.key)
@@ -2202,7 +2203,7 @@ async fn handle(
         (body, Vec::new())
     };
     let options = MessageGenerationOptions { mentions, quoted: Some(Box::new(message.clone())), user_jid: creds.me.as_ref().map(|m| m.id.clone()), ..Default::default() };
-    response_help::send(&trace, &chat, text, "TEXTO", Duration::from_secs(20), send_text(messages, &chat, AnyMessageContent::Text(body), options)).await?.map_err(|_| anyhow!("Baileys send rejected"))?;
+    response_help::send(&trace, &chat, text, "TEXTO", Duration::from_secs(20), live_progress::send_presented_text(messages, &chat, body, options, text)).await?.map_err(|_| anyhow!("Baileys send rejected"))?;
     Ok(AlertKind::Success)
     }.await;
     if let Some(key) = &key {

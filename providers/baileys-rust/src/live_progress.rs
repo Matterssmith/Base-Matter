@@ -20,13 +20,20 @@ pub fn verified(key: &WaMessageKey, chat: &str) -> bool {
 
 async fn edit(
     messages: &MessagesSocket, chat: &str, key: &WaMessageKey, body: String,
+    options: MessageGenerationOptions,
+) -> Result<WaMessageKey> {
+    edit_content(messages, chat, key, AnyMessageContent::Text(body), options).await
+}
+
+async fn edit_content(
+    messages: &MessagesSocket, chat: &str, key: &WaMessageKey, content: AnyMessageContent,
     mut options: MessageGenerationOptions,
 ) -> Result<WaMessageKey> {
     if !verified(key, chat) { bail!("Invalid outgoing text edit target"); }
     options.edit = Some(key.clone());
     options.message_id = None;
     let sent = timeout(SEND_LIMIT,
-        messages.send_message(chat, AnyMessageContent::Text(body), options)).await?
+        messages.send_message(chat, content, options)).await?
         .map_err(|_| anyhow!("SDK rejected text edit"))?;
     if !verified(&sent.key, chat) { bail!("Unverified edit key"); }
     Ok(sent.key)
@@ -34,6 +41,12 @@ async fn edit(
 
 pub async fn new_page(
     messages: &MessagesSocket, chat: &str, body: String, options: MessageGenerationOptions,
+) -> Result<(WaMessage, WaMessageKey)> {
+    new_page_content(messages, chat, AnyMessageContent::Text(body), options).await
+}
+
+async fn new_page_content(
+    messages: &MessagesSocket, chat: &str, content: AnyMessageContent, options: MessageGenerationOptions,
 ) -> Result<(WaMessage, WaMessageKey)> {
     // The initial text is visually blank, not an empty wire payload.
     // Edits and metadata remain observable to WhatsApp and other clients.
@@ -46,7 +59,7 @@ pub async fn new_page(
     let sent = timeout(SEND_LIMIT,
         messages.send_message(chat, AnyMessageContent::Text("\u{2800}".into()), initial_options)).await?
         .map_err(|_| anyhow!("SDK rejected initial text page"))?;
-    let wire = edit(messages, chat, &sent.key, body, options).await?;
+    let wire = edit_content(messages, chat, &sent.key, content, options).await?;
     Ok((sent, wire))
 }
 
@@ -63,6 +76,22 @@ pub async fn send_text(
         }
         content => messages.send_message(chat, content, options).await
             .map_err(|_| anyhow!("SDK rejected message")),
+    }
+}
+
+/// Opt-in preview is applied only to the final edit of an ordinary text page.
+/// No retry or separate image message is introduced.
+pub async fn send_presented_text(
+    messages: &MessagesSocket, chat: &str, body: String, options: MessageGenerationOptions,
+    command: &str,
+) -> Result<WaMessage> {
+    let content = crate::link_preview::presented_text(chat, command, body, &options);
+    match content {
+        AnyMessageContent::Text(_) => send_text(messages, chat, content, options).await,
+        content => {
+            let (sent, _) = new_page_content(messages, chat, content, options).await?;
+            Ok(sent)
+        }
     }
 }
 

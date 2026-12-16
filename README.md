@@ -1,3 +1,7 @@
+## 2026-12-15 — Matterbot Global: LinkPreview experimental
+
+Con MATTER_WA_LINK_PREVIEW=1 se añade una previsualización nativa compacta (JPEG local 96 × 48) del enlace público de App-Matter a respuestas textuales autorizadas de menú, ayuda, status y reportes de mantenimiento Update/Restart/Reload en grupos. Por defecto desactivado; sin HTML, descarga remota, adjuntos, cambio de sesión ni modificación del progreso/ACK de Update. Texto alternativo intacto cuando no procede. Pruebas unitarias añadidas; CI y render real pendientes. No desplegar hasta validar. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## Regla de identidad Matter — obligatoria en todo el ecosistema
 
 Por instrucción expresa del propietario (2026-12-14), no usar nombres, marcas, alias o identidades de bots externos como etiquetas, nombres de funciones, comandos, archivos, ejemplos, referencias editoriales, documentación, mensajes, menús, diagnósticos, telemetría ni créditos de Matter. Usar nomenclatura propia de Matter o descripciones técnicas neutrales. La investigación técnica no implica afiliación ni copia de identidad. Conservar exclusivamente las atribuciones legales exigibles, licencias y datos de procedencia indispensables en registros privados o avisos de terceros, sin trasladarlos a la marca del producto; no falsear autoría, ni alterar permisos, credenciales, rutas de infraestructura o historial Git. Esta regla se aplica a cada repo, rama futura y nueva contribución. Créditos propios: Hecho por Lournyx Matterssmith [Lou-Nyx].
