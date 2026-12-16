@@ -1416,30 +1416,30 @@ async fn handle(
         frame.text = resolved.clone();
         frame.signature = matter_baileys_rust::control::sign_frame(&frame, &config.bridge_key)?;
     }
-    // Restore group activation attestation from the legacy provider.
-    // Only exact commands, same-chat quotes and fresh group metadata qualify.
-    if normal && chat.ends_with("@g.us") && matter_baileys_rust::admission::group_bot_command(text) {
-        let Some(target) = matter_baileys_rust::admission::group_bot_reply_target(
+    // Group power is reaction-only, scoped to a real local Status reply.
+    let group_power = normal && chat.ends_with("@g.us")
+        && matter_baileys_rust::admission::group_bot_command(text);
+    if group_power {
+        let target = matter_baileys_rust::admission::group_bot_reply_target(
             &message, &chat, &pn, lid.as_deref()
-        ) else { return Ok(()); };
-        if !frame.from_me {
-            let admin = match timeout(Duration::from_secs(2), messages.socket.group_metadata(&chat)).await {
+        );
+        let valid = target == Some(true) && response_help::is_status_reply(&message, &chat);
+        let kind = if !valid {
+            "status-invalid"
+        } else if frame.from_me {
+            "status-owner"
+        } else {
+            match timeout(Duration::from_secs(2), messages.socket.group_metadata(&chat)).await {
                 Ok(Ok(metadata)) if metadata.id == chat =>
-                    matter_baileys_rust::admission::group_admin(&sender, &metadata.participants),
-                _ => false,
-            };
-            let kind = match (admin, target) {
-                (true, true) => Some("admin-reply"),
-                (true, false) => Some("admin-help"),
-                (false, true) => Some("reply"),
-                (false, false) => None,
-            };
-            if let Some(kind) = kind {
-                let command = text.split_whitespace().collect::<Vec<_>>().join(" ");
-                frame.text = format!("\u{001f}matter-group-bot:{kind}:{command}");
-                frame.signature = matter_baileys_rust::control::sign_frame(&frame, &config.bridge_key)?;
+                    if matter_baileys_rust::admission::group_admin(&sender, &metadata.participants) {
+                        "status-admin"
+                    } else { "status-member" },
+                _ => "status-unverified",
             }
-        }
+        };
+        let command = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        frame.text = format!("\u{001f}matter-group-bot:{kind}:{command}");
+        frame.signature = matter_baileys_rust::control::sign_frame(&frame, &config.bridge_key)?;
     }
     // Sign only a provider-resolved status subject. The original actor and
     // message ID remain intact for permissions, replay protection and Capture.
@@ -1504,13 +1504,22 @@ async fn handle(
         Ok(ack) => ack,
         Err(error) => {
             let ipc_elapsed_on_error = ipc_started.elapsed().as_millis();
+            if group_power {
+                if !frame.text.starts_with("\u{001f}matter-group-bot:status-invalid:") {
+                    if let Some(key) = &key {
+                        let emoji = if matches!(ipc_alert(&error), AlertKind::Denied) { "❌" } else { "⚠️" };
+                        let _ = send_alert_reaction(messages, &chat, key, emoji, Some(&trace)).await;
+                    }
+                }
+                return Ok(());
+            }
             // A fresh, signed live bare Status can report only local runtime
             // availability when the controller cannot supply the full report.
             // Historical requests never fall back without its replay claim.
             if full_status && !is_offline {
                 let body = format!("Status\nRuntime global: {}\nConexión WhatsApp: activa\nControlador / Vault: consulta completa no disponible\nRango y configuración: no verificados", runtime_pause::state_label(&config.session_db));
                 let options = MessageGenerationOptions { quoted: Some(Box::new(message.clone())), user_jid: creds.me.as_ref().map(|m| m.id.clone()), ..Default::default() };
-                let _ = timeout(Duration::from_secs(10), messages.send_message(&chat, AnyMessageContent::Text(body), options)).await;
+                let _ = timeout(Duration::from_secs(20), send_text(messages, &chat, AnyMessageContent::Text(body), options)).await;
                 eprintln!("MATTER_BAILEYS_STATUS_ADMISSION=LIMITED_LOCAL");
                 return Ok(());
             }
@@ -1615,6 +1624,19 @@ async fn handle(
     if matches!(&ack, ControlAck::Duplicate | ControlAck::Ignored) {
         let state = if matches!(&ack, ControlAck::Duplicate) { "DUPLICADO" } else { "IGNORADO" };
         trace.finish(&messages.socket, &message, text, &chat, &sender, global_owner, frame.from_me, state, state, false).await;
+        return Ok(());
+    }
+    if group_power {
+        let emoji = match &ack {
+            ControlAck::AppliedWithMessage(value) if value == "MATTER_GROUP_BOT_WARNING_V1" => "⚠️",
+            ControlAck::AppliedWithMessage(value) if value == "MATTER_GROUP_BOT_DENIED_V1" => "❌",
+            ControlAck::AppliedWithMessage(_) => "✅",
+            _ => "⚠️",
+        };
+        if let Some(key) = &key {
+            let _ = send_alert_reaction(messages, &chat, key, emoji, Some(&trace)).await;
+        }
+        trace.finish(&messages.socket, &message, text, &chat, &sender, global_owner, frame.from_me, &ipc, "CONTROL BOT · REACCIÓN", false).await;
         return Ok(());
     }
     if normal && capture::is_status(&frame.text) {

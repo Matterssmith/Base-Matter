@@ -135,6 +135,12 @@ pub fn remember(chat: &str, text: &str, sent: &WaMessage) {
     if let Ok(mut cache) = cache().lock() { cache.put(Instant::now(), chat, id, help); }
 }
 
+pub fn is_status_reply(message: &WaMessage, chat: &str) -> bool {
+    let Ok(Some((id, _))) = matter_baileys_rust::admission::status_quote(message, chat) else { return false; };
+    cache().lock().ok().and_then(|mut cache| cache.get(Instant::now(), chat, &id))
+        .is_some_and(|help| matches!(help.command.as_str(), "=/>status" | "=/>estado" | "=/>status chat" | "=/>estado chat"))
+}
+
 pub fn lookup(message: &WaMessage, text: &str, chat: &str) -> Option<HelpContext> {
     if !matches!(text.trim(), "=/>help" | "=/>h" | "=/>ayuda") { return None; }
     let proto = message.message.as_ref()?;

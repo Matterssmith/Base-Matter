@@ -179,7 +179,10 @@ impl WhatsAppControlIpc {
                     && output == "MATTER_RUNTIME_START_AUTHORIZED_V1"
                 || command == "status"
                     && frame.text == "\u{001f}matter-runtime-power:status"
-                    && output == "MATTER_RUNTIME_STATUS_AUTHORIZED_V1" =>
+                    && output == "MATTER_RUNTIME_STATUS_AUTHORIZED_V1"
+                || command == "bot"
+                    && frame.text.starts_with("\u{001f}matter-group-bot:status-")
+                    && matches!(output.as_str(), "MATTER_GROUP_BOT_WARNING_V1" | "MATTER_GROUP_BOT_DENIED_V1") =>
             {
                 return (ControlIpcOutcome::Applied, Some(output));
             }
