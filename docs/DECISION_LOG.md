@@ -1,3 +1,7 @@
+## 2026-12-15 — Corrección de transferencia de la miniatura de prueba
+
+La comprobación de longitud detectó un bloque Base64 duplicado en la tabla JPEG de la primera transferencia. Se corrige a 1968 caracteres y 1474 bytes esperados; se mantiene la validación del decodificador en pruebas y el aislamiento del candidato. CI y visualización real pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-15 — LinkPreview compacto de Matterbot (prueba aislada)
 
 El propietario solicita portadas panorámicas de altura mínima, sin botones dibujados, identidad Matterbot propia (mascota masculina y compañero robótico), no Matibot. Candidato separado de alpha: prueba opt-in para Status clásico en un único grupo configurado por MATTER_WA_LINK_PREVIEW_TEST_GROUP, apagada por defecto; el marcador vacío se conserva, el texto extendido editado usa JPEG local de 240 × 40, proporción 6:1, y un enlace real al repositorio. Se verificaron las estructuras ExtendedTextMessage y Raw del SDK fijado. No hay descarga externa por el bot ni envío como adjunto de imagen. No modifica Update ni sus ACKs, permisos, sesión ni despliegue; los otros comandos no cambian. La altura renderizada, conservación de vista previa en edición y catálogo completo de portadas requieren prueba real; CI de candidato pendiente. README revisados: 2/2 (raíz y proveedor activo, apartados de Update y presentación). Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
