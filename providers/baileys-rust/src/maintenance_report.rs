@@ -224,30 +224,132 @@ fn safe_command_usage(usage: &str) -> bool {
         && usage.bytes().all(|b| b.is_ascii_alphanumeric() || b" _-<>[]|./:=".contains(&b))
 }
 
-/// The second, post-reconnect message is independent of the live Update report.
-/// Only the caller's verified restart branch may invoke this renderer.
-pub fn completed_update(commands: Option<&[String]>) -> Result<String> {
-    let mut children = Vec::new();
-    match commands {
-        Some(commands) => {
-            let safe: Vec<_> = commands.iter().filter(|usage| safe_command_usage(usage)).collect();
-            if safe.is_empty() {
-                children.push("_Sin nuevas sintaxis registradas._".to_owned());
-            } else {
-                children.extend(safe.iter().take(16).map(|usage| format!("`=/> {usage}`").replace("=/> ", "=/>")));
-                if safe.len() > 16 {
-                    children.push(format!("_{} más; consulta =/>menu all._", safe.len() - 16));
-                }
+/// Extract fixed aliases from the actual normalize match arms, not tests.
+/// The source is a committed, verified revision, never arbitrary chat input.
+pub fn declared_aliases(source: &str) -> std::collections::BTreeSet<(String, String)> {
+    let mut result = std::collections::BTreeSet::new();
+    for line in source.lines().take_while(|line| !line.trim_start().starts_with("#[cfg(test)]")) {
+        let Some((left, right)) = line.split_once("=>") else { continue; };
+        let Some(target) = right.split('"').nth(1).and_then(|s| s.strip_prefix("=/>")).filter(|s| safe_command_usage(s)) else { continue; };
+        for alias in left.split('"').skip(1).step_by(2).filter_map(|s| s.strip_prefix("=/>")) {
+            if safe_command_usage(alias) && alias != target {
+                result.insert((alias.to_owned(), target.to_owned()));
             }
         }
-        None => children.push("_No se pudo comparar el catálogo._".to_owned()),
     }
-    let rows = vec![
+    result
+}
+
+/// Explicit behavior notes are versioned catalog data, not inferred from
+/// commit subjects. Only bounded, plain command-specific entries are allowed.
+pub fn behavior_notes(source: &str) -> std::collections::BTreeSet<(String, String)> {
+    source.lines().filter_map(|line| {
+        let (command, detail) = line.split_once('\t')?;
+        if !safe_command_usage(command) || detail.is_empty() || detail.len() > 160
+            || detail.chars().any(|c| c.is_control() || matches!(c, '`' | '*' | '_' | '~')) {
+            return None;
+        }
+        Some((command.to_owned(), detail.to_owned()))
+    }).collect()
+}
+
+#[derive(Default)]
+pub struct CommandCatalog {
+    pub usages: std::collections::BTreeSet<String>,
+    pub aliases: std::collections::BTreeSet<(String, String)>,
+    pub behavior: std::collections::BTreeSet<(String, String)>,
+}
+
+#[derive(Default)]
+pub struct CommandChanges {
+    pub new: Vec<String>,
+    pub expanded: Vec<String>,
+    pub aliases: Vec<String>,
+    pub modified: Vec<String>,
+    pub removed: Vec<String>,
+}
+
+fn command_family(usage: &str) -> &str {
+    usage.split_whitespace().next().unwrap_or("")
+}
+
+pub fn compare_commands(before: &CommandCatalog, after: &CommandCatalog) -> CommandChanges {
+    let families: std::collections::BTreeSet<_> = before.usages.iter().map(|s| command_family(s)).collect();
+    let mut changes = CommandChanges::default();
+    for usage in after.usages.difference(&before.usages) {
+        let rendered = format!("`=/> {usage}`").replace("=/> ", "=/>");
+        if families.contains(command_family(usage)) {
+            changes.expanded.push(rendered);
+        } else {
+            changes.new.push(rendered);
+        }
+    }
+    for (alias, canonical) in after.aliases.difference(&before.aliases) {
+        changes.aliases.push(format!("`=/>{alias}` → `=/>{canonical}`"));
+    }
+    for (command, detail) in after.behavior.difference(&before.behavior) {
+        changes.modified.push(format!("`=/>{command}`: {detail}"));
+    }
+    for usage in before.usages.difference(&after.usages) {
+        changes.removed.push(format!("`=/>{usage}`"));
+    }
+    for (alias, _) in before.aliases.difference(&after.aliases) {
+        if !after.aliases.iter().any(|(current, _)| current == alias) {
+            changes.removed.push(format!("`=/>{alias}` (alias)"));
+        }
+    }
+    changes
+}
+
+/// The second, post-reconnect message is independent of the live Update report.
+/// Only the caller's verified restart branch may invoke this renderer.
+pub fn completed_update(commands: Option<&CommandChanges>) -> Result<String> {
+    let mut rows = vec![
         ReportRow::line("Estado: ✅ *Actualización completada*"),
         ReportRow::line("Bot: _Reiniciado y conectado_"),
         ReportRow::line("Cambios: aplicados"),
-        ReportRow { text: "*Comandos nuevos*", children: children.iter().map(String::as_str).collect() },
     ];
+    let mut groups: Vec<(&str, Vec<String>)> = Vec::new();
+    match commands {
+        Some(changes) => {
+            for (title, entries) in [
+                ("*Comandos nuevos*", &changes.new),
+                ("*Comandos ampliados*", &changes.expanded),
+                ("*Alias nuevos o modificados*", &changes.aliases),
+                ("*Comportamiento modificado*", &changes.modified),
+                ("*Opciones retiradas*", &changes.removed),
+            ] {
+                if entries.is_empty() { continue; }
+                let mut visible: Vec<_> = entries.iter().take(5).cloned().collect();
+                if entries.len() > 5 {
+                    visible.push(format!("_{} más en esta categoría; consulta =/>menu all._", entries.len() - 5));
+                }
+                groups.push((title, visible));
+            }
+            if groups.is_empty() {
+                groups.push(("*Comandos*", vec!["_Sin cambios registrados en comandos._".into()]));
+            }
+        }
+        None => groups.push(("*Comandos*", vec!["_No se pudo comparar el catálogo._".into()])),
+    }
+    // Keep all categories represented without exceeding the transport budget.
+    // Cap long lists by UTF-8 byte budget, retaining exact omission counts.
+    let mut budget = 2300usize;
+    for (title, entries) in &mut groups {
+        let total = entries.len();
+        let mut kept = 0;
+        for entry in entries.iter() {
+            let cost = entry.len() + 40;
+            if cost > budget { break; }
+            budget -= cost;
+            kept += 1;
+        }
+        if kept < total {
+            entries.truncate(kept);
+            entries.push(format!("_{} líneas más; consulta =/>menu all._", total - kept));
+        }
+        rows.push(ReportRow { text: title, children: entries.iter().map(String::as_str).collect() });
+    }
     render_update_blocks(&[ReportBlock { title: "Restart", rows }], false)
 }
 
@@ -548,27 +650,30 @@ mod tests {
     }
 
     #[test]
-    fn completed_update_lists_only_safe_implemented_new_usages() {
-        let source = r#"CommandSpec { name: "menu", usages: &["menu", "full menus"], implemented: true, }
-            CommandSpec { name: "future", usages: &["future"], implemented: false, }
-            CommandSpec { name: "ping", usages: &["all ping", "menu"], implemented: true, }"#;
-        let usages = implemented_usages(source);
-        assert_eq!(usages.into_iter().collect::<Vec<_>>(), ["all ping", "full menus", "menu"]);
-        let before = implemented_usages(r#"CommandSpec { usages: &["menu"], implemented: true, }"#);
-        let after = implemented_usages(source);
-        let added: Vec<_> = after.difference(&before).cloned().collect();
-        let output = completed_update(Some(&added)).unwrap();
-        assert!(output.contains("*Actualización completada*"));
-        assert!(output.contains("_Reiniciado y conectado_"));
-        assert!(output.contains("*Comandos nuevos*"));
-        assert!(output.contains("`=/>all ping`"));
-        assert!(output.contains("`=/>full menus`"));
-        assert!(!output.contains("`=/>menu`"));
+    fn completed_update_classifies_options_aliases_and_behavior() {
+        let before = CommandCatalog {
+            usages: implemented_usages(r#"CommandSpec { usages: &["status", "status old"], implemented: true, }"#),
+            ..Default::default()
+        };
+        let after = CommandCatalog {
+            usages: implemented_usages(r#"CommandSpec { usages: &["status", "status bot", "menu"], implemented: true, }
+                CommandSpec { usages: &["future"], implemented: false, }"#),
+            aliases: declared_aliases(r#""=/>bot status" | "=/>state bot" => "=/>status bot",
+#[cfg(test)]
+"=/>fake" => "=/>status""#),
+            behavior: behavior_notes("bot on\tRequiere cita del socket\n"),
+        };
+        let changes = compare_commands(&before, &after);
+        let output = completed_update(Some(&changes)).unwrap();
+        for value in ["Actualización completada", "Comandos nuevos", "Comandos ampliados", "Alias nuevos o modificados", "Comportamiento modificado", "Opciones retiradas", "=/>status bot", "=/>bot status", "=/>status old", "Requiere cita del socket"] {
+            assert!(output.contains(value), "missing {value}: {output}");
+        }
         assert!(!output.contains("future"));
-        assert!(completed_update(Some(&[])).unwrap().contains("Sin nuevas sintaxis"));
+        assert!(!output.contains("fake"));
+        assert!(completed_update(Some(&CommandChanges::default())).unwrap().contains("Sin cambios registrados"));
         assert!(completed_update(None).unwrap().contains("No se pudo comparar"));
-        let many = (0..30).map(|n| format!("example{n}")).collect::<Vec<_>>();
-        assert!(completed_update(Some(&many)).unwrap().contains("14 más"));
+        let many = CommandChanges { expanded: (0..30).map(|n| format!("`=/>status option{n}`")).collect(), ..Default::default() };
+        assert!(completed_update(Some(&many)).unwrap().contains("25 más"));
     }
 
     #[test]

@@ -678,7 +678,7 @@ fn git_report(root: &std::path::Path, args: &[&str]) -> Result<String> {
 // Compare committed descriptors, not commit subjects or the mutable worktree.
 // Run only after a verified activation; failure to read the catalog never
 // changes the maintenance result or the authenticated connection.
-fn revision_command_catalog(root: &std::path::Path, revision: &str) -> Result<std::collections::BTreeSet<String>> {
+fn revision_command_catalog(root: &std::path::Path, revision: &str) -> Result<maintenance_report::CommandCatalog> {
     if !valid_revision(revision) {
         bail!("Invalid catalog revision");
     }
@@ -697,10 +697,17 @@ fn revision_command_catalog(root: &std::path::Path, revision: &str) -> Result<st
     if usages.is_empty() {
         bail!("Catalog has no implemented usages");
     }
-    Ok(usages)
+    let optional_source = |path: &str| -> Result<String> {
+        let found = git_report(root, &["ls-tree", "--name-only", revision, "--", path])?;
+        if found.trim() != path { return Ok(String::new()); }
+        git_report(root, &["--no-pager", "show", "--no-ext-diff", "--no-textconv", &format!("{revision}:{path}")])
+    };
+    let aliases = maintenance_report::declared_aliases(&optional_source("providers/baileys-rust/src/command_grammar.rs")?);
+    let behavior = maintenance_report::behavior_notes(&optional_source("docs/COMMAND_BEHAVIOR.tsv")?);
+    Ok(maintenance_report::CommandCatalog { usages, aliases, behavior })
 }
 
-fn new_revision_commands(root: &std::path::Path, previous: &str, active: &str) -> Result<Vec<String>> {
+fn new_revision_commands(root: &std::path::Path, previous: &str, active: &str) -> Result<maintenance_report::CommandChanges> {
     if !root.is_absolute() || std::fs::canonicalize(root)? != root
         || !valid_revision(previous) || !valid_revision(active) || previous == active
         || !fixed_command("git", root).args(["merge-base", "--is-ancestor", previous, active]).status()?.success() {
@@ -708,7 +715,7 @@ fn new_revision_commands(root: &std::path::Path, previous: &str, active: &str) -
     }
     let before = revision_command_catalog(root, previous)?;
     let after = revision_command_catalog(root, active)?;
-    Ok(after.difference(&before).cloned().collect())
+    Ok(maintenance_report::compare_commands(&before, &after))
 }
 
 #[derive(Debug)]
@@ -1133,7 +1140,7 @@ async fn report_restart(messages: &MessagesSocket, config: &Config) -> Result<()
                     }
                     None => None,
                 };
-                maintenance_report::completed_update(commands.as_deref())
+                maintenance_report::completed_update(commands.as_ref())
             } else {
                 maintenance_report::styled(title, confirmation, false)
             };

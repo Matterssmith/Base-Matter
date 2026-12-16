@@ -1,0 +1,4 @@
+status	Disponible en chat apagado; chat y full conservan el informe general.
+bot on	En grupo requiere responder a un mensaje del socket y permiso de administrador o dueño.
+bot off	Control del grupo por reacción, sin respuesta textual; destino inválido permanece silencioso si está apagado.
+update	El informe posterior a la activación distingue comandos nuevos, opciones, alias, comportamiento y retiradas.

@@ -5,8 +5,8 @@ use crate::menu::CommandSpec;
 
 pub const COMMAND: CommandSpec = CommandSpec {
     name: "bot",
-    es: "Consultar o configurar el bot según su ámbito",
-    en: "Inspect or configure bot state per scope",
+    es: "Consultar o configurar el bot según su ámbito; en grupos, cita un mensaje del socket para on/off/inherit",
+    en: "Inspect or configure bot state per scope; in groups, reply to a socket message for on/off/inherit",
     usages: &[
         "bot",
         "bot --mod",
