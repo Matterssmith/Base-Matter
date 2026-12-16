@@ -301,56 +301,76 @@ pub fn compare_commands(before: &CommandCatalog, after: &CommandCatalog) -> Comm
     changes
 }
 
+/// Format a command change as an atomic mobile-friendly entry. Each alias
+/// occupies two physical lines; a behavior note starts below its command.
+/// Native WhatsApp text only: do not require Rich/HTML support.
+fn update_entry(entry: &str, kind: &str) -> String {
+    if kind == "alias" {
+        if let Some((alias, canonical)) = entry.split_once(" → ") {
+            return format!("│ {alias}\n│ → {canonical}\n");
+        }
+    } else if kind == "behavior" {
+        if let Some((command, detail)) = entry.split_once("`: ") {
+            let mut output = format!("│ {command}`\n");
+            // Short physical lines keep the detail aligned even on narrow
+            // clients. Break at words; never split UTF-8 or command tokens.
+            let mut line = String::new();
+            for word in detail.split_whitespace() {
+                if !line.is_empty() && line.chars().count() + 1 + word.chars().count() > 32 {
+                    output.push_str(&format!("│ {line}\n"));
+                    line.clear();
+                }
+                if !line.is_empty() { line.push(' '); }
+                line.push_str(word);
+            }
+            if !line.is_empty() { output.push_str(&format!("│ {line}\n")); }
+            return output;
+        }
+    }
+    format!("│ {entry}\n")
+}
+
 /// The second, post-reconnect message is independent of the live Update report.
 /// Only the caller's verified restart branch may invoke this renderer.
 pub fn completed_update(commands: Option<&CommandChanges>) -> Result<String> {
-    let mut rows = vec![
-        ReportRow::line("Estado: ✅ *Actualización completada*"),
-        ReportRow::line("Bot: _Reiniciado y conectado_"),
-        ReportRow::line("Cambios: aplicados"),
-    ];
-    let mut groups: Vec<(&str, Vec<String>)> = Vec::new();
+    let mut output = format!("{} 𝗥𝗲𝘀𝘁𝗮𝗿𝘁\n│ _Informe de actualización_\n│\n│ *Estado*\n│ ✅ *Actualización completada*\n│ Bot: _Reiniciado y conectado_\n│ Cambios: aplicados\n", classic_template::expand("{{CLASSIC_HEADER}}"));
     match commands {
         Some(changes) => {
-            for (title, entries) in [
-                ("*Comandos nuevos*", &changes.new),
-                ("*Comandos ampliados*", &changes.expanded),
-                ("*Alias nuevos o modificados*", &changes.aliases),
-                ("*Comportamiento modificado*", &changes.modified),
-                ("*Opciones retiradas*", &changes.removed),
-            ] {
+            let groups = [
+                ("Comandos nuevos", "command", &changes.new),
+                ("Comandos ampliados", "command", &changes.expanded),
+                ("Alias nuevos o modificados", "alias", &changes.aliases),
+                ("Comportamiento modificado", "behavior", &changes.modified),
+                ("Opciones retiradas", "command", &changes.removed),
+            ];
+            let mut any = false;
+            for (title, kind, entries) in groups {
                 if entries.is_empty() { continue; }
-                let mut visible: Vec<_> = entries.iter().take(5).cloned().collect();
-                if entries.len() > 5 {
-                    visible.push(format!("_{} más en esta categoría; consulta =/>menu all._", entries.len() - 5));
+                any = true;
+                output.push_str(&format!("│\n│ *{title}*\n"));
+                let mut kept = 0;
+                for entry in entries.iter().take(5) {
+                    if entry.chars().any(char::is_control) { bail!("Invalid command report entry"); }
+                    let formatted = update_entry(entry, kind);
+                    // Reserve space for all remaining headings, omission
+                    // notices and the footer. Never cut a two-line alias.
+                    if output.len() + formatted.len() > 3000 { break; }
+                    output.push_str(&formatted);
+                    kept += 1;
                 }
-                groups.push((title, visible));
+                if kept < entries.len() {
+                    output.push_str(&format!("│ _{} más en esta categoría._\n", entries.len() - kept));
+                }
             }
-            if groups.is_empty() {
-                groups.push(("*Comandos*", vec!["_Sin cambios registrados en comandos._".into()]));
+            if !any {
+                output.push_str("│\n│ *Comandos*\n│ _Sin cambios registrados en comandos._\n");
             }
         }
-        None => groups.push(("*Comandos*", vec!["_No se pudo comparar el catálogo._".into()])),
+        None => output.push_str("│\n│ *Comandos*\n│ _No se pudo comparar el catálogo._\n"),
     }
-    // Keep all categories represented without exceeding the transport budget.
-    // Cap long lists by UTF-8 byte budget, retaining exact omission counts.
-    let mut budget = 2300usize;
-    for (title, entries) in &mut groups {
-        let total = entries.len();
-        let mut kept = 0;
-        for entry in entries.iter() {
-            let cost = entry.len() + 40;
-            if cost > budget { break; }
-            budget -= cost;
-            kept += 1;
-        }
-        if kept < total {
-            entries.truncate(kept);
-            entries.push(format!("_{} líneas más; consulta =/>menu all._", total - kept));
-        }
-        rows.push(ReportRow { text: title, children: entries.iter().map(String::as_str).collect() });
-    }
-    render_update_blocks(&[ReportBlock { title: "Restart", rows }], false)
+    output.push_str(&classic_template::expand("{{CLASSIC_CLOSE}}"));
+    if output.len() > 3800 { bail!("Maintenance report exceeds transport limit"); }
+    Ok(output)
 }
 
 /// The execution path, not the wording of a notice, decides which blocks exist.
@@ -670,6 +690,20 @@ mod tests {
         }
         assert!(!output.contains("future"));
         assert!(!output.contains("fake"));
+        assert!(output.contains("│ `=/>bot status`\n│ → `=/>status bot`"));
+        assert!(!output.contains("`=/>bot status` →"));
+        assert!(output.contains("│ `=/>bot on`\n│ Requiere cita del socket"));
+        assert!(!output.contains("│·♪·"));
+        assert!(output.ends_with(&classic_template::expand("{{CLASSIC_CLOSE}}")));
+        let dense = CommandChanges {
+            aliases: (0..100).map(|n| format!("`=/>alias{n}` → `=/>status bot`")).collect(),
+            modified: (0..100).map(|n| format!("`=/>status opt{n}`: {}", "Detalle de comportamiento. ".repeat(5))).collect(),
+            ..Default::default()
+        };
+        let compact = completed_update(Some(&dense)).unwrap();
+        assert!(compact.len() <= 3800);
+        assert!(compact.contains("95 más"));
+        assert!(!compact.lines().any(|line| line.contains("` → `")));
         assert!(completed_update(Some(&CommandChanges::default())).unwrap().contains("Sin cambios registrados"));
         assert!(completed_update(None).unwrap().contains("No se pudo comparar"));
         let many = CommandChanges { expanded: (0..30).map(|n| format!("`=/>status option{n}`")).collect(), ..Default::default() };
