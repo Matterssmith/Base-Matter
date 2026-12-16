@@ -1,3 +1,7 @@
+## 2026-12-15 — Variantes compactas de Matterbot
+
+El catálogo público de 32 miniaturas está en App-Matter alpha 6b45b23a. Diez variantes Global de 48 × 32 se asignan por familia y estado explícito de mantenimiento. El menú conserva 96 × 48. MATTER_WA_LINK_PREVIEW=1 activa las previsualizaciones experimentales en grupos, incluidas las ediciones existentes de Update; no cambia su política de ACK. Sin HTML, adjuntos ni descargas remotas. Por defecto desactivado hasta validación real. Pruebas de selección y tamaño añadidas; CI nuevo y WhatsApp pendientes. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
 ## 2026-12-15 — Matterbot Global: LinkPreview experimental
 
 Con MATTER_WA_LINK_PREVIEW=1 se añade una previsualización nativa compacta (JPEG local 96 × 48) del enlace público de App-Matter a respuestas textuales autorizadas de menú, ayuda, status y reportes de mantenimiento Update/Restart/Reload en grupos. Por defecto desactivado; sin HTML, descarga remota, adjuntos, cambio de sesión ni modificación del progreso/ACK de Update. Texto alternativo intacto cuando no procede. Pruebas unitarias añadidas; CI y render real pendientes. No desplegar hasta validar. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

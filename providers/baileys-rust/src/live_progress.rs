@@ -153,11 +153,21 @@ impl Notice {
 /// Update must never create a blank placeholder or a continuation during
 /// progress. Fresh text is reserved for the initial and terminal notices.
 pub async fn update_message(messages: &MessagesSocket, chat: &str, body: &str) -> Result<WaMessageKey> {
-    let sent = timeout(SEND_LIMIT, messages.send_message(chat, AnyMessageContent::Text(body.to_owned()),
-        MessageGenerationOptions::default())).await?.map_err(|_| anyhow!("SDK rejected Update message"))?;
+    let options = MessageGenerationOptions::default();
+    let content = crate::link_preview::presented_text(chat, "=/>update", body.to_owned(), &options);
+    let sent = timeout(SEND_LIMIT, messages.send_message(chat, content,
+        options)).await?.map_err(|_| anyhow!("SDK rejected Update message"))?;
     if !verified(&sent.key, chat) { bail!("Unverified Update message"); }
     crate::response_help::remember(chat, "=/>update", &sent);
     Ok(sent.key)
+}
+
+async fn edit_update_preview(
+    messages: &MessagesSocket, chat: &str, key: &WaMessageKey, body: &str,
+) -> Result<WaMessageKey> {
+    let options = MessageGenerationOptions::default();
+    let content = crate::link_preview::presented_text(chat, "=/>update", body.to_owned(), &options);
+    edit_content(messages, chat, key, content, options).await
 }
 
 const UPDATE_ACK_LIMIT: Duration = Duration::from_secs(5);
@@ -213,7 +223,7 @@ impl UpdateNotice {
 
     pub async fn publish_live_update(&mut self, messages: &MessagesSocket, chat: &str, body: &str) -> Result<()> {
         if !self.can_edit() { return Ok(()); }
-        match edit(messages, chat, &self.key, body.to_owned(), MessageGenerationOptions::default()).await {
+        match edit_update_preview(messages, chat, &self.key, body).await {
             Ok(wire) => {
                 let id = wire.id.ok_or_else(|| anyhow!("Missing Update edit key"))?;
                 self.state = UpdateEditState::Awaiting { id, since: Instant::now() };
@@ -231,7 +241,7 @@ impl UpdateNotice {
     /// caller can use it as the notification and avoid redundant messages.
     pub async fn terminal(&mut self, messages: &MessagesSocket, chat: &str, body: &str) -> Result<(WaMessageKey, bool)> {
         if self.can_edit() {
-            if let Ok(key) = edit(messages, chat, &self.key, body.to_owned(), MessageGenerationOptions::default()).await {
+            if let Ok(key) = edit_update_preview(messages, chat, &self.key, body).await {
                 return Ok((key, false));
             }
         }

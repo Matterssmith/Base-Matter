@@ -9,6 +9,64 @@ const URL: &str = "https://github.com/Matterssmith/App-Matter";
 const THUMBNAIL: &[u8] = include_bytes!("../rich/assets/matterbot/preview.jpg");
 const MAX_TEXT_BYTES: usize = 3800;
 
+type Thumbnail = (&'static [u8], u32, u32);
+const MAIN: Thumbnail = (THUMBNAIL, 96, 48);
+macro_rules! variant {
+    ($file:literal) => {
+        (include_bytes!(concat!("../rich/assets/matterbot/", $file, ".jpg")), 48, 32)
+    };
+}
+const GREETING: Thumbnail = variant!("expression-greeting");
+const TALKING: Thumbnail = variant!("expression-talking");
+const READING: Thumbnail = variant!("expression-reading");
+const WORKING: Thumbnail = variant!("expression-working");
+const FOCUS: Thumbnail = variant!("expression-focus");
+const EXCITED: Thumbnail = variant!("expression-excited");
+const PET_SLEEP: Thumbnail = variant!("pet-sleep");
+const PET_FOCUS: Thumbnail = variant!("pet-focus");
+const PET_WORKING: Thumbnail = variant!("pet-working");
+const PET_HAPPY: Thumbnail = variant!("pet-happy");
+
+/// Only recognize explicitly formatted system status rows, never commit
+/// summaries, arbitrary text arguments, or unverified progress estimates.
+fn state_rows(body: &str) -> impl Iterator<Item = &str> {
+    body.lines().filter_map(|line| {
+        let line = line.trim().strip_prefix("│·♪·╠[ ").unwrap_or(line.trim());
+        line.strip_prefix("Estado: ")
+    })
+}
+
+fn thumbnail(command: &str, body: &str) -> Thumbnail {
+    let family = command.split_whitespace().next().unwrap_or_default();
+    if matches!(family, "=/>update" | "=/>restart" | "=/>reload" | "=/>start" | "=/>stop") {
+        let has = |markers: &[&str]| state_rows(body).any(|state| markers.contains(&state));
+        if has(&["Fallido", "Bloqueado", "Interrumpido", "Reinicio sin confirmar", "Recarga sin confirmar"]) {
+            return PET_FOCUS;
+        }
+        if has(&["Completado", "Recargado", "✅ *Actualización completada*"]) {
+            return EXCITED;
+        }
+        if has(&["Sin actualizaciones"]) { return PET_HAPPY; }
+        if has(&["Detenido", "Desactivado"]) { return PET_SLEEP; }
+        if has(&["Actualizando", "Reiniciando", "Pendiente de verificación"]) {
+            return WORKING;
+        }
+    }
+    match family {
+        "=/>menu" | "=/>menú" => MAIN,
+        "=/>help" | "=/>h" | "=/>ayuda" => READING,
+        "=/>status" | "=/>estado" => FOCUS,
+        "=/>update" => WORKING,
+        "=/>restart" => PET_WORKING,
+        "=/>reload" => TALKING,
+        "=/>start" => GREETING,
+        "=/>stop" => PET_FOCUS,
+        "=/>bot" => TALKING,
+        "=/>credits" | "=/>creditos" | "=/>créditos" => GREETING,
+        _ => MAIN,
+    }
+}
+
 fn title(command: &str) -> Option<&'static str> {
     match command.split_whitespace().next()? {
         "=/>menu" | "=/>menú" => Some("Matterbot · Menú"),
@@ -17,6 +75,10 @@ fn title(command: &str) -> Option<&'static str> {
         "=/>update" => Some("Matterbot · Update"),
         "=/>restart" => Some("Matterbot · Restart"),
         "=/>reload" => Some("Matterbot · Reload"),
+        "=/>start" => Some("Matterbot · Start"),
+        "=/>stop" => Some("Matterbot · Stop"),
+        "=/>bot" => Some("Matterbot · Bot"),
+        "=/>credits" | "=/>creditos" | "=/>créditos" => Some("Matterbot · Créditos"),
         _ => None,
     }
 }
@@ -38,6 +100,7 @@ fn content(enabled: bool, chat: &str, command: &str, body: String,
     }
     // A genuine public Matter link, matched to visible text. No ad, forwarded
     // identity, remote fetch, media upload, rich wrapper, or user-supplied URL.
+    let (jpeg, width, height) = thumbnail(command, &body);
     let text = format!("{body}\n\n{URL}");
     AnyMessageContent::Raw(Message {
         extended_text_message: Some(ExtendedTextMessage {
@@ -46,9 +109,9 @@ fn content(enabled: bool, chat: &str, command: &str, body: String,
             title: title(command).map(str::to_owned),
             description: Some("Matter Ecosystem · Recursos oficiales".into()),
             preview_type: Some(extended_text_message::PreviewType::Image as i32),
-            jpeg_thumbnail: Some(THUMBNAIL.to_vec()),
-            thumbnail_width: Some(96),
-            thumbnail_height: Some(48),
+            jpeg_thumbnail: Some(jpeg.to_vec()),
+            thumbnail_width: Some(width),
+            thumbnail_height: Some(height),
             ..Default::default()
         }.into()),
         ..Default::default()
@@ -79,6 +142,30 @@ mod tests {
         assert_eq!(bytes.len(), 1178);
         assert!(bytes.starts_with(&[0xff, 0xd8]) && bytes.ends_with(&[0xff, 0xd9]));
         assert!(message.image_message.is_none() && message.view_once_message.is_none());
+    }
+
+    #[test]
+    fn variants_are_distinct_and_bound_to_command_or_confirmed_report() {
+        assert_eq!(thumbnail("=/>menu", ""), MAIN);
+        assert_eq!(thumbnail("=/>help", ""), READING);
+        assert_eq!(thumbnail("=/>status", ""), FOCUS);
+        assert_eq!(thumbnail("=/>update", "│·♪·╠[ Estado: Actualizando"), WORKING);
+        assert_eq!(thumbnail("=/>update", "│·♪·╠[ Estado: ✅ *Actualización completada*"), EXCITED);
+        assert_eq!(thumbnail("=/>update", "Estado: Completado\nEstado: Fallido"), PET_FOCUS);
+        assert_eq!(thumbnail("=/>update", "• abc Estado: Completado"), WORKING);
+        assert_eq!(thumbnail("=/>update", "Estado: Sin actualizaciones"), PET_HAPPY);
+        assert_eq!(thumbnail("=/>stop", "Estado: Detenido"), PET_SLEEP);
+        assert_eq!(thumbnail("=/>restart", ""), PET_WORKING);
+        assert_eq!(thumbnail("=/>reload", ""), TALKING);
+        assert_eq!(thumbnail("=/>start", ""), GREETING);
+        let all = [GREETING, TALKING, READING, WORKING, FOCUS, EXCITED,
+            PET_SLEEP, PET_FOCUS, PET_WORKING, PET_HAPPY];
+        for (i, &(bytes, w, h)) in all.iter().enumerate() {
+            assert_eq!((w, h), (48, 32));
+            assert!(bytes.starts_with(&[0xff, 0xd8]) && bytes.ends_with(&[0xff, 0xd9]));
+            assert!(bytes.len() < 1500);
+            assert!(all[..i].iter().all(|other| other.0 != bytes));
+        }
     }
 
     #[test]
