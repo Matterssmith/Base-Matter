@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - alpha
+      - test/matterbot-linkpreview
       - beta
       - stable
       - matter-beta

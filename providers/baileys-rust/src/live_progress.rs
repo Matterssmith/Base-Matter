@@ -18,6 +18,48 @@ pub fn verified(key: &WaMessageKey, chat: &str) -> bool {
             && !id.chars().any(char::is_control))
 }
 
+// Opt-in, isolated group probe; no network fetch or media-message upload.
+const PREVIEW_URL: &str = "https://github.com/Matterssmith/Base-Matter";
+const PREVIEW_BASE64: &str = include_str!("assets/matterbot-preview.b64");
+
+fn preview_jpeg() -> Option<Vec<u8>> {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    let bytes = STANDARD.decode(PREVIEW_BASE64.trim()).ok()?;
+    (bytes.len() == 1474 && bytes.starts_with(&[0xff, 0xd8])
+        && bytes.ends_with(&[0xff, 0xd9])).then_some(bytes)
+}
+
+fn preview_content(body: String, enabled: bool) -> AnyMessageContent {
+    // Scope the first experiment to a read-only Status report. Keep
+    // maintenance ACKs, code, credentials and all other commands untouched.
+    if !enabled || !body.starts_with("╭─ 💠 𝗦𝘁𝗮𝘁𝘂𝘀\n")
+        || body.len() + PREVIEW_URL.len() + 1 > 3800
+    {
+        return AnyMessageContent::Text(body);
+    }
+    let Some(jpeg) = preview_jpeg() else { return AnyMessageContent::Text(body); };
+    use baileys_rs::proto::{message::{extended_text_message, ExtendedTextMessage}, Message};
+    AnyMessageContent::Raw(Message {
+        extended_text_message: Some(ExtendedTextMessage {
+            text: Some(format!("{body}\n{PREVIEW_URL}")),
+            matched_text: Some(PREVIEW_URL.into()),
+            title: Some("Matterbot · Status".into()),
+            description: Some("Base-Matter".into()),
+            jpeg_thumbnail: Some(jpeg),
+            thumbnail_width: Some(240),
+            thumbnail_height: Some(40),
+            preview_type: Some(extended_text_message::PreviewType::Image as i32),
+            ..Default::default()
+        }.into()),
+        ..Default::default()
+    })
+}
+
+fn preview_enabled(chat: &str, options: &MessageGenerationOptions) -> bool {
+    !options.view_once && chat.ends_with("@g.us")
+        && std::env::var("MATTER_WA_LINK_PREVIEW_TEST_GROUP").is_ok_and(|group| group == chat)
+}
+
 async fn edit(
     messages: &MessagesSocket, chat: &str, key: &WaMessageKey, body: String,
     mut options: MessageGenerationOptions,
@@ -26,7 +68,7 @@ async fn edit(
     options.edit = Some(key.clone());
     options.message_id = None;
     let sent = timeout(SEND_LIMIT,
-        messages.send_message(chat, AnyMessageContent::Text(body), options)).await?
+        messages.send_message(chat, preview_content(body, preview_enabled(chat, &options)), options)).await?
         .map_err(|_| anyhow!("SDK rejected text edit"))?;
     if !verified(&sent.key, chat) { bail!("Unverified edit key"); }
     Ok(sent.key)
@@ -240,6 +282,21 @@ async fn wait_ack(events: &mut broadcast::Receiver<SocketEvent>, chat: &str, key
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn native_preview_is_opt_in_and_does_not_change_maintenance() {
+        let body = "╭─ 💠 𝗦𝘁𝗮𝘁𝘂𝘀\n│ Estado: activo".to_owned();
+        assert!(matches!(preview_content(body.clone(), false), AnyMessageContent::Text(text) if text == body));
+        let AnyMessageContent::Raw(message) = preview_content(body.clone(), true) else { panic!("missing native preview"); };
+        let ext = message.extended_text_message.unwrap();
+        assert_eq!(ext.text.as_deref(), Some(format!("{body}\n{PREVIEW_URL}").as_str()));
+        assert_eq!(ext.matched_text.as_deref(), Some(PREVIEW_URL));
+        assert_eq!((ext.thumbnail_width, ext.thumbnail_height), (Some(240), Some(40)));
+        assert_eq!(ext.jpeg_thumbnail, preview_jpeg());
+        assert!(preview_jpeg().is_some());
+        assert!(matches!(preview_content("╭─ 💠 𝗨𝗽𝗱𝗮𝘁𝗲\nEstado: Actualizando".into(), true), AnyMessageContent::Text(_)));
+        assert!(matches!(preview_content("╭─ 💠 𝗦𝘁𝗮𝘁𝘂𝘀\n".to_owned() + &"x".repeat(3800), true), AnyMessageContent::Text(_)));
+    }
+
     #[test]
     fn update_edit_gate_never_reopens_after_rejection_or_timeout() {
         let now = Instant::now();
