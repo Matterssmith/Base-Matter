@@ -403,7 +403,7 @@ fn update_entry(entry: &str, kind: &str) -> String {
 /// The second, post-reconnect message is independent of the live Update report.
 /// Only the caller's verified restart branch may invoke this renderer.
 pub fn completed_update(commands: Option<&CommandChanges>, files: Option<&FileChanges>) -> Result<String> {
-    let mut output = format!("{} 𝗥𝗲𝘀𝘁𝗮𝗿𝘁\n│·♪·╠[ Estado: ✅ *Actualización completada*\n│·♪·╠[ Bot: _Reiniciado y conectado_\n│·♪·╠[ Cambios: aplicados\n│ *📑 Informe de cambios*\n", classic_template::expand("{{CLASSIC_HEADER}}"));
+    let mut output = format!("{} 𝗥𝗲𝘀𝘁𝗮𝗿𝘁\n│·♪·╠[ Estado: ✅ *Actualización completada*\n│ Bot: _Reiniciado y conectado_\n│ Cambios: aplicados\n│\n│·♪·╠[ *📑 Informe de cambios*\n", classic_template::expand("{{CLASSIC_HEADER}}"));
     if let Some(files) = files {
         append_file_changes(&mut output, files);
     } else {
@@ -443,6 +443,7 @@ pub fn completed_update(commands: Option<&CommandChanges>, files: Option<&FileCh
         }
         None => output.push_str("│\n│ *Comandos*\n│ _No se pudo comparar el catálogo._\n"),
     }
+    output.push_str("│\n│·♪·╚[ *Matter Ecosystem*\n");
     output.push_str(&classic_template::expand("{{CLASSIC_CLOSE}}"));
     if output.len() > 3800 { bail!("Maintenance report exceeds transport limit"); }
     Ok(output)
@@ -585,9 +586,25 @@ pub fn update_message(
             if row.text.chars().any(char::is_control) || row.children.iter().any(|line| line.chars().any(char::is_control)) {
                 bail!("Invalid maintenance row");
             }
-            let prefix = if row_index + 1 == block.rows.len() { "│·♪·╚[ " } else { "│·♪·╠[ " };
-            // Keep the classic frame; the bar and long child rows use a
-            // shallow gutter so the percentage and command stay readable.
+            // Social Mati in native text: preserve the original musical
+            // anchors for status and sections, with a single-column gutter.
+            let heading = if row.text.starts_with("Versión:") && block.title == "Update" {
+                Some("🔖 *Revisión*")
+            } else if row.text.starts_with("Archivos modificados:") && !body.contains("*📦 Resumen de archivos*") {
+                Some("📦 *Resumen de archivos*")
+            } else if row.text.starts_with("Versión en ejecución:") && block.title == "Update" {
+                Some("⚙️ *Runtime*")
+            } else { None };
+            if let Some(heading) = heading {
+                output.push_str("│\n│·♪·╠[ ");
+                output.push_str(heading);
+                output.push('\n');
+            }
+            let section = !row.children.is_empty() || row.text.starts_with("*📦");
+            if section { output.push_str("│\n"); }
+            let prefix = if row_index + 1 == block.rows.len() { "│·♪·╚[ " }
+                else if row.text.starts_with("Estado:") || section { "│·♪·╠[ " }
+                else { "│ " };
             output.push_str(if row.text.starts_with('[') { "│ " } else { prefix });
             output.push_str(row.text);
             output.push('\n');
@@ -772,6 +789,10 @@ mod tests {
         assert!(start.ends_with("╰───────────⟨ 🌀"));
         assert!(start.contains("│·♪·╠[ Estado: Actualizando"));
         assert!(start.lines().any(|line| line == "│ [░░░░░] 0%"));
+        assert!(start.contains("│·♪·╠[ 🔖 *Revisión*"));
+        assert!(start.contains("│·♪·╠[ 📦 *Resumen de archivos*"));
+        assert!(start.contains("│·♪·╠[ ⚙️ *Runtime*"));
+        assert!(!start.contains("<html"));
         for premature in ["Reiniciando", "Código actualizado", "Completado", "Pruebas: OK"] {
             assert!(!start.contains(premature));
         }
@@ -803,6 +824,7 @@ mod tests {
         assert!(!output.contains("`=/>bot status` →"));
         assert!(output.contains("│ `=/>bot on`\n│ Requiere cita del socket"));
         assert!(output.contains("│·♪·╠[ Estado:"));
+        assert!(output.contains("│·♪·╚[ *Matter Ecosystem*"));
         assert!(output.ends_with(&classic_template::expand("{{CLASSIC_CLOSE}}")));
         let dense = CommandChanges {
             aliases: (0..100).map(|n| format!("`=/>alias{n}` → `=/>status bot`")).collect(),
