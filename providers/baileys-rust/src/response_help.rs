@@ -65,6 +65,10 @@ fn describe(text: &str) -> Option<HelpContext> {
         ["=/>update"] => ("=/>update", "Descarga y verifica una revisión de alpha. Con restart automático y una revisión pendiente, reinicia conservando la sesión; si falla, mantiene la versión activa."),
         ["=/>restart"] => ("=/>restart", "Reinicia el runtime y activa la revisión verificada preparada, conservando la sesión."),
         ["=/>reload"] => ("=/>reload", "Reconecta el socket actual sin activar un binario diferente."),
+        ["=/>status", "bot"] => ("=/>status", "Consulta la activación efectiva del bot en el chat, incluso cuando está apagado."),
+        ["=/>status", "server"] => ("=/>status", "Consulta el estado operativo local del runtime, sin inventario de procesos."),
+        ["=/>status", "vault"] => ("=/>status", "Consulta el estado de salud de Vault-Matter incluido en Status, sin credenciales."),
+        ["=/>status", "device"] => ("=/>status", "Consulta el dispositivo estimado del mensaje original o citado."),
         ["=/>status", "capture"] => ("=/>status", "Estado de Capture; diagnóstico detallado solo al Owner global verificado por privado."),
         ["=/>status" | "=/>estado", "--mod" | "mod" | "socket"] => ("=/>status", "Consulta el estado del socket actual, sujeto a permisos."),
         ["=/>status" | "=/>estado", "--global" | "global"] => ("=/>status", "Consulta el estado general disponible; no modifica la configuración."),
@@ -133,12 +137,6 @@ pub fn remember(chat: &str, text: &str, sent: &WaMessage) {
     let Some(id) = sent.key.id.as_deref().filter(|id| !id.is_empty() && id.len() <= 256 && !id.chars().any(char::is_control)) else { return; };
     let Some(help) = describe(text) else { return; };
     if let Ok(mut cache) = cache().lock() { cache.put(Instant::now(), chat, id, help); }
-}
-
-pub fn is_status_reply(message: &WaMessage, chat: &str) -> bool {
-    let Ok(Some((id, _))) = matter_baileys_rust::admission::status_quote(message, chat) else { return false; };
-    cache().lock().ok().and_then(|mut cache| cache.get(Instant::now(), chat, &id))
-        .is_some_and(|help| matches!(help.command.as_str(), "=/>status" | "=/>estado" | "=/>status chat" | "=/>estado chat"))
 }
 
 pub fn lookup(message: &WaMessage, text: &str, chat: &str) -> Option<HelpContext> {

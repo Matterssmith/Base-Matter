@@ -735,7 +735,8 @@ impl WhatsAppControlBridge {
                     "admin-reply" => (text, true, true),
                     "admin-help" => (text, false, true),
                     "reply" => (text, true, false),
-                    "status-invalid" | "status-owner" | "status-admin" | "status-member" | "status-unverified" => {
+                    "status-invalid" | "status-owner" | "status-admin" | "status-member"
+                    | "status-unverified" => {
                         status_control = Some(kind);
                         (text, kind != "status-invalid", kind == "status-admin")
                     }
@@ -754,7 +755,8 @@ impl WhatsAppControlBridge {
             ["=/>bot", "inherit" | "heredar"] => Some(None),
             _ => None,
         };
-        if (target || admin_attested || status_control.is_some()) && (!valid_group_jid(&frame.chat_jid) || group_bot.is_none())
+        if (target || admin_attested || status_control.is_some())
+            && (!valid_group_jid(&frame.chat_jid) || group_bot.is_none())
         {
             bail!("Invalid group bot attestation");
         }
@@ -771,21 +773,34 @@ impl WhatsAppControlBridge {
                 frame.actor_id.as_str()
             };
             if let Some(kind) = status_control {
-                let warning = || WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension {
-                    command: "bot".into(),
-                    output: "MATTER_GROUP_BOT_WARNING_V1".into(),
-                });
+                let warning = || {
+                    WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension {
+                        command: "bot".into(),
+                        output: "MATTER_GROUP_BOT_WARNING_V1".into(),
+                    })
+                };
                 if kind == "status-invalid" {
                     return if self.control.chat_command_allowed(
-                        &self.config.socket_id, Some(&frame.chat_jid), "group", group_bot_text,
-                    )? { Ok(warning()) } else { Ok(WhatsAppBridgeOutcome::Dispatched(DispatchResult::Inactive)) };
+                        &self.config.socket_id,
+                        Some(&frame.chat_jid),
+                        "group",
+                        group_bot_text,
+                    )? {
+                        Ok(warning())
+                    } else {
+                        Ok(WhatsAppBridgeOutcome::Dispatched(DispatchResult::Inactive))
+                    };
                 }
-                if kind == "status-unverified" { return Ok(warning()); }
+                if kind == "status-unverified" {
+                    return Ok(warning());
+                }
                 if !(kind == "status-owner" && is_owner || kind == "status-admin" && !is_owner) {
-                    return Ok(WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension {
-                        command: "bot".into(),
-                        output: "MATTER_GROUP_BOT_DENIED_V1".into(),
-                    }));
+                    return Ok(WhatsAppBridgeOutcome::Dispatched(
+                        DispatchResult::Extension {
+                            command: "bot".into(),
+                            output: "MATTER_GROUP_BOT_DENIED_V1".into(),
+                        },
+                    ));
                 }
             }
             if !(is_owner

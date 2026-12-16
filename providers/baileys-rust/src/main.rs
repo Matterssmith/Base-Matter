@@ -1245,6 +1245,7 @@ async fn handle(
     let Some(raw_text) = message_text(&message) else {
         return Ok(());
     };
+    let raw_text = matter_baileys_rust::command_grammar::normalize(raw_text);
     let suspended = normal && runtime_pause::paused(&config.session_db);
     let paused_status = suspended && runtime_pause::status_request(raw_text);
     let direct_power = if normal { runtime_pause::direct_action(raw_text) } else { None };
@@ -1416,14 +1417,14 @@ async fn handle(
         frame.text = resolved.clone();
         frame.signature = matter_baileys_rust::control::sign_frame(&frame, &config.bridge_key)?;
     }
-    // Group power is reaction-only, scoped to a real local Status reply.
+    // Group power is reaction-only, scoped to a quoted message of this socket.
     let group_power = normal && chat.ends_with("@g.us")
         && matter_baileys_rust::admission::group_bot_command(text);
     if group_power {
         let target = matter_baileys_rust::admission::group_bot_reply_target(
             &message, &chat, &pn, lid.as_deref()
         );
-        let valid = target == Some(true) && response_help::is_status_reply(&message, &chat);
+        let valid = target == Some(true);
         let kind = if !valid {
             "status-invalid"
         } else if frame.from_me {
@@ -1659,7 +1660,17 @@ async fn handle(
                 let commands = if suspended { "Suspendidos globalmente" } else { "Según política del chat y rango" };
                 let capture = capture::status_report(config, global_owner, suspended);
                 let details = format!("Runtime global: {runtime}\nComandos: {commands}\nConexión WhatsApp: activa\nConsulta: {status_subject}\nDevice (estimado por formato): {status_device}\n{capture}");
-                ControlAck::AppliedWithMessage(status_report::render(&body, &details))
+                let report = match text {
+                    "=/>status server" => format!("Status · Runtime\nRuntime global: {runtime}\nComandos: {commands}\nConexión WhatsApp: activa"),
+                    "=/>status device" => format!("Status · Device\nConsulta: {status_subject}\nDevice (estimado por formato): {status_device}"),
+                    "=/>status vault" => {
+                        let health = body.lines().find_map(|line| line.split_once("Vault-Matter:").map(|(_, value)| value.trim()))
+                            .unwrap_or("No verificado");
+                        format!("Status · Vault-Matter\nVault-Matter: {health}")
+                    }
+                    _ => status_report::render(&body, &details),
+                };
+                ControlAck::AppliedWithMessage(report)
             }
             other => other,
         }

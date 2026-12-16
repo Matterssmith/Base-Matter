@@ -4,6 +4,7 @@
 #[path = "../../common/control.rs"]
 pub mod control;
 pub mod admission;
+pub mod command_grammar;
 pub mod ipc;
 pub mod ping;
 #[cfg(feature = "code-enrollment")]

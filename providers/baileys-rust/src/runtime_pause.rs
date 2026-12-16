@@ -14,7 +14,7 @@ pub fn bare_status_request(text: &str) -> bool {
 
 pub fn status_request(text: &str) -> bool {
     matches!(text.split_whitespace().collect::<Vec<_>>().as_slice(),
-        ["=/>status" | "=/>estado"] | ["=/>status", "capture"] | ["=/>status" | "=/>estado", "chat" | "socket" | "global" | "mod" | "--global" | "--mod"])
+        ["=/>status" | "=/>estado"] | ["=/>status", "capture" | "bot" | "server" | "vault" | "device"] | ["=/>status" | "=/>estado", "chat" | "socket" | "global" | "mod" | "--global" | "--mod"])
 }
 
 pub fn allows_command(text: &str) -> bool {

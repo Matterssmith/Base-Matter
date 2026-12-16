@@ -828,25 +828,53 @@ fn verified_group_admin_can_toggle_only_its_group_while_socket_is_powered() {
 fn status_bound_group_power_is_silent_when_off_and_never_mutates_invalid_targets() {
     let (bridge, activation) = fixture();
     let group = "120363777@g.us";
-    activation.set_live_bot_policy("socket-1", "owner", None, Some(true)).unwrap();
-    let mut request = frame("status-invalid-off", "\u{001f}matter-group-bot:status-invalid:=/>bot on");
+    activation
+        .set_live_bot_policy("socket-1", "owner", None, Some(true))
+        .unwrap();
+    let mut request = frame(
+        "status-invalid-off",
+        "\u{001f}matter-group-bot:status-invalid:=/>bot on",
+    );
     request.chat_jid = group.into();
     sign(&mut request, &SECRET);
-    assert_eq!(bridge.ingest(&request).unwrap(), WhatsAppBridgeOutcome::Dispatched(DispatchResult::Inactive));
+    assert_eq!(
+        bridge.ingest(&request).unwrap(),
+        WhatsAppBridgeOutcome::Dispatched(DispatchResult::Inactive)
+    );
     request.message_id = "status-owner-enable".into();
     request.text = "\u{001f}matter-group-bot:status-owner:=/>bot on".into();
     sign(&mut request, &SECRET);
-    assert!(matches!(bridge.ingest(&request).unwrap(), WhatsAppBridgeOutcome::Dispatched(DispatchResult::BotPolicyChanged { policy: Some(true), .. })));
+    assert!(matches!(
+        bridge.ingest(&request).unwrap(),
+        WhatsAppBridgeOutcome::Dispatched(DispatchResult::BotPolicyChanged {
+            policy: Some(true),
+            ..
+        })
+    ));
     request.message_id = "status-invalid-on".into();
     request.text = "\u{001f}matter-group-bot:status-invalid:=/>bot off".into();
     sign(&mut request, &SECRET);
-    assert!(matches!(bridge.ingest(&request).unwrap(), WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension { output, .. }) if output == "MATTER_GROUP_BOT_WARNING_V1"));
-    assert!(activation.resolve("socket-1", Some(group), None).unwrap().enabled);
+    assert!(
+        matches!(bridge.ingest(&request).unwrap(), WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension { output, .. }) if output == "MATTER_GROUP_BOT_WARNING_V1")
+    );
+    assert!(
+        activation
+            .resolve("socket-1", Some(group), None)
+            .unwrap()
+            .enabled
+    );
     request.message_id = "status-member-denied".into();
     request.text = "\u{001f}matter-group-bot:status-member:=/>bot off".into();
     request.from_me = false;
     request.actor_id = "987654321012346@lid".into();
     sign(&mut request, &SECRET);
-    assert!(matches!(bridge.ingest(&request).unwrap(), WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension { output, .. }) if output == "MATTER_GROUP_BOT_DENIED_V1"));
-    assert!(activation.resolve("socket-1", Some(group), None).unwrap().enabled);
+    assert!(
+        matches!(bridge.ingest(&request).unwrap(), WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension { output, .. }) if output == "MATTER_GROUP_BOT_DENIED_V1")
+    );
+    assert!(
+        activation
+            .resolve("socket-1", Some(group), None)
+            .unwrap()
+            .enabled
+    );
 }

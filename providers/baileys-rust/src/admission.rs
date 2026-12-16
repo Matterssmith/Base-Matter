@@ -190,6 +190,7 @@ pub fn execute_quote(message: &WaMessage, chat: &str) -> Result<String> {
         info.quoted_message.is_some() || info.stanza_id.is_some() || !info.mentioned_jid.is_empty()) {
         anyhow::bail!("El comando depende de otra cita o mención; ejecútalo directamente");
     }
+    let content = crate::command_grammar::normalize(content);
     validate_execute_command(content)?;
     Ok(content.to_owned())
 }
@@ -386,6 +387,7 @@ pub fn admit_effective_text(
         validate_execute_command(replay)?;
         replay
     } else if ui_probe_active { ui_probe_text(text).unwrap_or(text) } else { text };
+    let text = crate::command_grammar::normalize(text);
     // Broadcast Ping must originate in a fresh live group command. Other
     // all commands are reserved until their socket dispatch is implemented.
     let words: Vec<_> = text.split_whitespace().collect();
@@ -408,7 +410,11 @@ pub fn admit_effective_text(
     if rich_probe && (!is_group || replay.is_some() || is_offline) {
         return Ok(None);
     }
-    let text = if rich_probe {
+    let text = if matches!(text, "=/>status server" | "=/>status vault" | "=/>status device") {
+        "=/>status"
+    } else if text == "=/>status bot" {
+        "=/>status chat"
+    } else if rich_probe {
         "=/>test html"
     } else if full_menus_request(text) {
         "=/>menu buttons"
