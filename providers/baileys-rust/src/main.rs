@@ -1924,7 +1924,7 @@ async fn handle(
         let mut report = Vec::new();
         let mut failed = false;
         let classic = response_help::send(&trace, &chat, text, "MENU CLASSIC", Duration::from_secs(5),
-            messages.send_message(&chat, AnyMessageContent::Text(body.clone()), quote_options())).await;
+            live_progress::send_presented_text(messages, &chat, body.clone(), quote_options(), text)).await;
         if matches!(classic, Ok(Ok(_))) {
             report.push("Classic: envío aceptado por SDK");
         } else {
@@ -1984,7 +1984,7 @@ async fn handle(
         report.push(&buttons_report);
         let summary = format!("Menús disponibles\n{}\nConfiguración predeterminada: sin cambios.", report.join("\n"));
         response_help::send(&trace, &chat, text, "TEXTO", Duration::from_secs(5),
-            messages.send_message(&chat, AnyMessageContent::Text(summary), quote_options())).await?
+            live_progress::send_presented_text(messages, &chat, summary, quote_options(), text)).await?
             .map_err(|_| anyhow!("Full menus summary rejected"))?;
         buttons_sent = accepted_cards > 0;
         return Ok(if failed { AlertKind::Error } else if html { AlertKind::HtmlUnverified } else { AlertKind::Success });
@@ -1992,8 +1992,9 @@ async fn handle(
 
     if let Some(context) = contextual_help {
         let report = context.render(&body);
-        response_help::send(&trace, &chat, text, "TEXTO", Duration::from_secs(20), send_text(messages, &chat,
-            AnyMessageContent::Text(report), MessageGenerationOptions::default())).await?.map_err(|_| anyhow!("Contextual help send rejected"))?;
+        response_help::send(&trace, &chat, text, "TEXTO", Duration::from_secs(20),
+            live_progress::send_presented_text(messages, &chat, report, MessageGenerationOptions::default(), text))
+            .await?.map_err(|_| anyhow!("Contextual help send rejected"))?;
         return Ok(AlertKind::Success);
     }
 

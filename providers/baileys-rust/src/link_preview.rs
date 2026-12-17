@@ -68,7 +68,8 @@ fn thumbnail(command: &str, body: &str) -> Thumbnail {
 }
 
 fn title(command: &str) -> Option<&'static str> {
-    match command.split_whitespace().next()? {
+    let family = command.split_whitespace().next()?;
+    match family {
         "=/>menu" | "=/>menú" => Some("Matterbot · Menú"),
         "=/>help" | "=/>h" | "=/>ayuda" => Some("Matterbot · Ayuda"),
         "=/>status" | "=/>estado" => Some("Matterbot · Estado"),
@@ -79,6 +80,15 @@ fn title(command: &str) -> Option<&'static str> {
         "=/>stop" => Some("Matterbot · Stop"),
         "=/>bot" => Some("Matterbot · Bot"),
         "=/>credits" | "=/>creditos" | "=/>créditos" => Some("Matterbot · Créditos"),
+        // Sensitive, diagnostic, identity, and arbitrary execution replies
+        // never receive a public preview, even if routed through a text sender.
+        "=/>eval" | "=/>exec" | "=/>vault" | "=/>capture" | "=/>codex"
+        | "=/>test" | "=/>ping" | "=/>all" | "=/>set" | "=/>anti"
+        | "=/>link" | "=/>download" | "=/>reload-session" => None,
+        family if family.starts_with("=/>")
+            && family.len() <= 40
+            && family[3..].bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') =>
+                Some("Matterbot · Respuesta"),
         _ => None,
     }
 }
@@ -118,15 +128,40 @@ fn content(enabled: bool, chat: &str, command: &str, body: String,
     })
 }
 
+fn enabled_from_env(value: Option<&str>) -> bool {
+    !matches!(value, Some("0" | "off" | "false" | "disabled"))
+}
+
 pub fn presented_text(chat: &str, command: &str, body: String,
                       options: &MessageGenerationOptions) -> AnyMessageContent {
-    let enabled = matches!(std::env::var("MATTER_WA_LINK_PREVIEW").as_deref(), Ok("1"));
+    let enabled = enabled_from_env(std::env::var("MATTER_WA_LINK_PREVIEW").ok().as_deref());
     content(enabled, chat, command, body, options)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn preview_is_enabled_by_default_with_an_explicit_kill_switch() {
+        assert!(enabled_from_env(None));
+        assert!(enabled_from_env(Some("1")));
+        assert!(enabled_from_env(Some("true")));
+        assert!(!enabled_from_env(Some("0")));
+        assert!(!enabled_from_env(Some("off")));
+        assert!(!enabled_from_env(Some("false")));
+        assert!(!enabled_from_env(Some("disabled")));
+    }
+
+    #[test]
+    fn generic_safe_commands_get_a_preview_but_sensitive_families_do_not() {
+        assert_eq!(title("=/>profile"), Some("Matterbot · Respuesta"));
+        assert_eq!(title("=/>group"), Some("Matterbot · Respuesta"));
+        for command in ["=/>eval", "=/>exec", "=/>vault", "=/>capture",
+            "=/>codex", "=/>test", "=/>ping", "=/>all", "=/>set", "=/>anti"] {
+            assert_eq!(title(command), None);
+        }
+    }
+
     #[test]
     fn compact_preview_uses_actual_link_and_embedded_jpeg() {
         let opts = MessageGenerationOptions::default();
