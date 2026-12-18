@@ -245,7 +245,7 @@ pub fn navigation_cards(body: &str, mode: &str, items: &[MenuItem]) -> Result<Ve
         bail!("Invalid native menu descriptor");
     }
 
-    if mode == "buttons" {
+    if mode == "buttons" && !items.is_empty() {
         let buttons = items.iter().map(|item| NativeButtonInput::QuickReply {
             display_text: item.title.clone(),
             id: item.id.clone(),
@@ -253,6 +253,8 @@ pub fn navigation_cards(body: &str, mode: &str, items: &[MenuItem]) -> Result<Ve
         return Ok(vec![card(body.to_owned(), buttons)]);
     }
 
+    // Empty descriptors are used by the compatibility selector probe. Keep
+    // that envelope intact while production menus carry all category actions.
     let current = if mode == "matter" { "classic" } else { mode };
     let rows: Vec<_> = [
         ("classic", "Menu Classic", "matter.read.menu.classic"),

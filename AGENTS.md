@@ -2371,3 +2371,8 @@ Se elimina el troceado de categorías en tarjetas de tres acciones. `navigation_
 ## 2026-12-18 — Fixture de menú de 21 categorías
 
 Se ajusta la regresión de menú único para usar los 21 identificadores canónicos distintos del catálogo (sin duplicar IDs de paginación). La prueba valida el número de acciones serializadas sin alterar el enrutamiento de producción. CI pendiente; no hay confirmación visual de dispositivo.
+
+
+## 2026-12-18 — Compatibilidad del selector tras menú único
+
+Se corrige el caso de lista vacía usado por el selector/probe de compatibilidad: el modo `buttons` solo genera acciones quick-reply cuando recibe categorías; con lista vacía conserva el sobre NativeFlow de selector que espera la prueba heredada. La ruta de producción con categorías mantiene un único mensaje con todas las acciones. CI/Release deben repetirse sobre este commit; WhatsApp real continúa sin validar. No ejecutar HTML tests ni `=/>update` hasta aprobar ambos workflows.
