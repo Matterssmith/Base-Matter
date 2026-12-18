@@ -18,7 +18,6 @@ const MAIN: Thumbnail = preview_image!("changelog");
 const STATUS: Thumbnail = preview_image!("status");
 const UPDATE: Thumbnail = preview_image!("update");
 const RESTART: Thumbnail = preview_image!("restart");
-const VAULT: Thumbnail = preview_image!("vault");
 
 /// Only recognize explicitly formatted system status rows, never commit
 /// summaries, arbitrary text arguments, or unverified progress estimates.
@@ -47,7 +46,7 @@ fn thumbnail(command: &str, body: &str) -> Thumbnail {
     }
     match family {
         "=/>menu" | "=/>menú" => MAIN,
-        "=/>help" | "=/>h" | "=/>ayuda" => READING,
+        "=/>help" | "=/>h" | "=/>ayuda" => MAIN,
         "=/>status" | "=/>estado" => STATUS,
         "=/>update" => UPDATE,
         "=/>restart" => RESTART,
@@ -184,7 +183,7 @@ mod tests {
         assert_eq!(thumbnail("=/>reload", ""), RESTART);
         assert_eq!(thumbnail("=/>start", ""), RESTART);
         assert_eq!(thumbnail("=/>stop", ""), RESTART);
-        let all = [MAIN, STATUS, UPDATE, RESTART, VAULT];
+        let all = [MAIN, STATUS, UPDATE, RESTART];
         for (i, &(bytes, width, height)) in all.iter().enumerate() {
             assert_eq!((width, height), (144, 32));
             assert!(bytes.starts_with(&[0xff, 0xd8]) && bytes.ends_with(&[0xff, 0xd9]));
