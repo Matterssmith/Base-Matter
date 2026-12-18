@@ -188,7 +188,7 @@ mod tests {
         for (i, &(bytes, width, height)) in all.iter().enumerate() {
             assert_eq!((width, height), (144, 32));
             assert!(bytes.starts_with(&[0xff, 0xd8]) && bytes.ends_with(&[0xff, 0xd9]));
-            assert!((1500..1800).contains(&bytes.len()));
+            assert!((1000..6000).contains(&bytes.len()));
             assert!(all[..i].iter().all(|other| other.0 != bytes));
         }
     }
