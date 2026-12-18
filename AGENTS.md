@@ -2357,3 +2357,8 @@ Se distinguen pruebas generales, Alpha y Beta como badges acumulables, incluso d
 El catálogo especial anuncia founder honorífico mediante badge:founder y unbadge:founder sobre participante verificado, tras revisión de evidencia de fundación por Owner global. No se asigna por antigüedad, dinero o pertenencia a grupos, no concede XP ni autoridad. Se añade regresión de catálogo y separación de roles. Revisión de código d384693; requiere Vault d187820 o compatible. CI anterior b3f0596 aprobado en ambos workflows; CI nuevo pendiente. No desplegar.
 
 Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+
+## 2026-12-17 — Registro de continuidad: LinkPreview seguro
+
+Se registra la implementación presente en providers/baileys-rust/src/link_preview.rs: LinkPreview está activo por defecto con interruptor MATTER_WA_LINK_PREVIEW=0/off/false/disabled; usa el enlace público de App-Matter y cuatro miniaturas JPEG locales de 144 × 32 (menú/ayuda, estado, actualización y reinicio/recarga/arranque/parada). Las pruebas cubren activación, exclusiones, dimensiones, marcadores JPEG y selección por comando/estado confirmado. La miniatura vault.jpg existe en assets, pero no se enruta: Vault y otras respuestas sensibles permanecen excluidas. El intento CI del commit 8b68f9be ejecutó correctamente pruebas, doc-tests, Clippy y verificaciones del proveedor/adaptador/Windows; el job principal falló únicamente en la auditoría que exige modificar estos cuatro documentos en cada commit. Este commit corrige ese requisito documental; el CI del nuevo SHA queda pendiente. No se ejecutaron pruebas HTML, no se verificó renderizado real en WhatsApp y no se desplegó ni se habilitó =/>update en producción.
