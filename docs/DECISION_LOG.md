@@ -1727,3 +1727,8 @@ Se registra la implementación presente en providers/baileys-rust/src/link_previ
 ## 2026-12-18 — Menú Buttons en un único mensaje
 
 Se elimina el troceado de categorías en tarjetas de tres acciones. `navigation_cards(..., "buttons", ...)` construye una sola tarjeta NativeFlow y adjunta todos los descriptores de categoría autorizados como acciones del mismo mensaje; el emisor recibe una única tarjeta y conserva el mapeo allowlist de IDs, validación de selección y autorización existente. Se añade regresión que exige una tarjeta y verifica la inclusión de 21 acciones en el payload serializado. El cambio no altera el catálogo, los permisos ni el transporte HTML. La serialización offline no prueba que WhatsApp acepte o dibuje las 21 acciones en todos los clientes; requiere CI y prueba real de dispositivo. No ejecutar pruebas HTML, no desplegar y no usar `=/>update` hasta cerrar CI, Release y validación del cliente.
+
+
+## 2026-12-18 — Fixture de menú de 21 categorías
+
+Se ajusta la regresión de menú único para usar los 21 identificadores canónicos distintos del catálogo (sin duplicar IDs de paginación). La prueba valida el número de acciones serializadas sin alterar el enrutamiento de producción. CI pendiente; no hay confirmación visual de dispositivo.

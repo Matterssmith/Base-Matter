@@ -287,8 +287,17 @@ mod tests {
         assert_eq!(flow.buttons[0].name.as_deref(), Some("quick_reply"));
         let json: serde_json::Value = serde_json::from_str(flow.buttons[0].button_params_json.as_deref().unwrap()).unwrap();
         assert_eq!(json["id"], "matter.read.ping");
-        let all_items: Vec<_> = (0..21).map(|n| MenuItem {
-            id: if n == 0 { "matter.read.menu.ia".to_owned() } else { format!("matter.read.menu.page.{}", (n % 3) + 1) },
+        let category_ids = [
+            "matter.read.menu.ia", "matter.read.menu.anti", "matter.read.menu.all",
+            "matter.read.menu.config", "matter.read.menu.downloads", "matter.read.menu.economy",
+            "matter.read.menu.fun", "matter.read.menu.gacha", "matter.read.menu.games",
+            "matter.read.menu.group", "matter.read.menu.info", "matter.read.menu.links",
+            "matter.read.menu.main", "matter.read.menu.mode", "matter.read.menu.owner",
+            "matter.read.menu.profile", "matter.read.menu.reactions", "matter.read.menu.search",
+            "matter.read.menu.sockets", "matter.read.menu.system", "matter.read.menu.utils",
+        ];
+        let all_items: Vec<_> = category_ids.iter().enumerate().map(|(n, id)| MenuItem {
+            id: (*id).to_owned(),
             title: format!("Categoría {}", n + 1),
         }).collect();
         let all = navigation_cards("Menú completo", "buttons", &all_items).unwrap();
