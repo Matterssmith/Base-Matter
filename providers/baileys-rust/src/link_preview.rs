@@ -6,26 +6,19 @@ use baileys_rs::{
 };
 
 const URL: &str = "https://github.com/Matterssmith/App-Matter";
-const THUMBNAIL: &[u8] = include_bytes!("../rich/assets/matterbot/preview.jpg");
 const MAX_TEXT_BYTES: usize = 3800;
 
 type Thumbnail = (&'static [u8], u32, u32);
-const MAIN: Thumbnail = (THUMBNAIL, 96, 48);
-macro_rules! variant {
+macro_rules! preview_image {
     ($file:literal) => {
-        (include_bytes!(concat!("../rich/assets/matterbot/", $file, ".jpg")), 48, 32)
+        (include_bytes!(concat!("../rich/assets/matterbot/linkpreview/", $file, ".jpg")) as &'static [u8], 144, 32)
     };
 }
-const GREETING: Thumbnail = variant!("expression-greeting");
-const TALKING: Thumbnail = variant!("expression-talking");
-const READING: Thumbnail = variant!("expression-reading");
-const WORKING: Thumbnail = variant!("expression-working");
-const FOCUS: Thumbnail = variant!("expression-focus");
-const EXCITED: Thumbnail = variant!("expression-excited");
-const PET_SLEEP: Thumbnail = variant!("pet-sleep");
-const PET_FOCUS: Thumbnail = variant!("pet-focus");
-const PET_WORKING: Thumbnail = variant!("pet-working");
-const PET_HAPPY: Thumbnail = variant!("pet-happy");
+const MAIN: Thumbnail = preview_image!("changelog");
+const STATUS: Thumbnail = preview_image!("status");
+const UPDATE: Thumbnail = preview_image!("update");
+const RESTART: Thumbnail = preview_image!("restart");
+const VAULT: Thumbnail = preview_image!("vault");
 
 /// Only recognize explicitly formatted system status rows, never commit
 /// summaries, arbitrary text arguments, or unverified progress estimates.
@@ -41,28 +34,28 @@ fn thumbnail(command: &str, body: &str) -> Thumbnail {
     if matches!(family, "=/>update" | "=/>restart" | "=/>reload" | "=/>start" | "=/>stop") {
         let has = |markers: &[&str]| state_rows(body).any(|state| markers.contains(&state));
         if has(&["Fallido", "Bloqueado", "Interrumpido", "Reinicio sin confirmar", "Recarga sin confirmar"]) {
-            return PET_FOCUS;
+            return RESTART;
         }
         if has(&["Completado", "Recargado", "✅ *Actualización completada*"]) {
-            return EXCITED;
+            return UPDATE;
         }
-        if has(&["Sin actualizaciones"]) { return PET_HAPPY; }
-        if has(&["Detenido", "Desactivado"]) { return PET_SLEEP; }
+        if has(&["Sin actualizaciones"]) { return MAIN; }
+        if has(&["Detenido", "Desactivado"]) { return RESTART; }
         if has(&["Actualizando", "Reiniciando", "Pendiente de verificación"]) {
-            return WORKING;
+            return UPDATE;
         }
     }
     match family {
         "=/>menu" | "=/>menú" => MAIN,
         "=/>help" | "=/>h" | "=/>ayuda" => READING,
-        "=/>status" | "=/>estado" => FOCUS,
-        "=/>update" => WORKING,
-        "=/>restart" => PET_WORKING,
-        "=/>reload" => TALKING,
-        "=/>start" => GREETING,
-        "=/>stop" => PET_FOCUS,
-        "=/>bot" => TALKING,
-        "=/>credits" | "=/>creditos" | "=/>créditos" => GREETING,
+        "=/>status" | "=/>estado" => STATUS,
+        "=/>update" => UPDATE,
+        "=/>restart" => RESTART,
+        "=/>reload" => RESTART,
+        "=/>start" => RESTART,
+        "=/>stop" => RESTART,
+        "=/>bot" => MAIN,
+        "=/>credits" | "=/>creditos" | "=/>créditos" => MAIN,
         _ => MAIN,
     }
 }
@@ -171,34 +164,31 @@ mod tests {
         assert_eq!(ext.text.as_deref(), Some("Menú original\n\nhttps://github.com/Matterssmith/App-Matter"));
         assert_eq!(ext.matched_text.as_deref(), Some(URL));
         assert_eq!(ext.title.as_deref(), Some("Matterbot · Menú"));
-        assert_eq!(ext.thumbnail_width, Some(96));
-        assert_eq!(ext.thumbnail_height, Some(48));
+        assert_eq!(ext.thumbnail_width, Some(144));
+        assert_eq!(ext.thumbnail_height, Some(32));
         let bytes = ext.jpeg_thumbnail.as_deref().unwrap();
-        assert_eq!(bytes.len(), 1178);
+        assert_eq!(bytes.len(), MAIN.0.len());
         assert!(bytes.starts_with(&[0xff, 0xd8]) && bytes.ends_with(&[0xff, 0xd9]));
         assert!(message.image_message.is_none() && message.view_once_message.is_none());
     }
 
     #[test]
-    fn variants_are_distinct_and_bound_to_command_or_confirmed_report() {
+    fn official_compact_images_are_distinct_and_bound_to_command_or_confirmed_report() {
         assert_eq!(thumbnail("=/>menu", ""), MAIN);
-        assert_eq!(thumbnail("=/>help", ""), READING);
-        assert_eq!(thumbnail("=/>status", ""), FOCUS);
-        assert_eq!(thumbnail("=/>update", "│·♪·╠[ Estado: Actualizando"), WORKING);
-        assert_eq!(thumbnail("=/>update", "│·♪·╠[ Estado: ✅ *Actualización completada*"), EXCITED);
-        assert_eq!(thumbnail("=/>update", "Estado: Completado\nEstado: Fallido"), PET_FOCUS);
-        assert_eq!(thumbnail("=/>update", "• abc Estado: Completado"), WORKING);
-        assert_eq!(thumbnail("=/>update", "Estado: Sin actualizaciones"), PET_HAPPY);
-        assert_eq!(thumbnail("=/>stop", "Estado: Detenido"), PET_SLEEP);
-        assert_eq!(thumbnail("=/>restart", ""), PET_WORKING);
-        assert_eq!(thumbnail("=/>reload", ""), TALKING);
-        assert_eq!(thumbnail("=/>start", ""), GREETING);
-        let all = [GREETING, TALKING, READING, WORKING, FOCUS, EXCITED,
-            PET_SLEEP, PET_FOCUS, PET_WORKING, PET_HAPPY];
-        for (i, &(bytes, w, h)) in all.iter().enumerate() {
-            assert_eq!((w, h), (48, 32));
+        assert_eq!(thumbnail("=/>help", ""), MAIN);
+        assert_eq!(thumbnail("=/>status", ""), STATUS);
+        assert_eq!(thumbnail("=/>update", "Estado: Actualizando"), UPDATE);
+        assert_eq!(thumbnail("=/>update", "Estado: Completado"), UPDATE);
+        assert_eq!(thumbnail("=/>update", "Estado: Fallido"), RESTART);
+        assert_eq!(thumbnail("=/>restart", ""), RESTART);
+        assert_eq!(thumbnail("=/>reload", ""), RESTART);
+        assert_eq!(thumbnail("=/>start", ""), RESTART);
+        assert_eq!(thumbnail("=/>stop", ""), RESTART);
+        let all = [MAIN, STATUS, UPDATE, RESTART, VAULT];
+        for (i, &(bytes, width, height)) in all.iter().enumerate() {
+            assert_eq!((width, height), (144, 32));
             assert!(bytes.starts_with(&[0xff, 0xd8]) && bytes.ends_with(&[0xff, 0xd9]));
-            assert!(bytes.len() < 1500);
+            assert!((1500..1800).contains(&bytes.len()));
             assert!(all[..i].iter().all(|other| other.0 != bytes));
         }
     }
