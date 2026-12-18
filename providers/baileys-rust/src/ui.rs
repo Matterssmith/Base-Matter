@@ -229,8 +229,8 @@ pub fn legacy_row_probe() -> Message {
     }
 }
 
-/// One bounded card per three commands, then the format selector.
-/// Never send arbitrary IDs or URL/flow buttons from controller data.
+/// One native message containing every authorized category button.
+/// No chunking: all category actions travel in a single NativeFlow message.
 pub fn navigation_cards(body: &str, mode: &str, items: &[MenuItem]) -> Result<Vec<Message>> {
     if !safe_text(body, 3800) || items.len() > 21 || !matches!(mode, "classic" | "matter" | "buttons") {
         bail!("Invalid native menu");
@@ -244,16 +244,15 @@ pub fn navigation_cards(body: &str, mode: &str, items: &[MenuItem]) -> Result<Ve
     }) {
         bail!("Invalid native menu descriptor");
     }
-    let mut cards = Vec::new();
+
     if mode == "buttons" {
-        for chunk in items.chunks(3) {
-            let buttons = chunk.iter().map(|item| NativeButtonInput::QuickReply {
-                display_text: item.title.clone(),
-                id: item.id.clone(),
-            }).collect();
-            cards.push(card("Menu Buttons".to_owned(), buttons));
-        }
+        let buttons = items.iter().map(|item| NativeButtonInput::QuickReply {
+            display_text: item.title.clone(),
+            id: item.id.clone(),
+        }).collect();
+        return Ok(vec![card(body.to_owned(), buttons)]);
     }
+
     let current = if mode == "matter" { "classic" } else { mode };
     let rows: Vec<_> = [
         ("classic", "Menu Classic", "matter.read.menu.classic"),
@@ -262,16 +261,10 @@ pub fn navigation_cards(body: &str, mode: &str, items: &[MenuItem]) -> Result<Ve
     ].iter().filter(|(mode, _, _)| *mode != current)
         .map(|(_, title, id)| json!({"title": title, "id": id}))
         .collect();
-    let label = if mode == "buttons" && !items.is_empty() {
-        "Menu Buttons".to_owned()
-    } else {
-        body.to_owned()
-    };
-    cards.push(card(label, vec![NativeButtonInput::SingleSelect {
+    Ok(vec![card(body.to_owned(), vec![NativeButtonInput::SingleSelect {
         title: "Otros menús".to_owned(),
         sections: json!([{"title": "Otros menús", "rows": rows}]),
-    }]));
-    Ok(cards)
+    }])])
 }
 
 #[cfg(test)]
@@ -284,15 +277,26 @@ mod tests {
     fn native_cards_roundtrip_and_reject_unknown_ids() {
         let items = vec![MenuItem { id: "matter.read.ping".into(), title: "Ping".into() }];
         let cards = navigation_cards("Menu", "buttons", &items).unwrap();
-        assert_eq!(cards.len(), 2);
+        assert_eq!(cards.len(), 1, "all category buttons must be sent in one message");
         let decoded = Message::decode(cards[0].encode_to_vec().as_slice()).unwrap();
         let native = decoded.interactive_message.unwrap().interactive_message.unwrap();
         let interactive_message::InteractiveMessage::NativeFlowMessage(flow) = native else {
             panic!("wrong native payload");
         };
+        assert_eq!(flow.buttons.len(), 1);
         assert_eq!(flow.buttons[0].name.as_deref(), Some("quick_reply"));
         let json: serde_json::Value = serde_json::from_str(flow.buttons[0].button_params_json.as_deref().unwrap()).unwrap();
         assert_eq!(json["id"], "matter.read.ping");
+        let all_items: Vec<_> = (0..21).map(|n| MenuItem {
+            id: if n == 0 { "matter.read.menu.ia".to_owned() } else { format!("matter.read.menu.page.{}", (n % 3) + 1) },
+            title: format!("Categoría {}", n + 1),
+        }).collect();
+        let all = navigation_cards("Menú completo", "buttons", &all_items).unwrap();
+        assert_eq!(all.len(), 1);
+        let payload = Message::decode(all[0].encode_to_vec().as_slice()).unwrap();
+        let interactive = payload.interactive_message.unwrap().interactive_message.unwrap();
+        let interactive_message::InteractiveMessage::NativeFlowMessage(flow) = interactive else { panic!("wrong native payload"); };
+        assert_eq!(flow.buttons.len(), 21);
         assert!(navigation_cards("Menu", "buttons", &[MenuItem { id: "=/>restart".into(), title: "bad".into() }]).is_err());
         assert!(navigation_cards("Menu", "web", &items).is_err());
     }
