@@ -2376,3 +2376,8 @@ Se ajusta la regresión de menú único para usar los 21 identificadores canóni
 ## 2026-12-18 — Compatibilidad del selector tras menú único
 
 Se corrige el caso de lista vacía usado por el selector/probe de compatibilidad: el modo `buttons` solo genera acciones quick-reply cuando recibe categorías; con lista vacía conserva el sobre NativeFlow de selector que espera la prueba heredada. La ruta de producción con categorías mantiene un único mensaje con todas las acciones. CI/Release deben repetirse sobre este commit; WhatsApp real continúa sin validar. No ejecutar HTML tests ni `=/>update` hasta aprobar ambos workflows.
+
+
+## 2026-12-27 — Diseño inicial de WhatsApp multirrama
+
+Se crea la rama aislada `feature/multibranch-whatsapp` desde Alpha y se registra el contrato en `docs/MULTIBRANCH_WHATSAPP_DESIGN.md`. Selectores acordados: S=/>, B=/>, A=/>, C=/> y =/> con default inicial stable; =/>set branch stable|beta|alpha solo Owner global verificado por Vault. Un único proveedor Baileys, coordinador y tres runtimes aislados; todas las respuestas automáticas empiezan apagadas y status permanece disponible. El código Alpha actual entrega a un solo controlador IPC y su lanzador exige la rama alpha; falta implementar el fan-out autenticado, el estado independiente por rama, la deduplicación y la supervisión multirrama. Este commit documental no activa funciones ni permite arrancar el bot. No modificar stable, beta ni defaults; no desplegar ni abrir sesiones adicionales. README revisados en esta etapa; pruebas de aceptación e integración pendientes.
