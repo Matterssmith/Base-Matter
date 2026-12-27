@@ -455,3 +455,8 @@ El propietario informa rechazo de f07f4c3 en equipo de pruebas por subprocess_st
 ## LinkPreview
 
 LinkPreview usa las cinco miniaturas oficiales compactas 144 × 32 de App-Matter alpha (changelog, status, update, restart y vault), embebidas localmente en el proveedor. Menú/ayuda usan changelog, estado usa status y mantenimiento usa update/restart; vault queda preparada sin exponer respuestas sensibles. Las pruebas comprueban dimensiones, JPEG, tamaño y unicidad. LinkPreview continúa activo por defecto con interruptor MATTER_WA_LINK_PREVIEW=0/off/false/disabled. Render en WhatsApp y despliegue no verificados; no ejecutar update hasta CI aprobado y verificación visual.
+
+
+## 2026-12-27 — Diseño inicial de WhatsApp multirrama
+
+Se crea la rama aislada `feature/multibranch-whatsapp` desde Alpha y se registra el contrato en `docs/MULTIBRANCH_WHATSAPP_DESIGN.md`. Selectores acordados: S=/>, B=/>, A=/>, C=/> y =/> con default inicial stable; =/>set branch stable|beta|alpha solo Owner global verificado por Vault. Un único proveedor Baileys, coordinador y tres runtimes aislados; todas las respuestas automáticas empiezan apagadas y status permanece disponible. El código Alpha actual entrega a un solo controlador IPC y su lanzador exige la rama alpha; falta implementar el fan-out autenticado, el estado independiente por rama, la deduplicación y la supervisión multirrama. Este commit documental no activa funciones ni permite arrancar el bot. No modificar stable, beta ni defaults; no desplegar ni abrir sesiones adicionales. README revisados en esta etapa; pruebas de aceptación e integración pendientes.
