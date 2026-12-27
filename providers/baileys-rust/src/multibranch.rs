@@ -46,12 +46,21 @@ pub fn parse(input: &str) -> Option<Selection<'_>> {
 
 /// A concrete runtime branch. Ordering is stable and intentional for fan-out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Branch { Stable, Beta, Alpha }
+pub enum Branch {
+    Stable,
+    Beta,
+    Alpha,
+}
 
 impl Branch {
     pub const ALL: [Self; 3] = [Self::Stable, Self::Beta, Self::Alpha];
+
     pub const fn marker(self) -> &'static str {
-        match self { Self::Stable => "", Self::Beta => "〔B〕", Self::Alpha => "〔A〕" }
+        match self {
+            Self::Stable => "",
+            Self::Beta => "〔B〕",
+            Self::Alpha => "〔A〕",
+        }
     }
 }
 
@@ -64,14 +73,30 @@ pub struct BranchPolicy {
 }
 
 impl Default for BranchPolicy {
-    fn default() -> Self { Self { default_branch: Branch::Stable, enabled: [false; 3] } }
+    fn default() -> Self {
+        Self {
+            default_branch: Branch::Stable,
+            enabled: [false; 3],
+        }
+    }
 }
 
 impl BranchPolicy {
-    pub const fn default_branch(&self) -> Branch { self.default_branch }
-    pub fn set_default_branch(&mut self, branch: Branch) { self.default_branch = branch; }
-    pub fn set_enabled(&mut self, branch: Branch, enabled: bool) { self.enabled[Self::index(branch)] = enabled; }
-    pub fn is_enabled(&self, branch: Branch) -> bool { self.enabled[Self::index(branch)] }
+    pub const fn default_branch(&self) -> Branch {
+        self.default_branch
+    }
+
+    pub fn set_default_branch(&mut self, branch: Branch) {
+        self.default_branch = branch;
+    }
+
+    pub fn set_enabled(&mut self, branch: Branch, enabled: bool) {
+        self.enabled[Self::index(branch)] = enabled;
+    }
+
+    pub fn is_enabled(&self, branch: Branch) -> bool {
+        self.enabled[Self::index(branch)]
+    }
 
     /// Resolve selectors to enabled runtimes only. All uses Stable/Beta/Alpha order.
     pub fn resolve(&self, target: Target) -> Vec<Branch> {
@@ -86,11 +111,19 @@ impl BranchPolicy {
                 Branch::Alpha => &[Branch::Alpha],
             },
         };
-        candidates.iter().copied().filter(|branch| self.is_enabled(*branch)).collect()
+        candidates
+            .iter()
+            .copied()
+            .filter(|branch| self.is_enabled(*branch))
+            .collect()
     }
 
     const fn index(branch: Branch) -> usize {
-        match branch { Branch::Stable => 0, Branch::Beta => 1, Branch::Alpha => 2 }
+        match branch {
+            Branch::Stable => 0,
+            Branch::Beta => 1,
+            Branch::Alpha => 2,
+        }
     }
 }
 
@@ -168,9 +201,15 @@ mod tests {
         let mut policy = BranchPolicy::default();
         policy.set_enabled(Branch::Alpha, true);
         policy.set_enabled(Branch::Stable, true);
-        assert_eq!(policy.resolve(Target::All), vec![Branch::Stable, Branch::Alpha]);
+        assert_eq!(
+            policy.resolve(Target::All),
+            vec![Branch::Stable, Branch::Alpha]
+        );
         policy.set_enabled(Branch::Beta, true);
-        assert_eq!(policy.resolve(Target::All), vec![Branch::Stable, Branch::Beta, Branch::Alpha]);
+        assert_eq!(
+            policy.resolve(Target::All),
+            vec![Branch::Stable, Branch::Beta, Branch::Alpha]
+        );
     }
 
     #[test]
