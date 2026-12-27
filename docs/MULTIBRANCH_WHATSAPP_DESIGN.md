@@ -1,6 +1,6 @@
 # WhatsApp multirrama — diseño y criterios de aceptación
 
-Estado: diseño aprobado por el propietario; implementación y pruebas pendientes.
+Estado: diseño aprobado; primitives de coordinación offline añadidas en feature; integración live y pruebas locales pendientes.
 Rama de trabajo: `feature/multibranch-whatsapp`, creada desde `alpha`.
 No habilita el runtime ni modifica las ramas oficiales.
 
@@ -71,7 +71,12 @@ El selector se elimina antes de entregar el texto al runtime. El texto restante 
 
 ## Estado de implementación
 
-La rama feature existe y parte del SHA Alpha inspeccionado. El código actual tiene un proveedor Baileys-Rust que entrega a un único controlador IPC y un lanzador Alpha que exige explícitamente la rama `alpha`. La implementación debe sustituir ese supuesto de una sola rama por el coordinador sin debilitar la autenticación, el replay protection, la sesión ni la autoridad de Vault.
+- El parser de selectores conserva el contrato acordado y sus nueve pruebas unitarias previas.
+- Se añadieron primitives offline en `providers/baileys-rust/src/multibranch.rs`: evento de entrada, plan de distribución determinista, ledger de deduplicación por rama y resultados independientes por runtime.
+- Se añadieron cinco pruebas unitarias offline para distribución ordenada, deduplicación por rama, aislamiento de resultados ante fallos parciales, copia de datos de evento y exclusión de ramas apagadas.
+- Estas primitives NO abren IPC, no ejecutan controladores, no llaman Vault y no envían WhatsApp. No representan todavía runtimes conectados ni una prueba de integración completa.
+- La llamada live a `handle()` permanece sin modificar: todavía debe separarse el ingreso autenticado de los efectos secundarios antes de activar el fan-out.
+- El estado CI del commit nuevo no muestra checks reportados; las pruebas deben ejecutarse en el entorno local y luego verificarse en CI.
 
 No se considera implementado por el mero hecho de documentar el diseño. No iniciar el bot ni entregar comandos de arranque hasta que todas las pruebas de aceptación relevantes estén verificadas.
 
