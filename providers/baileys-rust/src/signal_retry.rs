@@ -90,7 +90,7 @@ pub fn retry_edit_attribute(message: &Message) -> Option<&'static str> {
     let normalized = baileys_rs::utils::normalize_message_content(edited);
     let visible_text = normalized.conversation.as_deref().is_some_and(|text| {
         text.chars().any(|ch| {
-            !ch.is_whitespace() && !matches!(ch, '\\u{2800}' | '\\u{200b}' | '\\u{2060}' | '\\u{feff}')
+            !ch.is_whitespace() && !matches!(ch, '\u{2800}' | '\u{200b}' | '\u{2060}' | '\u{feff}')
         })
     });
     let has_payload = visible_text
@@ -101,16 +101,21 @@ pub fn retry_edit_attribute(message: &Message) -> Option<&'static str> {
         || normalized.document_message.is_some()
         || normalized.contact_message.is_some()
         || normalized.contacts_array_message.is_some()
-        || normalized.location_message.is_some()
         || normalized.live_location_message.is_some()
         || normalized.extended_text_message.is_some()
-        || normalized.buttons_message.is_some()
         || normalized.list_message.is_some()
-        || normalized.template_message.is_some()
-        || normalized.interactive_message.is_some()
+        || normalized.list_response_message.is_some()
+        || normalized.buttons_response_message.is_some()
+        || normalized.order_message.is_some()
+        || normalized.product_message.is_some()
+        || normalized.interactive_response_message.is_some()
+        || normalized.group_invite_message.is_some()
         || normalized.poll_creation_message.is_some()
         || normalized.poll_creation_message_v2.is_some()
         || normalized.poll_creation_message_v3.is_some()
+        || normalized.poll_update_message.is_some()
+        || normalized.reaction_message.is_some()
+        || normalized.enc_reaction_message.is_some()
         || normalized.event_message.is_some();
     has_payload.then_some("1")
 }
@@ -184,7 +189,7 @@ mod tests {
         let invisible_edit = Message {
             protocol_message: Some(ProtocolMessage {
                 r#type: Some(protocol_message::Type::MessageEdit as i32),
-                edited_message: Some(Message { conversation: Some("\\u{2800}".to_owned()), ..Default::default() }.into()),
+                edited_message: Some(Message { conversation: Some("\u{2800}".to_owned()), ..Default::default() }.into()),
                 ..Default::default()
             }.into()),
             ..Default::default()
