@@ -14,6 +14,22 @@
       [
         "            // Existing cache entries may include devices that never got a ciphertext.\n            // Reset delivery hints once per sender identity, preserving all Signal keys.\n            sender_key_map_changed |= prepare_sender_key_memory(\n                &mut sender_key_map, group_sender_identity,\n            );\n            let enc_group = self\n                .signal_repository\n                .encrypt_group_message(&destination_jid, group_sender_identity, &bytes)\n                .await?;",
         "            let enc_group = self\n                .signal_repository\n                .encrypt_group_message(&destination_jid, group_sender_identity, &bytes)\n                .await?;\n            // Reset only delivery hints when the actual key generation changes.\n            let generation = group_sender_key_generation(\n                group_sender_identity, &enc_group.sender_key_distribution_message,\n            )?;\n            sender_key_map_changed |= prepare_sender_key_memory(\n                &mut sender_key_map, &generation,\n            );"
+      ],
+      [
+        "            let mut sender_key_map: HashMap<String, bool> = if !is_status {\n                let stored = self\n                    .auth\n                    .get_keys(\"sender-key-memory\", &[jid.to_string()])\n                    .await;\n                stored\n                    .get(jid)\n                    .and_then(|v| v.as_ref())\n                    .and_then(|v| serde_json::from_value(v.clone()).ok())\n                    .unwrap_or_default()\n            } else {\n                HashMap::new()\n            };",
+        "            let mut sender_key_map: SenderKeyDeliveryMemory = if !is_status {\n                let stored = self\n                    .auth\n                    .get_keys(\"sender-key-memory-v2\", &[jid.to_string()])\n                    .await;\n                stored\n                    .get(jid)\n                    .and_then(|v| v.as_ref())\n                    .and_then(|v| serde_json::from_value(v.clone()).ok())\n                    .unwrap_or_default()\n            } else {\n                SenderKeyDeliveryMemory::default()\n            };"
+      ],
+      [
+        "                let has_key = sender_key_map.get(&dev.jid).copied().unwrap_or(false);\n                if !has_key\n                    && !is_hosted_lid_user(Some(&dev.jid))\n                    && !is_hosted_pn_user(Some(&dev.jid))\n                    && dev.device != Some(99)\n                {\n                    sender_key_recipients.push(dev.jid.clone());\n                    sender_key_map.insert(dev.jid.clone(), true);\n                    sender_key_map_changed = true;\n                }",
+        "                let has_key = sender_key_map.recipients.contains(&dev.jid);\n                if !has_key\n                    && !is_hosted_lid_user(Some(&dev.jid))\n                    && !is_hosted_pn_user(Some(&dev.jid))\n                    && dev.device != Some(99)\n                {\n                    sender_key_recipients.push(dev.jid.clone());\n                }"
+      ],
+      [
+        "                pending_sender_key_memory = Some(sender_key_map);",
+        "                pending_sender_key_memory = Some(sender_key_map);"
+      ],
+      [
+        "            entries.insert(jid.to_string(), Some(serde_json::to_value(&memory)?));\n            let mut batch = HashMap::new();\n            batch.insert(\"sender-key-memory\".to_string(), entries);",
+        "            entries.insert(jid.to_string(), Some(serde_json::to_value(&memory)?));\n            let mut batch = HashMap::new();\n            batch.insert(\"sender-key-memory-v2\".to_string(), entries);"
       ]
     ]
   }
