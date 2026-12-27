@@ -100,20 +100,15 @@ impl BranchPolicy {
 
     /// Resolve selectors to enabled runtimes only. All uses Stable/Beta/Alpha order.
     pub fn resolve(&self, target: Target) -> Vec<Branch> {
-        let candidates: &[Branch] = match target {
-            Target::Stable => &[Branch::Stable],
-            Target::Beta => &[Branch::Beta],
-            Target::Alpha => &[Branch::Alpha],
-            Target::All => &Branch::ALL,
-            Target::Default => match self.default_branch {
-                Branch::Stable => &[Branch::Stable],
-                Branch::Beta => &[Branch::Beta],
-                Branch::Alpha => &[Branch::Alpha],
-            },
+        let candidates = match target {
+            Target::Stable => vec![Branch::Stable],
+            Target::Beta => vec![Branch::Beta],
+            Target::Alpha => vec![Branch::Alpha],
+            Target::All => Branch::ALL.to_vec(),
+            Target::Default => vec![self.default_branch],
         };
         candidates
-            .iter()
-            .copied()
+            .into_iter()
             .filter(|branch| self.is_enabled(*branch))
             .collect()
     }
