@@ -16,6 +16,7 @@ use std::collections::HashSet;
 pub struct SenderKeyGeneration {
     sender: String,
     key_id: u32,
+    signing_key: Vec<u8>,
 }
 
 impl SenderKeyGeneration {
@@ -24,7 +25,7 @@ impl SenderKeyGeneration {
             return None;
         }
         let message = SenderKeyDistributionMessage::from_serialized(serialized).ok()?;
-        Some(Self { sender: sender.to_owned(), key_id: message.get_id() })
+        Some(Self { sender: sender.to_owned(), key_id: message.get_id(), signing_key: message.get_signature_key().to_vec() })
     }
 }
 
@@ -51,6 +52,9 @@ impl SenderKeyMemory {
     pub fn mark_nodes(&mut self, nodes: &[BinaryNode]) -> bool {
         let mut changed = false;
         for node in nodes {
+            if node.tag != "to" {
+                continue;
+            }
             let Some(jid) = node.attrs.get("jid") else { continue };
             if valid_recipient(jid) {
                 changed |= self.recipients.insert(jid.clone());
