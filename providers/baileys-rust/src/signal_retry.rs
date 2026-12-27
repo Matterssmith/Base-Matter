@@ -106,7 +106,6 @@ pub fn retry_edit_attribute(message: &Message) -> Option<&'static str> {
         || normalized.contact_message.is_some()
         || normalized.contacts_array_message.is_some()
         || normalized.live_location_message.is_some()
-        || normalized.extended_text_message.is_some()
         || normalized.list_message.is_some()
         || normalized.list_response_message.is_some()
         || normalized.buttons_response_message.is_some()
