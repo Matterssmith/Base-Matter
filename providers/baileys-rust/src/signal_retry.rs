@@ -1,7 +1,6 @@
 //! Matter-owned regression helpers for Signal retry and sender-key delivery memory.
-//! These helpers model the required state and are not wired into Baileys-Rust's
-//! internal MessagesSocket relay path. Runtime integration requires a provider
-//! hook or an approved SDK patch; tests must not imply otherwise.
+//! These helpers mirror the SDK overlay's state contract; the live relay fix is
+//! applied to the pinned SDK by scripts/patch-baileys-socket.py.
 
 use baileys_rs::{
     proto::{message::protocol_message, Message},
@@ -25,7 +24,11 @@ impl SenderKeyGeneration {
             return None;
         }
         let message = SenderKeyDistributionMessage::from_serialized(serialized).ok()?;
-        Some(Self { sender: sender.to_owned(), key_id: message.get_id(), signing_key: message.get_signature_key().to_vec() })
+        Some(Self {
+            sender: sender.to_owned(),
+            key_id: message.get_id(),
+            signing_key: message.get_signature_key().to_vec(),
+        })
     }
 }
 
@@ -55,7 +58,9 @@ impl SenderKeyMemory {
             if node.tag != "to" {
                 continue;
             }
-            let Some(jid) = node.attrs.get("jid") else { continue };
+            let Some(jid) = node.attrs.get("jid") else {
+                continue;
+            };
             if valid_recipient(jid) {
                 changed |= self.recipients.insert(jid.clone());
             }
@@ -80,8 +85,10 @@ fn valid_recipient(jid: &str) -> bool {
     !jid.is_empty()
         && jid.len() <= 256
         && !jid.chars().any(char::is_control)
-        && (jid.ends_with("@s.whatsapp.net") || jid.ends_with("@lid")
-            || jid.ends_with("@hosted") || jid.ends_with("@hosted.lid"))
+        && (jid.ends_with("@s.whatsapp.net")
+            || jid.ends_with("@lid")
+            || jid.ends_with("@hosted")
+            || jid.ends_with("@hosted.lid"))
 }
 
 /// Preserve edit semantics across retries; blank/invisible text is not an edit.
@@ -94,7 +101,11 @@ pub fn retry_edit_attribute(message: &Message) -> Option<&'static str> {
     let normalized = baileys_rs::utils::normalize_message_content(edited);
     let visible_text = normalized.conversation.as_deref().is_some_and(|text| {
         text.chars().any(|ch| {
-            !ch.is_whitespace() && !matches!(ch, '\u{2800}' | '\u{200b}' | '\u{2060}' | '\u{feff}')
+            !ch.is_whitespace()
+                && !matches!(
+                    ch,
+                    '\u{2800}' | '\u{200b}' | '\u{2060}' | '\u{feff}'
+                )
         })
     });
     let has_payload = visible_text
@@ -126,7 +137,10 @@ pub fn retry_edit_attribute(message: &Message) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use baileys_rs::wa_binary::{BinaryNodeAttributes, BinaryNodeData};
+    use baileys_rs::{
+        proto::message::ProtocolMessage,
+        wa_binary::{BinaryNodeAttributes, BinaryNodeData},
+    };
 
     fn node(jid: &str) -> BinaryNode {
         BinaryNode {
@@ -142,11 +156,16 @@ mod tests {
         let first = SenderKeyDistributionMessage::new(17, 0, vec![1; 32], vec![2; 33]);
         let next = SenderKeyDistributionMessage::new(17, 5, vec![3; 32], vec![2; 33]);
         let rotated = SenderKeyDistributionMessage::new(18, 0, vec![4; 32], vec![5; 33]);
-        let a = SenderKeyGeneration::from_distribution_message(sender, first.serialize()).unwrap();
-        let b = SenderKeyGeneration::from_distribution_message(sender, next.serialize()).unwrap();
-        let c = SenderKeyGeneration::from_distribution_message(sender, rotated.serialize()).unwrap();
-        assert_eq!(a, b);
-        assert_ne!(a, c);
+
+        let first_generation =
+            SenderKeyGeneration::from_distribution_message(sender, first.serialize()).unwrap();
+        let next_generation =
+            SenderKeyGeneration::from_distribution_message(sender, next.serialize()).unwrap();
+        let rotated_generation =
+            SenderKeyGeneration::from_distribution_message(sender, rotated.serialize()).unwrap();
+
+        assert_eq!(first_generation, next_generation);
+        assert_ne!(first_generation, rotated_generation);
         assert!(SenderKeyGeneration::from_distribution_message("", first.serialize()).is_none());
     }
 
@@ -155,48 +174,78 @@ mod tests {
         let mut memory = SenderKeyMemory::default();
         let key = SenderKeyDistributionMessage::new(17, 0, vec![1; 32], vec![2; 33]);
         let generation = SenderKeyGeneration::from_distribution_message(
-            "5215598765432:1@s.whatsapp.net", key.serialize()
-        ).unwrap();
+            "5215598765432:1@s.whatsapp.net",
+            key.serialize(),
+        )
+        .unwrap();
+
         assert!(memory.prepare(generation.clone()));
         assert!(memory.mark_nodes(&[node("5215512345678:2@s.whatsapp.net")]));
         assert!(memory.contains("5215512345678:2@s.whatsapp.net"));
         assert!(!memory.contains("5215512345679:3@s.whatsapp.net"));
         assert!(!memory.mark_nodes(&[node("5215512345678:2@s.whatsapp.net")]));
         assert!(!memory.prepare(generation));
+
         let rotated = SenderKeyGeneration::from_distribution_message(
             "5215598765432:1@s.whatsapp.net",
-            SenderKeyDistributionMessage::new(18, 0, vec![4; 32], vec![5; 33]).serialize()
-        ).unwrap();
+            SenderKeyDistributionMessage::new(18, 0, vec![4; 32], vec![5; 33]).serialize(),
+        )
+        .unwrap();
         assert!(memory.prepare(rotated));
         assert!(memory.is_empty());
     }
 
     #[test]
-    fn edit_classification_requires_protocol_edit_with_payload() {
-        let blank = Message { conversation: Some("\u{2800}".to_owned()), ..Default::default() };
+    fn edit_classification_requires_protocol_edit_with_visible_payload() {
+        let blank = Message {
+            conversation: Some("\u{2800}".to_owned()),
+            ..Default::default()
+        };
         let edited = Message {
-            protocol_message: Some(ProtocolMessage {
-                r#type: Some(protocol_message::Type::MessageEdit as i32),
-                edited_message: Some(Message { conversation: Some("visible".to_owned()), ..Default::default() }.into()),
-                ..Default::default()
-            }.into()),
+            protocol_message: Some(
+                ProtocolMessage {
+                    r#type: Some(protocol_message::Type::MessageEdit as i32),
+                    edited_message: Some(
+                        Message {
+                            conversation: Some("visible".to_owned()),
+                            ..Default::default()
+                        }
+                        .into(),
+                    ),
+                    ..Default::default()
+                }
+                .into(),
+            ),
             ..Default::default()
         };
         let empty_edit = Message {
-            protocol_message: Some(ProtocolMessage {
-                r#type: Some(protocol_message::Type::MessageEdit as i32),
-                ..Default::default()
-            }.into()),
+            protocol_message: Some(
+                ProtocolMessage {
+                    r#type: Some(protocol_message::Type::MessageEdit as i32),
+                    ..Default::default()
+                }
+                .into(),
+            ),
             ..Default::default()
         };
         let invisible_edit = Message {
-            protocol_message: Some(ProtocolMessage {
-                r#type: Some(protocol_message::Type::MessageEdit as i32),
-                edited_message: Some(Message { conversation: Some("\u{2800}".to_owned()), ..Default::default() }.into()),
-                ..Default::default()
-            }.into()),
+            protocol_message: Some(
+                ProtocolMessage {
+                    r#type: Some(protocol_message::Type::MessageEdit as i32),
+                    edited_message: Some(
+                        Message {
+                            conversation: Some("\u{2800}".to_owned()),
+                            ..Default::default()
+                        }
+                        .into(),
+                    ),
+                    ..Default::default()
+                }
+                .into(),
+            ),
             ..Default::default()
         };
+
         assert_eq!(retry_edit_attribute(&blank), None);
         assert_eq!(retry_edit_attribute(&Message::default()), None);
         assert_eq!(retry_edit_attribute(&empty_edit), None);
