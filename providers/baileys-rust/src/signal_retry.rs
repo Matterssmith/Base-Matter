@@ -82,7 +82,7 @@ fn valid_recipient(jid: &str) -> bool {
 
 /// Preserve edit semantics across retries; blank/invisible text is not an edit.
 pub fn retry_edit_attribute(message: &Message) -> Option<&'static str> {
-    let protocol: &ProtocolMessage = message.protocol_message.as_ref()?.as_ref();
+    let protocol = message.protocol_message.as_ref()?;
     (protocol.r#type == Some(protocol_message::Type::MessageEdit as i32)
         && protocol.edited_message.is_some())
         .then_some("1")
