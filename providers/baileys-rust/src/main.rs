@@ -13,6 +13,7 @@ mod link_preview;
 mod reconnect_targets;
 mod role_mentions;
 mod capture;
+mod multibranch;
 mod status_report;
 use live_progress::send_text;
 
