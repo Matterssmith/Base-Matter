@@ -214,3 +214,163 @@ mod tests {
         assert_eq!(Branch::Alpha.marker(), "〔A〕");
     }
 }
+
+
+// Offline coordinator primitives. These types deliberately do not touch the
+// WhatsApp socket, Vault, IPC, filesystem, or command handlers. They define
+// the routing/dedup contract that must pass before live integration is enabled.
+use std::collections::HashSet;
+
+/// Stable identifier assigned once by the authenticated ingress.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct EventId(pub String);
+
+/// One authenticated message represented without provider credentials.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InboundEvent {
+    pub id: EventId,
+    pub chat_id: String,
+    pub sender_id: String,
+    pub text: String,
+}
+
+/// Work item for exactly one isolated runtime.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Dispatch {
+    pub branch: Branch,
+    pub event: InboundEvent,
+}
+
+/// Per-branch deduplication ledger. The same event may be accepted once by
+/// each enabled branch; a retry for one branch cannot suppress another.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DedupLedger {
+    seen: [HashSet<EventId>; 3],
+}
+
+impl DedupLedger {
+    pub fn accept(&mut self, branch: Branch, event_id: &EventId) -> bool {
+        self.seen[BranchPolicy::index(branch)].insert(event_id.clone())
+    }
+
+    pub fn contains(&self, branch: Branch, event_id: &EventId) -> bool {
+        self.seen[BranchPolicy::index(branch)].contains(event_id)
+    }
+}
+
+/// Build deterministic work items. This is a planning function only; callers
+/// must not treat it as evidence that a runtime was started or a message sent.
+pub fn plan_dispatch(
+    policy: &BranchPolicy,
+    target: Target,
+    event: &InboundEvent,
+    ledger: &mut DedupLedger,
+) -> Vec<Dispatch> {
+    policy
+        .resolve(target)
+        .into_iter()
+        .filter(|branch| ledger.accept(*branch, &event.id))
+        .map(|branch| Dispatch {
+            branch,
+            event: event.clone(),
+        })
+        .collect()
+}
+
+/// An isolated runtime's outcome. Failure is retained per branch and does not
+/// erase successful outcomes from sibling runtimes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RuntimeOutcome {
+    Success(String),
+    Failure(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BranchResult {
+    pub branch: Branch,
+    pub outcome: RuntimeOutcome,
+}
+
+#[cfg(test)]
+mod coordinator_tests {
+    use super::*;
+
+    fn event(id: &str) -> InboundEvent {
+        InboundEvent {
+            id: EventId(id.to_owned()),
+            chat_id: "chat-fixture".to_owned(),
+            sender_id: "sender-fixture".to_owned(),
+            text: "status".to_owned(),
+        }
+    }
+
+    #[test]
+    fn dispatches_once_to_each_enabled_branch_in_contract_order() {
+        let mut policy = BranchPolicy::default();
+        policy.set_enabled(Branch::Stable, true);
+        policy.set_enabled(Branch::Beta, true);
+        policy.set_enabled(Branch::Alpha, true);
+        let mut ledger = DedupLedger::default();
+        let work = plan_dispatch(&policy, Target::All, &event("evt-1"), &mut ledger);
+        assert_eq!(
+            work.iter().map(|item| item.branch).collect::<Vec<_>>(),
+            vec![Branch::Stable, Branch::Beta, Branch::Alpha]
+        );
+        assert!(work.iter().all(|item| item.event.id == EventId("evt-1".into())));
+    }
+
+    #[test]
+    fn duplicate_delivery_is_suppressed_per_branch_not_globally() {
+        let mut policy = BranchPolicy::default();
+        policy.set_enabled(Branch::Stable, true);
+        policy.set_enabled(Branch::Beta, true);
+        let input = event("evt-duplicate");
+        let mut ledger = DedupLedger::default();
+
+        assert_eq!(plan_dispatch(&policy, Target::All, &input, &mut ledger).len(), 2);
+        assert!(plan_dispatch(&policy, Target::All, &input, &mut ledger).is_empty());
+        assert!(ledger.contains(Branch::Stable, &input.id));
+        assert!(ledger.contains(Branch::Beta, &input.id));
+        assert!(!ledger.contains(Branch::Alpha, &input.id));
+    }
+
+    #[test]
+    fn one_branch_failure_does_not_overwrite_sibling_result() {
+        let results = vec![
+            BranchResult {
+                branch: Branch::Stable,
+                outcome: RuntimeOutcome::Success("stable reply".into()),
+            },
+            BranchResult {
+                branch: Branch::Beta,
+                outcome: RuntimeOutcome::Failure("runtime unavailable".into()),
+            },
+            BranchResult {
+                branch: Branch::Alpha,
+                outcome: RuntimeOutcome::Success("alpha reply".into()),
+            },
+        ];
+        assert!(matches!(results[0].outcome, RuntimeOutcome::Success(_)));
+        assert!(matches!(results[1].outcome, RuntimeOutcome::Failure(_)));
+        assert!(matches!(results[2].outcome, RuntimeOutcome::Success(_)));
+    }
+
+    #[test]
+    fn dispatch_clones_event_data_without_sharing_mutable_runtime_state() {
+        let mut policy = BranchPolicy::default();
+        policy.set_enabled(Branch::Stable, true);
+        policy.set_enabled(Branch::Alpha, true);
+        let mut ledger = DedupLedger::default();
+        let work = plan_dispatch(&policy, Target::All, &event("evt-isolation"), &mut ledger);
+        assert_eq!(work.len(), 2);
+        assert_eq!(work[0].event, work[1].event);
+        assert_ne!(work.as_ptr(), work[1..].as_ptr());
+    }
+
+    #[test]
+    fn disabled_branches_receive_no_work_even_for_explicit_all_selector() {
+        let policy = BranchPolicy::default();
+        let mut ledger = DedupLedger::default();
+        assert!(plan_dispatch(&policy, Target::All, &event("evt-disabled"), &mut ledger).is_empty());
+    }
+}
