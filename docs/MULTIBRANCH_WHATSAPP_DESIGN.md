@@ -1,0 +1,79 @@
+# WhatsApp multirrama — diseño y criterios de aceptación
+
+Estado: diseño aprobado por el propietario; implementación y pruebas pendientes.
+Rama de trabajo: `feature/multibranch-whatsapp`, creada desde `alpha`.
+No habilita el runtime ni modifica las ramas oficiales.
+
+## Objetivo
+
+Usar un solo número y una sola sesión de WhatsApp para ejecutar tres versiones aisladas de Base-Matter (stable, beta y alpha), comparar sus respuestas y conservar una única conexión Baileys.
+
+## Sintaxis acordada
+
+Los selectores no distinguen mayúsculas/minúsculas y solo se reconocen al inicio del mensaje:
+
+| Selector | Destino |
+| --- | --- |
+| `S=/>` | stable |
+| `B=/>` | beta |
+| `A=/>` | alpha |
+| `C=/>` | stable + beta + alpha |
+| `=/>` | rama predeterminada configurable; inicial `stable` |
+
+El selector se elimina antes de entregar el texto al runtime. El texto restante conserva su contenido y orden.
+
+- Stable responde sin marca de rama.
+- Beta antepone `〔B〕`.
+- Alpha antepone `〔A〕`.
+- `C=/>` produce tres respuestas independientes; no concatena ni mezcla las salidas.
+- `=/>` siempre consulta el valor predeterminado persistido, no una constante de compilación.
+- `=/>set branch stable|beta|alpha` cambia el valor predeterminado desde cualquier rama.
+- El cambio del valor predeterminado requiere autorización de Owner global verificada por Vault; un rol local, nombre de contacto o texto del mensaje no basta.
+- `status` permanece disponible aunque las respuestas automáticas de las tres ramas estén apagadas.
+- Al iniciar, las tres ramas están apagadas. No se define ni activa aquí una sintaxis de encendido: debe implementarse como control explícito y verificable antes de habilitar respuestas automáticas.
+
+## Arquitectura requerida
+
+1. Un único proveedor Baileys mantiene la conexión, credenciales, Signal ratchets y recepción de eventos.
+2. Un coordinador valida el evento entrante una sola vez, identifica el selector y distribuye el mismo mensaje autenticado a los destinos habilitados.
+3. Cada rama se ejecuta con binarios compilados desde su propio commit y con configuración, bases de datos, replay store, cachés, logs y directorio de estado separados.
+4. Las tres ramas no comparten SQLite mutable ni archivos de sesión. El proveedor es el único dueño de la sesión WhatsApp.
+5. Cada entrega usa identidad de evento y destino de rama para deduplicación. Un reintento nunca debe duplicar la respuesta de una rama ya procesada.
+6. El coordinador recoge resultados independientes y los envía por la misma sesión. Fallar una rama no cancela las respuestas de las otras.
+7. Vault-Matter continúa siendo la autoridad de roles globales. No se copian secretos de Vault a los runtimes ni se exponen al coordinador más allá de las operaciones autenticadas necesarias.
+8. Los puertos IPC, claves HMAC, replay stores y credenciales de Vault se provisionan por runtime y no se guardan en Git.
+9. El coordinador y los tres runtimes deben poder informar su commit SHA, rama declarada y estado real. No se debe inferir una rama desde el nombre de carpeta.
+10. El arranque debe rechazar mezclas de binarios/configuración, ramas inesperadas, permisos inseguros, puertos duplicados, credenciales faltantes o versiones no verificadas.
+
+## Requisitos de seguridad y operación
+
+- No abrir tres sockets Baileys ni reutilizar la misma carpeta de autenticación desde varios procesos.
+- No permitir que un runtime ejecute comandos destinados a otra rama.
+- El selector y el prefijo visual no son mecanismos de autorización.
+- La configuración del valor predeterminado es global al coordinador, persistente, privada y actualizada atómicamente.
+- Los comandos de configuración se procesan en el coordinador antes de la distribución.
+- Los selectores de rama apagados no reciben mensajes ordinarios ni ejecutan comandos; `status` y el control de Owner global son excepciones explícitas.
+- No activar Release, desplegar ni cambiar el arranque habitual hasta completar CI, pruebas offline, verificación de aislamiento y una prueba controlada con el único socket.
+- No modificar `stable`, `beta`, `alpha`, sus defaults de GitHub ni sus políticas de protección.
+
+## Pruebas de aceptación obligatorias
+
+1. Parser: cinco selectores, alias de mayúsculas/minúsculas, espacios, prefijos malformados y texto sin selector.
+2. Default: inicia en stable; cambiar a beta/alpha desde cualquier runtime cambia el resultado de `=/>`; rechazar actores no Owner global.
+3. Estado inicial: respuestas automáticas apagadas para las tres ramas; `status` sigue respondiendo.
+4. Enrutamiento: S/B/A envían a un solo destino; C envía exactamente una vez a cada destino; `=/>` envía solo al default.
+5. Presentación: sin marca en stable, `〔B〕` en beta y `〔A〕` en alpha.
+6. Aislamiento: bases de datos, sesiones, directorios y claves distintos; ninguna rama puede leer el estado privado de otra.
+7. Deduplicación: evento repetido no duplica respuestas; fallo parcial no bloquea ramas sanas.
+8. Conexión: una sola sesión Baileys, una sola carpeta auth y una sola conexión activa.
+9. Fallos: rama ausente, IPC caído, respuesta tardía, configuración corrupta y reinicio seguro.
+10. Integración: CI en la rama feature y prueba real controlada antes de preparar comandos de actualización/arranque.
+
+## Estado de implementación
+
+La rama feature existe y parte del SHA Alpha inspeccionado. El código actual tiene un proveedor Baileys-Rust que entrega a un único controlador IPC y un lanzador Alpha que exige explícitamente la rama `alpha`. La implementación debe sustituir ese supuesto de una sola rama por el coordinador sin debilitar la autenticación, el replay protection, la sesión ni la autoridad de Vault.
+
+No se considera implementado por el mero hecho de documentar el diseño. No iniciar el bot ni entregar comandos de arranque hasta que todas las pruebas de aceptación relevantes estén verificadas.
+
+Créditos:
+Hecho por Lournyx Matterssmith [Lou-Nyx].
