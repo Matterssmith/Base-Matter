@@ -165,7 +165,7 @@ fn group_delivery_memory_tracks_key_generation_not_iteration() {
 
 #[test]
 fn retry_preserves_edit_classification_without_reclassifying_blank() {
-    use baileys_rs::proto::{message::protocol_message, Message, message::ProtocolMessage};
+    use baileys_rs::proto::{message::{protocol_message, ProtocolMessage}, Message};
 
     let blank = Message {
         conversation: Some("\u{2800}".to_owned()),
