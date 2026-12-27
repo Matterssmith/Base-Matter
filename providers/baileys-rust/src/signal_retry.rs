@@ -4,7 +4,7 @@
 //! hook or an approved SDK patch; tests must not imply otherwise.
 
 use baileys_rs::{
-    proto::{message::{protocol_message, ProtocolMessage}, Message},
+    proto::{message::protocol_message, Message},
     signal::SenderKeyDistributionMessage,
     wa_binary::BinaryNode,
 };
