@@ -3834,3 +3834,8 @@ Se crea la rama aislada `feature/multibranch-whatsapp` desde Alpha y se registra
 ## 2026-12-27 — WhatsApp multibranch: política pura y pruebas offline
 
 En `feature/multibranch-whatsapp` se amplía `multibranch.rs` con BranchPolicy: Stable es el default inicial, los tres runtimes comienzan deshabilitados, el default puede cambiar independientemente y los selectores resuelven únicamente ramas habilitadas en orden Stable/Beta/Alpha. Se definen los marcadores vacíos/〔B〕/〔A〕 y cuatro regresiones unitarias. El módulo queda bajo `cfg(test)`: todavía no participa del flujo de mensajes ni inicia procesos, evitando presentar la política como coordinador operativo. El workflow Rust añade esta rama a push; CI del SHA actual sigue pendiente. No existe todavía persistencia, activación/desactivación por chat, autorización Vault de set branch, fan-out, deduplicación ni aislamiento real de runtimes. Stable/Beta no son compatibles aún con el proveedor Alpha; no iniciar WhatsApp, no desplegar y no modificar ramas oficiales. Al cerrar el trabajo, regresar a alpha sin merge automático.
+
+
+## 2026-12-27 — WhatsApp multibranch: resolución de ramas sin alias temporales
+
+La política de selección devuelve ahora una lista propia de ramas habilitadas para evitar referencias temporales durante la resolución. Continúa siendo código puro de prueba, con todas las ramas deshabilitadas al iniciar y Stable como default inicial. No hay integración con el flujo de mensajes, persistencia ni activación por chat. El coordinador, la deduplicación, la autoridad Vault y el aislamiento real siguen pendientes. CI y prueba local de este SHA todavía pendientes; no iniciar WhatsApp ni desplegar. La rama de trabajo sigue aislada y al cerrar debe regresarse a alpha sin merge.
