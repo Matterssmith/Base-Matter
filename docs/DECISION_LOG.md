@@ -1741,3 +1741,7 @@ Se ajusta la regresión de menú único para usar los 21 identificadores canóni
 ## 2026-12-18 — Compatibilidad del selector tras menú único
 
 Se corrige el caso de lista vacía usado por el selector/probe de compatibilidad: el modo `buttons` solo genera acciones quick-reply cuando recibe categorías; con lista vacía conserva el sobre NativeFlow de selector que espera la prueba heredada. La ruta de producción con categorías mantiene un único mensaje con todas las acciones. CI/Release deben repetirse sobre este commit; WhatsApp real continúa sin validar. No ejecutar HTML tests ni `=/>update` hasta aprobar ambos workflows.
+
+## 2026-12-27 — Contrato de mensajes autenticados para multibranch
+
+Se adopta un contrato IPC v1 offline con payloads explícitos de evento y respuesta, protocolo versionado, HMAC-SHA256, correlación por event ID y comprobación de rama más commit SHA del runtime. Se limitan los JIDs a dominios WhatsApp esperados y se acotan los tamaños de eventos/respuestas. El contrato es una frontera de serialización/verificación, no un transporte: no se conecta al socket Baileys ni sustituye el SignedFrame/HMAC existente. La integración futura debe mantener la verificación del bridge y añadir aislamiento y deduplicación persistente antes del fan-out. No se autoriza activar ramas ni arrancar el bot por este cambio.

@@ -2401,3 +2401,7 @@ En `feature/multibranch-whatsapp` se amplía `multibranch.rs` con BranchPolicy: 
 ## 2026-12-27 — WhatsApp multibranch: resolución de ramas sin alias temporales
 
 La política de selección devuelve ahora una lista propia de ramas habilitadas para evitar referencias temporales durante la resolución. Continúa siendo código puro de prueba, con todas las ramas deshabilitadas al iniciar y Stable como default inicial. No hay integración con el flujo de mensajes, persistencia ni activación por chat. El coordinador, la deduplicación, la autoridad Vault y el aislamiento real siguen pendientes. CI y prueba local de este SHA todavía pendientes; no iniciar WhatsApp ni desplegar. La rama de trabajo sigue aislada y al cerrar debe regresarse a alpha sin merge.
+
+## 2026-12-27 — WhatsApp multibranch: contrato IPC v1 aislado
+
+Se incorpora `providers/baileys-rust/src/multibranch_protocol.rs` con tipos versionados para eventos y respuestas de runtimes, firma/verificación HMAC-SHA256, correlación de evento, validación de rama y SHA de runtime, JIDs canónicos permitidos y límites de tamaño. La biblioteca exporta el módulo para que pueda probarse sin activar el binario de producción. El módulo no abre sockets, no altera el bridge actual, no ejecuta controladores ni inicia procesos. No equivale a fan-out operativo, persistencia de deduplicación, aislamiento de runtimes ni autorización Vault. Ejecutar pruebas offline y revisar CI antes de cualquier integración posterior. Mantener todas las ramas apagadas; no arrancar WhatsApp ni desplegar.

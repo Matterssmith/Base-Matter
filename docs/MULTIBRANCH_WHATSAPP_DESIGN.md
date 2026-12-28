@@ -82,3 +82,9 @@ No se considera implementado por el mero hecho de documentar el diseño. No inic
 
 Créditos:
 Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+## 2026-12-27 — Contrato IPC v1 (primitives offline)
+
+Se añade `providers/baileys-rust/src/multibranch_protocol.rs` como contrato serializable y autenticado para el límite de coordinación: envelopes de evento y respuesta con versión de protocolo, ID correlacionable, rama, SHA esperado, JIDs, texto y marca temporal. HMAC-SHA256 firma el payload serializado; la verificación comprueba firma, tamaño, versión, identidad de rama/commit, JIDs permitidos, ID y límites de contenido. Las respuestas quedan ligadas al evento, rama y SHA solicitados y distinguen éxito de error mediante campos mutuamente excluyentes.
+
+El módulo se exporta desde la biblioteca para pruebas offline. No abre sockets, no cambia `ipc::deliver()`, no recibe eventos live, no inicia runtimes, no persiste deduplicación y no llama Vault. El contrato tampoco reemplaza el SignedFrame/HMAC del bridge actual: la integración deberá definir un adaptador autenticado y conservar la validación existente. Las pruebas de este módulo y la compilación local aún deben ejecutarse; CI será la primera verificación remota de este commit. Todas las ramas siguen apagadas; no iniciar WhatsApp ni desplegar.

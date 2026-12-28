@@ -4719,3 +4719,9 @@ Se ajusta la regresión de menú único para usar los 21 identificadores canóni
 ## 2026-12-18 — Compatibilidad del selector tras menú único
 
 Se corrige el caso de lista vacía usado por el selector/probe de compatibilidad: el modo `buttons` solo genera acciones quick-reply cuando recibe categorías; con lista vacía conserva el sobre NativeFlow de selector que espera la prueba heredada. La ruta de producción con categorías mantiene un único mensaje con todas las acciones. CI/Release deben repetirse sobre este commit; WhatsApp real continúa sin validar. No ejecutar HTML tests ni `=/>update` hasta aprobar ambos workflows.
+
+## 2026-12-27 — Estado: contrato IPC multibranch v1 añadido, aún offline
+
+Nuevo módulo `providers/baileys-rust/src/multibranch_protocol.rs`, exportado por la biblioteca. Incluye envelopes de evento/respuesta, versión de protocolo, HMAC-SHA256, validación de event ID, rama, SHA de runtime, JIDs, timestamp y límites de payload; las respuestas se correlacionan con evento/rama/SHA y validan estados success/failure. Se agregan pruebas unitarias negativas y positivas para firma alterada, firma inválida, clave corta, versión, JID, ID, límites, SHA, rama y correlación de respuesta.
+
+No hay transporte IPC v1 conectado, listener por runtime, persistencia, outbox, Vault Owner check, fan-out ni envío de respuestas. `ipc::deliver()` permanece intacto y sigue atendiendo un bridge. No se ha ejecutado compilación local de este commit; CI debe confirmar primero que el módulo compila. Las 3 ramas permanecen apagadas. No iniciar el bot ni desplegar.
