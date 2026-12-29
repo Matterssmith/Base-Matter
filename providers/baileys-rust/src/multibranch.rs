@@ -282,6 +282,8 @@ pub fn plan_dispatch(
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RuntimeOutcome {
     Success(String),
+    Ignored,
+    Duplicate,
     Failure(String),
 }
 
