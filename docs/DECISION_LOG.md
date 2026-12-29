@@ -1816,3 +1816,7 @@ Auditoría de ramas fuente: `stable` contiene solo el núcleo base y no tiene `s
 ## 2026-12-29 — Runtime build identity and TCP listener regressions
 
 Se exige SHA de compilación distinto para cada rama habilitada, además de endpoints y claves únicos; evita registrar accidentalmente el mismo ejecutable como Stable, Beta y Alpha. Se agregan pruebas de rechazo de SHA repetido, listener TCP loopback real con evento firmado y respuesta correlacionada, y rechazo de bind público. El fan-out mantiene concurrencia y orden determinista en los resultados.
+
+## 2026-12-29 — Corrección de fixtures de SHA por runtime
+
+Se corrigen los valores de SHA en las fixtures de configuración: la prueba de duplicación usa intencionalmente el mismo SHA para comprobar rechazo; la prueba de fan-out asigna un SHA diferente a cada runtime y firma/verifica la respuesta con el SHA correspondiente. No cambia la lógica de producción.

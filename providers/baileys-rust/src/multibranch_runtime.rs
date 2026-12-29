@@ -291,7 +291,7 @@ mod tests {
         for (suffix, port, key) in [("STABLE", 19001, [1_u8; 32]), ("BETA", 19002, [2_u8; 32])] {
             values.insert(format!("MATTER_WA_MULTIBRANCH_{suffix}_ENABLED"), "1".to_owned());
             values.insert(format!("MATTER_WA_MULTIBRANCH_{suffix}_ADDR"), format!("127.0.0.1:{port}"));
-            values.insert(format!("MATTER_WA_MULTIBRANCH_{suffix}_SHA"), sha.to_owned());
+            values.insert(format!("MATTER_WA_MULTIBRANCH_{suffix}_SHA"), SHA.to_owned());
             values.insert(format!("MATTER_WA_MULTIBRANCH_{suffix}_KEY_HEX"), hex::encode(key));
         }
         assert!(RuntimeRegistry::from_reader(|name| values.get(name).cloned()).is_err());
@@ -322,7 +322,7 @@ mod tests {
             let key_hex = hex::encode(key);
             values.insert(format!("MATTER_WA_MULTIBRANCH_{suffix}_ENABLED"), "1".to_owned());
             values.insert(format!("MATTER_WA_MULTIBRANCH_{suffix}_ADDR"), address.to_string());
-            values.insert(format!("MATTER_WA_MULTIBRANCH_{suffix}_SHA"), SHA.to_owned());
+            values.insert(format!("MATTER_WA_MULTIBRANCH_{suffix}_SHA"), sha.to_owned());
             values.insert(format!("MATTER_WA_MULTIBRANCH_{suffix}_KEY_HEX"), key_hex);
             let server_key = key.to_vec();
             let server_sha = sha.to_owned();
