@@ -2590,3 +2590,8 @@ El constructor ahora compila únicamente la rama del checkout actual. Verifica q
 ## 2026-12-29 — CI de integración de árboles Alpha
 
 El primer CI de Beta/Stable compiló y pasó las suites principales, pero falló en `git diff --check HEAD^ HEAD` porque el árbol heredado de Alpha contiene espacios finales históricos en documentación/código no tocados por esta migración. El gate ahora distingue commits de integración de commits normales: en merge commits valida el delta de la revisión fuente integrada; en commits normales valida HEAD^..HEAD. No se desactiva el control de whitespace para los cambios nuevos.
+
+
+## 2026-12-29 — Plantilla systemd por runtime
+
+Se añade `deploy/systemd/base-matter-runtime@.service` para ejecutar cada controlador como instancia independiente stable/beta/alpha. Cada instancia usa su binario y archivo de entorno propios, StateDirectory privado, loopback/Unix sockets, límites de red y reinicio acotado. La unidad no se habilita ni inicia automáticamente; requiere que el operador instale el artefacto de esa rama y provisiona su archivo `/etc/base-matter/multibranch/<branch>.env` con DB/puerto/keys exclusivos y SHA de build coincidente. CI verifica la sintaxis con systemd-analyze. Esto supervisa los controladores; el único proveedor Baileys sigue siendo un proceso separado. No iniciar ni desplegar.

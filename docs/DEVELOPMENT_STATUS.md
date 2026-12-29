@@ -4905,3 +4905,8 @@ El script de build compila el controlador de la rama actual, exige coincidencia 
 ## 2026-12-29 — CI inicial de Beta/Stable
 
 En las primeras integraciones, las suites de Baileys offline, LuferOS y Windows terminaron correctamente. Linux completó formato, check, pruebas y Clippy, pero falló al final en `git diff --check HEAD^ HEAD` por whitespace histórico importado desde Alpha. Se ajustó el gate para validar solo el delta fuente de los merge commits, sin omitir la verificación en commits normales. Los workflows de las revisiones corregidas están pendientes.
+
+
+## 2026-12-29 — Supervisor de controladores
+
+Se incorpora una unidad systemd parametrizada para stable/beta/alpha. La plantilla permite levantar y reiniciar cada controlador de forma independiente, con identidad de build verificada por el binario, env file privado, DB aisladas, estado privado y red limitada a loopback/Unix sockets. CI valida la unidad; no se ha habilitado ninguna instancia. Pendiente: provisionamiento seguro de los tres env files, instalación de artefactos, supervisor/orquestación del proveedor único, preflight de aislamiento y prueba de arranque sin sesión WhatsApp.
