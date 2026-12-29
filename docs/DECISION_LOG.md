@@ -1940,3 +1940,8 @@ Se añade una plantilla `base-matter-runtime@.service` con una instancia por ram
 ## 2026-12-29 — Gate de whitespace compatible con checkout superficial
 
 El gate anterior intentó comparar contra el padre del segundo padre del merge, pero Actions usa `fetch-depth: 2` y ese objeto no está disponible. Se restablece `git diff --check HEAD^ HEAD`. Las importaciones iniciales ya fueron seguidas por commits incrementales, por lo que los nuevos commits comparan solo los cambios recientes; no hace falta descargar todo el historial ni omitir el control.
+
+
+## 2026-12-29 — Preflight de identidad de runtime
+
+Se agrega `--check-runtime` al controlador. Antes de iniciar el listener, exige que la rama y el SHA declarados en el env file coincidan exactamente con la identidad compilada dentro del binario; luego ejecuta las comprobaciones existentes de owner/socket, DB privadas y lock sin crear DB ni abrir puertos. La plantilla systemd ejecuta este preflight en `ExecStartPre`. El servicio solo pasa a `--serve-runtime` si el binario y su configuración pertenecen a la misma revisión.
