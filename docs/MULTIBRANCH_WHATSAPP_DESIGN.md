@@ -222,3 +222,8 @@ Se cambió el plan: Alpha es la fuente funcional y su snapshot se integra en Bet
 ## Supervisión de runtimes
 
 La plantilla `deploy/systemd/base-matter-runtime@.service` define una instancia de controlador por rama. Cada instancia carga un binario compilado desde el SHA de su propia rama y un archivo de entorno privado; el controlador comprueba que `MATTER_WA_RUNTIME_BRANCH/SHA` coincidan con la identidad incrustada en el binario. Las DB, locks, puertos y claves HMAC deben ser exclusivos por rama. El servicio limita el tráfico IP a localhost y conserva Unix sockets para Vault. La unidad se valida en CI, pero no se instala, habilita ni inicia desde este repositorio. El proveedor Baileys sigue siendo único y separado.
+
+
+## Preflight de identidad y estado privado
+
+Cada unidad systemd ejecuta primero `whatsapp-matter-control --check-runtime`. El controlador compara `MATTER_WA_RUNTIME_BRANCH/SHA` del entorno con los valores incrustados en el binario, valida identidad del socket/owner, DB privadas y lock, y termina sin crear DB ni abrir listener. Solo si el preflight pasa, systemd inicia `--serve-runtime`. Esto detecta archivos env cruzados y binarios equivocados antes de escuchar.
