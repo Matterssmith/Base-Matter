@@ -2625,3 +2625,8 @@ CI detectó únicamente una diferencia de rustfmt en el mensaje de error de `bui
 ## 2026-12-29 — Vault fail-closed en controladores
 
 Los modos live --serve y --serve-runtime exigen VaultClient autenticado antes de abrir listeners. Se añade --check-control y se refuerza --check-runtime para validar Vault durante ExecStartPre; las unidades global/branch usan el preflight correspondiente. Sin Vault disponible, ningún controlador multirrama queda escuchando.
+
+
+## 2026-12-29 — Formato del preflight Vault
+
+CI detectó una única diferencia de rustfmt en el bloque matches del preflight --check/--check-runtime/--check-control. Se ajustó al formato del compilador; no cambia el orden ni la exigencia de autenticación Vault.

@@ -2433,3 +2433,8 @@ La revisión CI detectó un único error de rustfmt en `build.rs` tras cambiar l
 ## 2026-12-29 — Preflight Vault fail-closed
 
 Se añade --check-control para el bridge global y se endurece --check-runtime: ambos validan Vault-Matter autenticado antes de abrir listeners. Los modos live --serve y --serve-runtime también rechazan iniciar sin VaultClient. La unidad global ejecuta --check-control; las unidades branch ejecutan --check-runtime. No se crean DB ni listeners durante preflight. README revisados: 2/2.
+
+
+## 2026-12-29 — Rustfmt del preflight Vault
+
+Se corrigió el formato del bloque matches para --check, --check-runtime y --check-control. El CI previo solo reportó esta diferencia en el job Linux; volver a ejecutar todos los workflows de las tres ramas. README revisados: 2/2.
