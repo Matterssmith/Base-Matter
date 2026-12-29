@@ -4950,3 +4950,8 @@ La ejecución CI del último cambio falló solo en rustfmt del bloque matches de
 ## 2026-12-29 — Ajuste de Vault para pruebas de proceso
 
 La prueba real de whatsapp-matter-control falló al exigir Vault dentro de --serve, porque el harness offline no incluye un servidor Vault. Se mantiene la exigencia de Vault en los preflight --check-control y --check-runtime usados por systemd, y se retira la duplicación dentro del modo de servicio. La autorización global sigue fail-closed cuando Vault no está disponible. Repetir CI completo.
+
+
+## 2026-12-29 — Último ajuste rustfmt
+
+CI volvió a fallar solo por el formato de matches en whatsapp_control.rs: la edición que retiró la exigencia duplicada de Vault restauró una línea compacta. Se corrige en esta revisión y se repetirá el CI completo.
