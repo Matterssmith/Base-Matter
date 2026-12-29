@@ -2568,3 +2568,8 @@ Siguiente trabajo: separar el runtime compartido del código de capacidades de c
 ## 2026-12-29 — Corrección de continuidad CI
 
 El CI del commit 3b6c93b6b0352ff92488982ab743cb5aff4de94a completó formato, compilación, pruebas, Clippy, validación Windows y verificaciones offline de Baileys/LuferOS. Falló exclusivamente el control `scripts/check_continuity.py`: exige que AGENTS.md, docs/DECISION_LOG.md y docs/WORK_CONTINUITY.md cambien dentro del mismo commit. Las actualizaciones secuenciales anteriores dejaron solo un archivo en el commit final y no satisfacen esa regla. Se corrige agrupando los tres registros en un único commit; no es un fallo de código Rust ni acredita conectividad real WhatsApp. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+
+## 2026-12-29 — Reintento atómico del gate de continuidad
+
+Se actualizan simultáneamente AGENTS.md, docs/DECISION_LOG.md, docs/DEVELOPMENT_STATUS.md y docs/WORK_CONTINUITY.md para satisfacer `scripts/check_continuity.py`. El run 52630030307 falló únicamente porque faltó DEVELOPMENT_STATUS.md en el commit anterior; las demás comprobaciones de código, pruebas y plataforma pasaron. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].

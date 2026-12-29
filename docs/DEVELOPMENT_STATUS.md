@@ -4883,3 +4883,8 @@ Refs auditados en GitHub: stable 0a33ccdb25bb5bb46fdee482002b395619612f2b; beta 
 Decisión de seguridad: no habilitar Stable ni Beta en operación real ni describirlos como versiones fuente auténticas hasta integrar y probar el adaptador/runtime compartido sobre cada revisión fuente exacta, o documentar y aprobar expresamente un cambio de arquitectura que defina perfiles de capacidad del mismo snapshot como sustitutos. No modificar ramas oficiales, no abrir sesiones WhatsApp y no desplegar. Alpha continúa como único proveedor operativo existente; la prueba de fan-out local no sustituye la prueba real.
 
 Siguiente trabajo: separar el runtime compartido del código de capacidades de cada rama, preparar overlays/adaptadores reproducibles por SHA fuente, verificar identidad fuente + fingerprint + capacidades en el handshake, añadir pruebas de rechazo de SHA fuente incorrecto y ejecutar CI de cada artefacto. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+
+## 2026-12-29 — Corrección del gate de continuidad (cuatro archivos)
+
+La ejecución 52630030307 confirmó formato, compilación, perfiles offline, pruebas, doc-tests, Clippy, Baileys, LuferOS y Windows aprobados. Falló únicamente `scripts/check_continuity.py`, que requiere cambios en los cuatro archivos AGENTS.md, docs/DECISION_LOG.md, docs/DEVELOPMENT_STATUS.md y docs/WORK_CONTINUITY.md en cada commit. El commit 47aa89cdf7992b0aedba9fcbb5152d2dc0031b3b omitió DEVELOPMENT_STATUS.md; esta corrección lo incorpora en el siguiente commit junto con los otros tres documentos, evitando repetir actualizaciones parciales. No hay fallo de código detectado por ese run. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
