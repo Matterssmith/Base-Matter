@@ -1337,6 +1337,64 @@ async fn handle(
             return Ok(());
         }
         if !is_offline {
+
+                let tokens: Vec<_> = selection.command.split_whitespace().collect();
+                if tokens.first() == Some(&"set") && tokens.get(1) == Some(&"branch") {
+                    if selection.target == Target::All {
+                        let warning = "C=/> no puede cambiar la configuración global; usa =/>set branch stable|beta|alpha.";
+                        let _ = send_text(messages, &chat, AnyMessageContent::Text(warning.to_owned()), MessageGenerationOptions::default()).await;
+                        return Ok(());
+                    }
+                    let branch = match tokens.as_slice() {
+                        ["set", "branch", value] => matter_baileys_rust::multibranch::Branch::parse_name(value),
+                        _ => None,
+                    };
+                    let Some(branch) = branch else {
+                        let warning = "Uso: =/>set branch stable|beta|alpha";
+                        let _ = send_text(messages, &chat, AnyMessageContent::Text(warning.to_owned()), MessageGenerationOptions::default()).await;
+                        return Ok(());
+                    };
+                    let Some(mut event) = admit_multibranch_event(&message, &pn, lid.as_deref())? else {
+                        return Ok(());
+                    };
+                    event.text = format!("=/>set branch {}", branch.as_str());
+                    let reply = match config.runtime_registry.dispatch_control(
+                        matter_baileys_rust::multibranch::Branch::Alpha,
+                        event,
+                    ).await {
+                        Ok(reply) => reply,
+                        Err(_) => {
+                            let warning = "El plano de control Alpha no está disponible.";
+                            let options = MessageGenerationOptions {
+                                quoted: Some(Box::new(message.clone())),
+                                user_jid: creds.me.as_ref().map(|me| me.id.clone()),
+                                ..Default::default()
+                            };
+                            let _ = send_text(messages, &chat, AnyMessageContent::Text(warning.to_owned()), options).await;
+                            return Ok(());
+                        }
+                    };
+                    let token = reply.response_text
+                        .as_deref()
+                        .and_then(|response| serde_json::from_str::<serde_json::Value>(response).ok())
+                        .and_then(|value| value.get("message").and_then(serde_json::Value::as_str).map(str::to_owned));
+                    let expected = format!("MATTER_BRANCH_DEFAULT_SET_V1:{}", branch.as_str());
+                    let body = if reply.status == matter_baileys_rust::multibranch_protocol::ReplyStatus::Success
+                        && token.as_deref() == Some(expected.as_str())
+                    {
+                        config.runtime_registry.set_default_branch(branch)?;
+                        format!("Rama predeterminada actualizada: {}.", branch.as_str())
+                    } else {
+                        "Vault-Matter no autorizó o no pudo guardar el cambio de rama.".to_owned()
+                    };
+                    let options = MessageGenerationOptions {
+                        quoted: Some(Box::new(message.clone())),
+                        user_jid: creds.me.as_ref().map(|me| me.id.clone()),
+                        ..Default::default()
+                    };
+                    let _ = send_text(messages, &chat, AnyMessageContent::Text(body), options).await;
+                    return Ok(());
+                }
             let enabled = config.runtime_registry.enabled_branches()?;
             if enabled.is_empty() {
                 if selection.target != Target::Default || !runtime_pause::status_request(pause_command) {
@@ -2355,6 +2413,11 @@ async fn run() -> Result<u8> {
     if check {
         println!("MATTER_BAILEYS_PREFLIGHT=STORED_IDENTITY_ONLY; no connection opened");
         return Ok(0);
+    }
+    if config.runtime_registry.has_control_target(matter_baileys_rust::multibranch::Branch::Alpha) {
+        if let Err(error) = config.runtime_registry.sync_default_from_vault(&config.owner_jid).await {
+            eprintln!("MATTER_MULTIBRANCH_DEFAULT_SYNC=UNAVAILABLE; using configured fallback: {error}");
+        }
     }
     if !normal && env::var("MATTER_WA_BAILEYS_PILOT").as_deref() != Ok("1") {
         bail!("Explicit pilot opt-in missing");

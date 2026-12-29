@@ -221,6 +221,7 @@ fn official_links(vault: &VaultClient) -> Result<std::collections::BTreeMap<Stri
 
 const DEFAULT_PING_LEVEL: u8 = 2;
 const MAX_FRAME_BYTES: usize = 16 * 1024;
+const MULTIBRANCH_DEFAULT_RECORD: &str = "whatsapp-multibranch-default-v1";
 const MAX_TEXT_BYTES: usize = 4096;
 const MAX_ID_BYTES: usize = 256;
 const MAX_SKEW_SECONDS: u64 = 120;
@@ -588,6 +589,55 @@ impl WhatsAppControlBridge {
 
     pub fn ingest(&self, frame: &WhatsAppControlFrame) -> Result<WhatsAppBridgeOutcome> {
         let (is_owner, is_public_reader) = self.verify_frame(frame)?;
+        let principal = if is_owner {
+            self.config.owner_jid.as_str()
+        } else {
+            frame.actor_id.as_str()
+        };
+        if frame.text == "\u{001f}matter-branch-default:get" {
+            let vault = self
+                .global_vault
+                .as_ref()
+                .ok_or_else(|| anyhow!("Vault global authority unavailable"))?;
+            vault.require_global_owner(principal)?;
+            if !self.replay.claim("whatsapp", &self.config.socket_id, &frame.message_id)? {
+                return Ok(WhatsAppBridgeOutcome::Duplicate);
+            }
+            let branch = vault
+                .config_get(MULTIBRANCH_DEFAULT_RECORD)?
+                .unwrap_or_else(|| "stable".to_owned());
+            if crate::multibranch::Branch::parse_name(&branch).is_none() {
+                bail!("Invalid multibranch default stored in Vault");
+            }
+            return Ok(WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension {
+                command: "get-branch".to_owned(),
+                output: format!("MATTER_BRANCH_DEFAULT_V1:{branch}"),
+            }));
+        }
+        if frame.text.split_whitespace().take(2).eq(["=/>set", "branch"]) {
+            let words: Vec<_> = frame.text.split_whitespace().collect();
+            let branch = match words.as_slice() {
+                ["=/>set", "branch", value] => crate::multibranch::Branch::parse_name(value)
+                    .ok_or_else(|| anyhow!("Uso: =/>set branch stable|beta|alpha"))?,
+                _ => bail!("Uso: =/>set branch stable|beta|alpha"),
+            };
+            let vault = self
+                .global_vault
+                .as_ref()
+                .ok_or_else(|| anyhow!("Vault global authority unavailable"))?;
+            vault.require_global_owner(principal)?;
+            if !self.replay.claim("whatsapp", &self.config.socket_id, &frame.message_id)? {
+                return Ok(WhatsAppBridgeOutcome::Duplicate);
+            }
+            let branch_name = branch.as_str();
+            if vault.config_get(MULTIBRANCH_DEFAULT_RECORD)?.as_deref() != Some(branch_name) {
+                vault.config_set(MULTIBRANCH_DEFAULT_RECORD, branch_name)?;
+            }
+            return Ok(WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension {
+                command: "set-branch".to_owned(),
+                output: format!("MATTER_BRANCH_DEFAULT_SET_V1:{branch_name}"),
+            }));
+        }
 
         // Provider-resolved links are separately signed after initial admission.
         // A user-supplied command cannot select this internal namespace.

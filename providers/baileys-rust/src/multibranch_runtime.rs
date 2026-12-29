@@ -67,14 +67,23 @@ impl RuntimeRegistry {
                 Some(value) if value.eq_ignore_ascii_case("true") || value.eq_ignore_ascii_case("on") => true,
                 _ => bail!("Invalid multibranch enabled flag"),
             };
-            if !enabled {
-                continue;
-            }
             let address_name = format!("MATTER_WA_MULTIBRANCH_{suffix}_ADDR");
             let sha_name = format!("MATTER_WA_MULTIBRANCH_{suffix}_SHA");
             let key_name = format!("MATTER_WA_MULTIBRANCH_{suffix}_KEY_HEX");
-            let address: SocketAddr = get(&address_name)
-                .ok_or_else(|| anyhow!("Missing enabled runtime address"))?
+            let address_value = get(&address_name);
+            let sha_value = get(&sha_name);
+            let key_value = get(&key_name);
+            let configured = [address_value.is_some(), sha_value.is_some(), key_value.is_some()]
+                .into_iter()
+                .filter(|present| *present)
+                .count();
+            if configured == 0 && !enabled {
+                continue;
+            }
+            if configured != 3 {
+                bail!("A configured runtime requires address, SHA and HMAC key");
+            }
+            let address: SocketAddr = address_value.expect("configured address is present")
                 .parse()
                 .map_err(|_| anyhow!("Invalid runtime address"))?;
             let SocketAddr::V4(address) = address else {
@@ -83,15 +92,13 @@ impl RuntimeRegistry {
             if *address.ip() != Ipv4Addr::LOCALHOST || address.port() == 0 {
                 bail!("Runtime address must be IPv4 loopback with a nonzero port");
             }
-            let runtime_sha = get(&sha_name)
-                .ok_or_else(|| anyhow!("Missing enabled runtime SHA"))?;
+            let runtime_sha = sha_value.expect("configured runtime SHA is present");
             if runtime_sha.len() != 40
                 || !runtime_sha.bytes().all(|byte| byte.is_ascii_hexdigit())
             {
                 bail!("Invalid runtime SHA");
             }
-            let key_hex = get(&key_name)
-                .ok_or_else(|| anyhow!("Missing enabled runtime key"))?;
+            let key_hex = key_value.expect("configured runtime key is present");
             if key_hex.len() != 64 || !key_hex.bytes().all(|byte| byte.is_ascii_hexdigit()) {
                 bail!("Invalid runtime HMAC key");
             }
@@ -113,12 +120,82 @@ impl RuntimeRegistry {
                 runtime_sha: runtime_sha.to_ascii_lowercase(),
                 key: Arc::new(Zeroizing::new(key)),
             });
-            policy.set_enabled(branch, true);
+            if enabled {
+                policy.set_enabled(branch, true);
+            }
         }
         Ok(Self {
             policy: RwLock::new(policy),
             targets,
         })
+    }
+
+
+    pub fn has_control_target(&self, branch: Branch) -> bool {
+        self.targets[Self::index(branch)].is_some()
+    }
+
+    /// Deliver a management event to a configured controller even when its
+    /// branch is disabled. This is reserved for Vault-authorized global policy.
+    pub async fn dispatch_control(&self, branch: Branch, event: RuntimeEvent) -> Result<crate::multibranch_protocol::ReplyPayload> {
+        let runtime = self.targets[Self::index(branch)]
+            .clone()
+            .ok_or_else(|| anyhow!("multibranch_control_runtime_not_configured"))?;
+        let payload = EventPayload {
+            protocol_version: PROTOCOL_VERSION,
+            event_id: event.event_id,
+            message_id: event.message_id,
+            from_me: event.from_me,
+            branch: Self::protocol_branch(branch),
+            runtime_sha: runtime.runtime_sha.clone(),
+            chat_jid: event.chat_jid,
+            sender_jid: event.sender_jid,
+            text: event.text,
+            received_at_unix_ms: event.received_at_unix_ms,
+        };
+        let signed = SignedEvent::sign(payload, &runtime.key[..])?;
+        deliver_runtime(
+            runtime.address,
+            &signed,
+            &runtime.key[..],
+            Self::protocol_branch(branch),
+            &runtime.runtime_sha,
+        )
+        .await
+    }
+
+    /// Load the persistent default from Vault through the Alpha control plane.
+    /// Alpha may be disabled as a command branch while its management listener
+    /// remains configured and available.
+    pub async fn sync_default_from_vault(&self, owner_jid: &str) -> Result<()> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_millis() as u64;
+        let event = RuntimeEvent {
+            event_id: format!("evt-branch-sync-{now}"),
+            message_id: format!("matter-branch-sync-{now}"),
+            chat_jid: owner_jid.to_owned(),
+            sender_jid: owner_jid.to_owned(),
+            text: "\u{001f}matter-branch-default:get".to_owned(),
+            from_me: false,
+            received_at_unix_ms: now,
+        };
+        let reply = self.dispatch_control(Branch::Alpha, event).await?;
+        if reply.status != ReplyStatus::Success {
+            bail!("Vault multibranch default sync denied");
+        }
+        let response = reply.response_text.ok_or_else(|| anyhow!("Missing Vault branch response"))?;
+        let json: serde_json::Value = serde_json::from_str(&response)?;
+        let message = json
+            .get("message")
+            .and_then(serde_json::Value::as_str)
+            .ok_or_else(|| anyhow!("Invalid Vault branch response"))?;
+        let branch_name = message
+            .strip_prefix("MATTER_BRANCH_DEFAULT_V1:")
+            .ok_or_else(|| anyhow!("Invalid Vault branch token"))?;
+        let branch = Branch::parse_name(branch_name)
+            .ok_or_else(|| anyhow!("Invalid Vault default branch"))?;
+        self.set_default_branch(branch)
     }
 
     pub fn default_branch(&self) -> Result<Branch> {

@@ -81,6 +81,23 @@ pub enum Branch {
 }
 
 impl Branch {
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Stable => "stable",
+            Self::Beta => "beta",
+            Self::Alpha => "alpha",
+        }
+    }
+
+    pub fn parse_name(value: &str) -> Option<Self> {
+        match value.to_ascii_lowercase().as_str() {
+            "stable" => Some(Self::Stable),
+            "beta" => Some(Self::Beta),
+            "alpha" => Some(Self::Alpha),
+            _ => None,
+        }
+    }
     pub const ALL: [Self; 3] = [Self::Stable, Self::Beta, Self::Alpha];
 
     pub const fn marker(self) -> &'static str {
