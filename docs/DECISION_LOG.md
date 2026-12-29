@@ -1950,3 +1950,8 @@ Se agrega `--check-runtime` al controlador. Antes de iniciar el listener, exige 
 ## 2026-12-29 — Feature gate del runtime compartido
 
 El proveedor antiguo `whatsapp-rust` falló su CI de compatibilidad porque importa el archivo compartido `providers/common/control.rs`, que ahora contiene el campo RuntimeRegistry exclusivo de Baileys-Rust. Se aísla esa integración con la feature `multibranch`: Baileys-Rust la activa por defecto y el proveedor legado la declara desactivada. No se incorpora el runtime nuevo al proveedor antiguo ni se cambia el proveedor elegido para operación.
+
+
+## 2026-12-29 — Separación del bridge global y el proveedor único
+
+La topología requiere cuatro controladores: un bridge global para el protocolo SignedFrame legado y tres listeners branch para SignedEvent multirrama. Se añade `base-matter-control.service` para el bridge global y se mantiene `base-matter-runtime@.service` para cada rama. Se añade `base-matter-baileys.service` como único proceso con sesión WhatsApp, que depende del bridge global y del listener de control Alpha; Beta/Stable se declaran Wants opcionales para preservar independencia ante fallos. Baileys inicia exclusivamente con `--resume-only`, sin pairing. CI compila/publica el binario del proveedor desde Alpha y verifica las tres unidades; no inicia servicios.

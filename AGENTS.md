@@ -2610,3 +2610,8 @@ Se añade `--check-runtime` al controlador. Verifica que `MATTER_WA_RUNTIME_BRAN
 ## 2026-12-29 — Aislamiento del proveedor legado whatsapp-rust
 
 La integración multirrama en `providers/common/control.rs` queda bajo la feature explícita `multibranch`. Baileys-Rust la activa por defecto; el crate legado `providers/whatsapp-rust` declara la feature pero no la activa, por lo que conserva su API antigua y no intenta importar RuntimeRegistry. Esto mantiene su CI de compatibilidad sin convertirlo en proveedor operativo ni sustituir Baileys-Rust.
+
+
+## 2026-12-29 — Topología completa de procesos
+
+Se añaden unidades separadas para el bridge global (`base-matter-control.service`), tres controladores branch (`base-matter-runtime@stable|beta|alpha.service`) y un único proveedor/coordinador Baileys (`base-matter-baileys.service`). El proveedor depende del bridge global y del plano de control Alpha; Beta/Stable son Wants opcionales para que una rama caída no apague las otras. El proveedor usa exclusivamente `--resume-only`, nunca pairing. CI construye/publica el binario Baileys-Rust desde Alpha y verifica las tres unidades systemd. Las unidades no se habilitan ni inician desde CI.

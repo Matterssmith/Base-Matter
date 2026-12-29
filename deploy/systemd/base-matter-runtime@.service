@@ -10,6 +10,7 @@ Type=simple
 User=base-matter
 Group=base-matter
 UMask=0077
+EnvironmentFile=/etc/base-matter/vault.env
 EnvironmentFile=/etc/base-matter/multibranch/%i.env
 WorkingDirectory=/opt/base-matter/multibranch/%i
 ExecStartPre=/usr/bin/env -- /opt/base-matter/multibranch/%i/whatsapp-matter-control --check-runtime

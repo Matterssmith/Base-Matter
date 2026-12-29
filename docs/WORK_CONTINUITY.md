@@ -2416,3 +2416,10 @@ Se implementa `whatsapp-matter-control --check-runtime`: exige rama y SHA exacto
 ## 2026-12-29 — Separación de Baileys-Rust y whatsapp-rust legado
 
 El CI de compatibilidad del proveedor antiguo falló por un import de RuntimeRegistry en el módulo compartido. Se protegió el campo/import/construcción del registro con la feature `multibranch`; Baileys-Rust la activa por defecto y whatsapp-rust la declara pero la mantiene apagada. No se usa el proveedor antiguo para sesiones ni se reemplaza Baileys-Rust. README revisados: 2/2.
+
+
+## 2026-12-29 — Bridge global, runtimes y Baileys único
+
+Se añade `base-matter-control.service` para el bridge global SignedFrame, `base-matter-runtime@.service` para stable/beta/alpha SignedEvent, y `base-matter-baileys.service` para el único proveedor Baileys. La unidad Baileys depende de control global y Alpha; Beta/Stable son Wants opcionales. El proveedor ejecuta `--resume-only`, nunca pairing. El workflow Alpha compila y publica `matter-baileys-rust` con el overlay fijado de LuferOS y sin credenciales. CI verifica todas las unidades systemd. No instalar, habilitar ni iniciar desde CI. README revisados: 2/2.
+
+Pendiente: completar CI, provisionar `vault.env`, `control.env`, `multibranch/<branch>.env` y `baileys.env` fuera de Git; comprobar que las DB, puertos y claves son únicos; instalar binarios con sus SHA; ejecutar preflight sin conexión WhatsApp; verificar Vault/Matter y solo después una prueba controlada de una única sesión.
