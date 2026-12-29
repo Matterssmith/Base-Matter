@@ -153,6 +153,9 @@ impl RuntimeRegistry {
     /// receives a separately signed envelope and returns an independently
     /// authenticated outcome. Controller replay storage is authoritative per branch.
     pub async fn dispatch(&self, target: Target, event: RuntimeEvent) -> Result<Vec<BranchResult>> {
+        if target == Target::All && !crate::multibranch::fanout_safe(&event.text) {
+            bail!("fanout_requires_read_only_command");
+        }
         let branches = self
             .policy
             .read()
@@ -303,6 +306,22 @@ mod tests {
         registry.set_default_branch(Branch::Beta).unwrap();
         assert_eq!(registry.default_branch().unwrap(), Branch::Beta);
         assert!(registry.enabled_branches().unwrap().is_empty());
+    }
+
+
+    #[tokio::test]
+    async fn all_selector_rejects_mutating_commands_even_without_configured_runtimes() {
+        let registry = RuntimeRegistry::from_reader(|_| None).unwrap();
+        let event = RuntimeEvent {
+            event_id: "evt-fanout-denied".into(),
+            message_id: "3EB0A1B2C3D4E5F6".into(),
+            chat_jid: "5215555550000@s.whatsapp.net".into(),
+            sender_jid: "5215555550000@s.whatsapp.net".into(),
+            text: "=/ >set branch alpha".replace("=/ >", "=/ >"),
+            from_me: false,
+            received_at_unix_ms: 1_798_430_400_000,
+        };
+        assert!(registry.dispatch(Target::All, event).await.is_err());
     }
 
     #[tokio::test]

@@ -354,7 +354,7 @@ pub fn admit_multibranch_event(
             return Ok(None);
         };
         if group_id.is_empty()
-            || group_id.len() > 100
+            || group_id.len() > 64
             || !group_id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
         {
             return Ok(None);
@@ -406,7 +406,7 @@ pub fn admit_multibranch_event(
         message_id: message_id.to_owned(),
         chat_jid: chat,
         sender_jid: sender,
-        text,
+        text: text.to_owned(),
         from_me: false,
         received_at_unix_ms,
     }))
@@ -536,7 +536,6 @@ pub fn full_menus_request(text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-
 
     #[test]
     fn multibranch_admission_preserves_external_sender_and_rejects_bot_origin() {
