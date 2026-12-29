@@ -1935,3 +1935,8 @@ Los primeros workflows de Beta y Stable completaron las pruebas de código y fal
 ## 2026-12-29 — Supervisión de procesos por systemd
 
 Se añade una plantilla `base-matter-runtime@.service` con una instancia por rama. Cada proceso carga su propio binario y env file, persiste solo en su StateDirectory privado, queda limitado a loopback/Unix sockets y tiene política de reinicio acotada. La unidad no se activa ni se despliega. El proveedor Baileys único continúa separado de los tres controladores. CI valida la unidad con `systemd-analyze verify`. Las rutas de instalación y archivos de entorno deben provisionarse fuera de Git con DB, puertos, claves y SHA de build exclusivos.
+
+
+## 2026-12-29 — Gate de whitespace compatible con checkout superficial
+
+El gate anterior intentó comparar contra el padre del segundo padre del merge, pero Actions usa `fetch-depth: 2` y ese objeto no está disponible. Se restablece `git diff --check HEAD^ HEAD`. Las importaciones iniciales ya fueron seguidas por commits incrementales, por lo que los nuevos commits comparan solo los cambios recientes; no hace falta descargar todo el historial ni omitir el control.

@@ -2595,3 +2595,8 @@ El primer CI de Beta/Stable compiló y pasó las suites principales, pero falló
 ## 2026-12-29 — Plantilla systemd por runtime
 
 Se añade `deploy/systemd/base-matter-runtime@.service` para ejecutar cada controlador como instancia independiente stable/beta/alpha. Cada instancia usa su binario y archivo de entorno propios, StateDirectory privado, loopback/Unix sockets, límites de red y reinicio acotado. La unidad no se habilita ni inicia automáticamente; requiere que el operador instale el artefacto de esa rama y provisiona su archivo `/etc/base-matter/multibranch/<branch>.env` con DB/puerto/keys exclusivos y SHA de build coincidente. CI verifica la sintaxis con systemd-analyze. Esto supervisa los controladores; el único proveedor Baileys sigue siendo un proceso separado. No iniciar ni desplegar.
+
+
+## 2026-12-29 — Ajuste final del gate de whitespace
+
+La comprobación temporal basada en `HEAD^2^` no funcionó en el checkout superficial de Actions porque no descarga el segundo padre del merge. Se vuelve a `git diff --check HEAD^ HEAD`: los commits de integración incrementales actuales comparan contra el árbol ya portado, por lo que el gate revisa el delta real sin necesitar historial adicional. Los commits iniciales de importación quedaron superados por commits incrementales posteriores.
