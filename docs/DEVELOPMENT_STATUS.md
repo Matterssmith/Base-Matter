@@ -4804,3 +4804,7 @@ Se corrigen los valores de SHA en las fixtures de configuración: la prueba de d
 ## 2026-12-29 — Ajuste final de rustfmt en pruebas TCP
 
 Se aplica el formato requerido por rustfmt a la regresión del listener TCP. La lógica de prueba no cambia; el siguiente workflow verifica el SHA actualizado.
+
+## 2026-12-29 — Separación estricta entre cuenta del bot y Owner global
+
+El adaptador de runtime ya no convierte mensajes `from_me=true` de la cuenta conectada en actor Owner. Los eventos originados por el propio bot se rechazan como entrada de comandos. Para mensajes entrantes, el actor es el sender PN/LID autenticado y el `WhatsAppControlBridge` conserva la comprobación Vault global antes de autorizar controles privilegiados. Se actualizan pruebas para cubrir el rechazo de mensajes originados por el bot. Esta corrección es requisito para que el número del bot no sea considerado prueba de identidad del Owner.

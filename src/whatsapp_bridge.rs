@@ -329,12 +329,11 @@ impl WhatsAppControlBridge {
     ) -> Result<WhatsAppControlFrame> {
         event.verify(&self.key[..], expected_branch, expected_runtime_sha)?;
         let payload = &event.payload;
+        if payload.from_me {
+            bail!("Bot-originated WhatsApp messages cannot authorize controller commands");
+        }
         let timestamp = i64::try_from(payload.received_at_unix_ms / 1000)?;
-        let actor_id = if payload.from_me {
-            self.config.owner_actor_id.clone()
-        } else {
-            payload.sender_jid.clone()
-        };
+        let actor_id = payload.sender_jid.clone();
         let mut frame = WhatsAppControlFrame {
             version: VERSION,
             socket_id: self.config.socket_id.clone(),

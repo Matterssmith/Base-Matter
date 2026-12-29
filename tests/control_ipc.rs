@@ -55,7 +55,7 @@ fn runtime_event(event_id: &str, message_id: &str, text: &str, from_me: bool) ->
 #[test]
 fn multibranch_runtime_adapter_preserves_original_replay_identity() {
     let (service, _) = make();
-    let event = runtime_event("evt-runtime-1", "wa-message-1", "=/>status", true);
+    let event = runtime_event("evt-runtime-1", "wa-message-1", "=/>status", false);
     let first = service
         .dispatch_runtime_event(&event, RuntimeBranch::Alpha, RUNTIME_SHA)
         .unwrap();
@@ -69,10 +69,20 @@ fn multibranch_runtime_adapter_preserves_original_replay_identity() {
     assert_eq!(second.payload.status, ReplyStatus::Duplicate);
 }
 
+
+#[test]
+fn multibranch_runtime_rejects_bot_originated_events_as_owner_commands() {
+    let (service, _) = make();
+    let event = runtime_event("evt-bot-origin", "wa-bot-message", "=/>status", true);
+    assert!(service
+        .dispatch_runtime_event(&event, RuntimeBranch::Alpha, RUNTIME_SHA)
+        .is_err());
+}
+
 #[test]
 fn multibranch_runtime_adapter_rejects_branch_sha_and_hmac_mismatches() {
     let (service, _) = make();
-    let event = runtime_event("evt-runtime-2", "wa-message-2", "=/>status", true);
+    let event = runtime_event("evt-runtime-2", "wa-message-2", "=/>status", false);
     assert!(service
         .dispatch_runtime_event(&event, RuntimeBranch::Beta, RUNTIME_SHA)
         .is_err());
@@ -101,7 +111,7 @@ fn multibranch_runtime_listener_accepts_one_signed_event_and_returns_correlated_
             .unwrap();
     });
     let mut client = TcpStream::connect(address).unwrap();
-    let event = runtime_event("evt-runtime-tcp", "wa-message-tcp", "=/>status", true);
+    let event = runtime_event("evt-runtime-tcp", "wa-message-tcp", "=/>status", false);
     client
         .write_all(&serde_json::to_vec(&event).unwrap())
         .unwrap();
