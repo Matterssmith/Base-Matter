@@ -1,12 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
-branch="\${1:-}"
+if [[ $# -ne 1 ]]; then
+  echo "Usage: $0 stable|beta|alpha" >&2
+  exit 2
+fi
+branch="$1"
 case "$branch" in
   stable|beta|alpha) ;;
   *) echo "Usage: $0 stable|beta|alpha" >&2; exit 2 ;;
 esac
 
-root="$(cd "$(dirname "\${BASH_SOURCE[0]}")/.." && pwd)"
+root="$(cd "$(dirname "$0")/.." && pwd)"
 if ! git -C "$root" diff --quiet || ! git -C "$root" diff --cached --quiet; then
   echo "Refusing to build a runtime from tracked uncommitted changes." >&2
   exit 1
