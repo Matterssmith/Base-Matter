@@ -342,7 +342,7 @@ pub fn admit_multibranch_event(
         return Ok(None);
     };
     let _lid = session_lid.and_then(canonical_user).filter(|jid| jid.ends_with("@lid"));
-    if message.key.from_me.unwrap_or(false) {
+    if message.key.from_me != Some(false) {
         return Ok(None);
     }
     let Some(raw_chat) = message.key.remote_jid.as_deref() else {
@@ -585,7 +585,7 @@ mod tests {
             "0123456789abcdef0123456789abcdef01234567",
         ).is_ok());
         assert!(admit_multibranch_event(&make(Some(true)), pn, None).unwrap().is_none());
-        assert!(admit_multibranch_event(&make(None), pn, None).unwrap().is_some());
+        assert!(admit_multibranch_event(&make(None), pn, None).unwrap().is_none());
     }
 
     #[test]
