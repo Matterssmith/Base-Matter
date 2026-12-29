@@ -4930,3 +4930,8 @@ El workflow whatsapp-rust CI de Alpha falló al compilar el proveedor legado por
 ## 2026-12-29 — Topología de ejecución y artefacto Baileys
 
 Se definieron unidades para el bridge global, cada controlador de rama y el único proveedor Baileys. El proveedor depende del bridge global y del control Alpha; Beta/Stable se inician como dependencias opcionales. La unidad Baileys usa `--check` y `--resume-only`, no pairing. El workflow Alpha ahora compila el binario `matter-baileys-rust` con el overlay de LuferOS y publica un artefacto sin credenciales. CI verificará el empaquetado y las unidades systemd. Pendiente instalación manual de artefactos, provisionamiento privado de env files, preflight real de los cuatro controladores y del proveedor, y validación Vault/Matter antes de conectar WhatsApp.
+
+
+## 2026-12-29 — Corrección rustfmt de build identity
+
+El CI de Alpha/Beta/Stable y feature pasó a fallar antes de las pruebas por una única diferencia de rustfmt en `build.rs`. El texto del error se compactó al formato exigido. El resto de la ejecución no llegó a empezar en esos runs; la nueva revisión volverá a ejecutar el workflow completo.
