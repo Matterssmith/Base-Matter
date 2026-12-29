@@ -155,3 +155,7 @@ Se añade una prueba de admisión de evento entrante que comprueba que el sender
 ## 2026-12-29 — Política de fan-out reforzada en el registro
 
 La restricción de C=/> de solo lectura se aplica ahora también dentro de `RuntimeRegistry::dispatch`, no únicamente en el callback principal, de modo que ningún otro consumidor del coordinador puede saltársela. Se añade prueba de rechazo de mutaciones aun cuando no haya runtimes configurados. La admisión limita los JIDs de grupo al mismo máximo de 64 caracteres del protocolo.
+
+## 2026-12-29 — Fixture de comando fan-out
+
+La regresión del rechazo de mutaciones usa ahora el comando real `=/>set branch alpha`, sin normalización artificial de espacios.
