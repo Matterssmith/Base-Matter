@@ -2600,3 +2600,8 @@ Se añade `deploy/systemd/base-matter-runtime@.service` para ejecutar cada contr
 ## 2026-12-29 — Ajuste final del gate de whitespace
 
 La comprobación temporal basada en `HEAD^2^` no funcionó en el checkout superficial de Actions porque no descarga el segundo padre del merge. Se vuelve a `git diff --check HEAD^ HEAD`: los commits de integración incrementales actuales comparan contra el árbol ya portado, por lo que el gate revisa el delta real sin necesitar historial adicional. Los commits iniciales de importación quedaron superados por commits incrementales posteriores.
+
+
+## 2026-12-29 — Preflight de identidad antes de iniciar cada runtime
+
+Se añade `--check-runtime` al controlador. Verifica que `MATTER_WA_RUNTIME_BRANCH/SHA` coincidan con la identidad incrustada al compilar y valida configuración/rutas/lock sin crear DB ni abrir listener. La plantilla systemd ejecuta este preflight en `ExecStartPre` antes de `--serve-runtime`. Así un env file cruzado, binario de otra rama o SHA incorrecto impide iniciar el proceso. No iniciar servicios desde CI.

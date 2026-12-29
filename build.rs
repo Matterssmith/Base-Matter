@@ -14,7 +14,7 @@ fn main() {
             }
             if sha.len() != 40 || !sha.bytes().all(|byte| byte.is_ascii_hexdigit()) {
                 panic!(
-                    "MATTER_WA_BUILD_SHA must be a 40-character hexadecimal runtime fingerprint"
+                    "MATTER_WA_BUILD_SHA must be a 40-character hexadecimal source commit SHA"
                 );
             }
             println!("cargo:rustc-env=MATTER_WA_BUILD_BRANCH={branch}");
