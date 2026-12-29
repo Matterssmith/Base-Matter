@@ -4915,3 +4915,8 @@ Se incorpora una unidad systemd parametrizada para stable/beta/alpha. La plantil
 ## 2026-12-29 — CI: checkout superficial y whitespace
 
 La verificación de la plantilla systemd aún no ha concluido en el SHA más reciente. El workflow anterior falló en el paso final porque intentó leer `HEAD^2^`, ausente con `fetch-depth: 2`; el resto de suites ya había avanzado correctamente. Se reemplazó por `git diff --check HEAD^ HEAD`, suficiente para los commits incrementales posteriores a la importación. El siguiente CI debe confirmar el cambio.
+
+
+## 2026-12-29 — Validación previa de binario y entorno
+
+El controlador ya expone `--check-runtime`, que comprueba la identidad de rama/SHA de compilación frente al env file y valida DB/lock/propietario sin crear estado ni abrir listener. La unidad systemd lo ejecuta antes del proceso permanente. Pendiente CI del cambio, preparar env files privados y validar los tres controladores en preflight sobre el host; no se han iniciado procesos.

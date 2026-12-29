@@ -12,6 +12,7 @@ Group=base-matter
 UMask=0077
 EnvironmentFile=/etc/base-matter/multibranch/%i.env
 WorkingDirectory=/opt/base-matter/multibranch/%i
+ExecStartPre=/usr/bin/env -- /opt/base-matter/multibranch/%i/whatsapp-matter-control --check-runtime
 ExecStart=/usr/bin/env -- /opt/base-matter/multibranch/%i/whatsapp-matter-control --serve-runtime
 Restart=on-failure
 RestartSec=3

@@ -2406,3 +2406,8 @@ Pendiente: diseñar y probar el provisionamiento de env files sin secretos en Gi
 ## 2026-12-29 — Corrección del gate whitespace en Actions
 
 La variante `HEAD^2^..HEAD` falló porque el checkout superficial no descarga ese ancestro. Se restableció `git diff --check HEAD^ HEAD`; las importaciones iniciales ya tienen commits incrementales posteriores, así que el gate cubre el delta nuevo sin fetch completo. Las suites y la unidad systemd se verifican en el siguiente CI. README revisados: 2/2.
+
+
+## 2026-12-29 — Preflight de identidad por runtime
+
+Se implementa `whatsapp-matter-control --check-runtime`: exige rama y SHA exactos del binario, valida la configuración del controlador y las rutas privadas sin crear DB ni abrir listener. La plantilla systemd lo ejecuta en `ExecStartPre` y solo después arranca `--serve-runtime`. Pendiente CI y ejecución de preflight con archivos de entorno provisionados de forma privada. README revisados: 2/2. No iniciar WhatsApp ni pairing.

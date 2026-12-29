@@ -156,6 +156,7 @@ fn main() -> Result<()> {
             | "--serve"
             | "--serve-runtime"
             | "--check"
+            | "--check-runtime"
             | "--set-chat-policy"
             | "--import-replay-json"
             | "--prepare-baileys-session"
@@ -182,7 +183,17 @@ fn main() -> Result<()> {
     if bridge_key == replay_key {
         bail!("Transport authentication and replay keys must differ");
     }
-    if action == "--check" {
+    if action == "--check-runtime" {
+        let branch = required("MATTER_WA_RUNTIME_BRANCH")?;
+        let runtime_sha = required("MATTER_WA_RUNTIME_SHA")?;
+        if !matches!(branch.as_str(), "stable" | "beta" | "alpha")
+            || option_env!("MATTER_WA_BUILD_BRANCH") != Some(branch.as_str())
+            || option_env!("MATTER_WA_BUILD_SHA") != Some(runtime_sha.as_str())
+        {
+            bail!("Runtime identity does not match the build-time branch and SHA");
+        }
+    }
+    if matches!(action.as_str(), "--check" | "--check-runtime") {
         // Verify configuration without creating SQLite, locks or a listener.
         let jid_user = jid.split('@').next().unwrap_or("");
         if socket.is_empty()
