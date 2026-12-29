@@ -1,6 +1,6 @@
 # WhatsApp multirrama — diseño y criterios de aceptación
 
-Estado: diseño aprobado; primitives de coordinación offline añadidas en feature; integración live y pruebas locales pendientes.
+Estado: parser, protocolo HMAC, RuntimeRegistry y fan-out están conectados al callback normal de Baileys; los controladores se compilan por rama y SHA fuente. Pendientes: CI final de Beta/Stable, supervisor de procesos, aislamiento operativo y validación Vault/Matter.
 Rama de trabajo: `feature/multibranch-whatsapp`, creada desde `alpha`.
 La implementación se porta desde Alpha a Beta y Stable en una fase inicial no estable; la estabilización y validación se realizan después.
 

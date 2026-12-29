@@ -4900,3 +4900,8 @@ Los builds empaquetables de Stable/Beta/Alpha quedan bloqueados intencionalmente
 Se portó el snapshot de código de Alpha a Beta y Stable en commits de integración que preservan los historiales. Las tres ramas ya contienen el código multirrama, protocolo HMAC, controlador y Baileys-Rust del snapshot integrado. Beta y Stable están en fase de integración no estable; no se afirma que los tres runtimes arranquen ni que el fan-out live esté completo.
 
 El script de build compila el controlador de la rama actual, exige coincidencia de rama y SHA de checkout, incorpora esa identidad en tiempo de compilación y produce un paquete independiente con checksum y BUILD_INFO. El workflow ejecuta y publica el artefacto en cada rama. Pendiente: CI completo de ambas ramas, revisar incompatibilidades, supervisor de procesos, aislamiento total de recursos, conexión de callbacks live, verificación Vault/Matter y prueba controlada. No pairing ni despliegue.
+
+
+## 2026-12-29 — CI inicial de Beta/Stable
+
+En las primeras integraciones, las suites de Baileys offline, LuferOS y Windows terminaron correctamente. Linux completó formato, check, pruebas y Clippy, pero falló al final en `git diff --check HEAD^ HEAD` por whitespace histórico importado desde Alpha. Se ajustó el gate para validar solo el delta fuente de los merge commits, sin omitir la verificación en commits normales. Los workflows de las revisiones corregidas están pendientes.
