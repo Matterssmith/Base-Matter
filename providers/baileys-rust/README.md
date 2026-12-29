@@ -605,3 +605,8 @@ Refs auditados en GitHub: stable 0a33ccdb25bb5bb46fdee482002b395619612f2b; beta 
 Decisión de seguridad: no habilitar Stable ni Beta en operación real ni describirlos como versiones fuente auténticas hasta integrar y probar el adaptador/runtime compartido sobre cada revisión fuente exacta, o documentar y aprobar expresamente un cambio de arquitectura que defina perfiles de capacidad del mismo snapshot como sustitutos. No modificar ramas oficiales, no abrir sesiones WhatsApp y no desplegar. Alpha continúa como único proveedor operativo existente; la prueba de fan-out local no sustituye la prueba real.
 
 Siguiente trabajo: separar el runtime compartido del código de capacidades de cada rama, preparar overlays/adaptadores reproducibles por SHA fuente, verificar identidad fuente + fingerprint + capacidades en el handshake, añadir pruebas de rechazo de SHA fuente incorrecto y ejecutar CI de cada artefacto. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+
+## Estado de builds multirrama (2026-12-29)
+
+El proveedor Baileys-Rust sigue siendo la implementación disponible en Alpha. El controlador/protocolo multirrama desarrollado en feature todavía no está integrado como overlay reproducible en los árboles fuente oficiales Stable y Beta, ni se ha demostrado un build de Alpha desde su SHA oficial. Por seguridad, el script de build devuelve código 3 para las tres ramas y no crea binarios. CI verifica el bloqueo, no una compilación multirrama aprobada. No iniciar WhatsApp ni pairing hasta completar los adaptadores y la verificación de Vault/Matter.

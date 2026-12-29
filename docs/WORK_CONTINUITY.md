@@ -2377,3 +2377,8 @@ El CI del commit 3b6c93b6b0352ff92488982ab743cb5aff4de94a completó formato, com
 ## 2026-12-29 — Reintento atómico del gate de continuidad
 
 Se actualizan simultáneamente AGENTS.md, docs/DECISION_LOG.md, docs/DEVELOPMENT_STATUS.md y docs/WORK_CONTINUITY.md para satisfacer `scripts/check_continuity.py`. El run 52630030307 falló únicamente porque faltó DEVELOPMENT_STATUS.md en el commit anterior; las demás comprobaciones de código, pruebas y plataforma pasaron. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+
+## 2026-12-29 — Gate de build fuente auténtica
+
+Se reemplaza la compilación engañosa de perfiles desde feature por un rechazo explícito (código 3) para stable/beta/alpha. No se generan artefactos hasta integrar adaptadores reproducibles sobre los SHA oficiales. El workflow ahora comprueba el bloqueo y falla si el script produce un binario o devuelve otro código. Auditoría de árboles: Stable carece de controlador/proveedor WhatsApp; Beta tiene controlador IPC y proveedor whatsapp-rust legado; Alpha tiene Baileys-Rust y controlador actual. La implementación multirrama sigue en feature. SHA fijados: stable 0a33ccdb25bb5bb46fdee482002b395619612f2b; beta 9fa08cb851ef6cebba29723759e6d02452c90193; alpha 68a52f2219ac5824c6c7688437a699f1b01fd4c2. README revisados: 2/2. No se modifican ramas oficiales ni se inicia WhatsApp.

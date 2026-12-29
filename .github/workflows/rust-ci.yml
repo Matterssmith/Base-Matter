@@ -78,12 +78,21 @@ jobs:
       - name: Verify all targets
         run: cargo check --all-targets --locked
 
-      - name: Verify isolated multibranch runtime identities
+      - name: Verify source-authentic multibranch build gate
         shell: bash
         run: |
           bash -n scripts/build-multibranch-runtime.sh
           for branch in stable beta alpha; do
-            bash scripts/build-multibranch-runtime.sh "$branch"
+            if bash scripts/build-multibranch-runtime.sh "$branch"; then
+              echo "Unexpected runtime artifact build for $branch" >&2
+              exit 1
+            else
+              status=$?
+              if [[ "$status" -ne 3 ]]; then
+                echo "Unexpected build-gate exit for $branch: $status" >&2
+                exit "$status"
+              fi
+            fi
           done
 
       - name: Run all default tests

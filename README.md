@@ -3852,3 +3852,8 @@ Refs auditados en GitHub: stable 0a33ccdb25bb5bb46fdee482002b395619612f2b; beta 
 Decisión de seguridad: no habilitar Stable ni Beta en operación real ni describirlos como versiones fuente auténticas hasta integrar y probar el adaptador/runtime compartido sobre cada revisión fuente exacta, o documentar y aprobar expresamente un cambio de arquitectura que defina perfiles de capacidad del mismo snapshot como sustitutos. No modificar ramas oficiales, no abrir sesiones WhatsApp y no desplegar. Alpha continúa como único proveedor operativo existente; la prueba de fan-out local no sustituye la prueba real.
 
 Siguiente trabajo: separar el runtime compartido del código de capacidades de cada rama, preparar overlays/adaptadores reproducibles por SHA fuente, verificar identidad fuente + fingerprint + capacidades en el handshake, añadir pruebas de rechazo de SHA fuente incorrecto y ejecutar CI de cada artefacto. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+
+## Estado de builds multirrama (2026-12-29)
+
+Los artefactos oficiales Stable/Beta/Alpha no se generan todavía. El runtime multirrama está en la rama feature y no se ha portado como overlay reproducible a los SHA fuente oficiales. El script de build rechaza las tres ramas sin crear artefactos hasta completar y verificar esos adaptadores. CI comprueba este bloqueo; un CI verde no equivale a tres builds fuente auténticos ni a una prueba de WhatsApp real. No iniciar ni desplegar.

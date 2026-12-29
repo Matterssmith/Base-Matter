@@ -4888,3 +4888,8 @@ Siguiente trabajo: separar el runtime compartido del código de capacidades de c
 ## 2026-12-29 — Corrección del gate de continuidad (cuatro archivos)
 
 La ejecución 52630030307 confirmó formato, compilación, perfiles offline, pruebas, doc-tests, Clippy, Baileys, LuferOS y Windows aprobados. Falló únicamente `scripts/check_continuity.py`, que requiere cambios en los cuatro archivos AGENTS.md, docs/DECISION_LOG.md, docs/DEVELOPMENT_STATUS.md y docs/WORK_CONTINUITY.md en cada commit. El commit 47aa89cdf7992b0aedba9fcbb5152d2dc0031b3b omitió DEVELOPMENT_STATUS.md; esta corrección lo incorpora en el siguiente commit junto con los otros tres documentos, evitando repetir actualizaciones parciales. No hay fallo de código detectado por ese run. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+
+## 2026-12-29 — Estado real de builds multirrama
+
+Los builds empaquetables de Stable/Beta/Alpha quedan bloqueados intencionalmente. La implementación actual del listener, protocolo y fan-out pertenece al snapshot feature y no se ha portado como overlay reproducible a los commits oficiales. El script devuelve código 3 y no crea artefactos; CI verifica el bloqueo. SHA fuente auditados: Stable 0a33ccdb25bb5bb46fdee482002b395619612f2b; Beta 9fa08cb851ef6cebba29723759e6d02452c90193; Alpha 68a52f2219ac5824c6c7688437a699f1b01fd4c2. Stable carece de proveedor/controlador WhatsApp; Beta usa whatsapp-rust legado; Alpha tiene Baileys-Rust y controlador. Próximo trabajo: separar el runtime compartido, portar adaptadores por origen, incluir source SHA independiente en handshake y probar los tres árboles. No iniciar WhatsApp, pairing, Vault ni despliegue.
