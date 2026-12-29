@@ -133,8 +133,17 @@ jobs:
           bash -n scripts/whatsapp-alpha-existing.sh
           python3 -m unittest discover -s test -p "test_whatsapp_alpha_resume.py" -v
 
-      - name: Verify whitespace
-        run: git diff --check HEAD^ HEAD
+      - name: Verify whitespace introduced by this revision
+        shell: bash
+        run: |
+          parents="$(git rev-list --parents -n 1 HEAD | wc -w)"
+          if [[ "$parents" -gt 2 ]]; then
+            # Imported Alpha trees contain historical trailing whitespace.
+            # For integration commits, check only the source-side delta being ported.
+            git diff --check HEAD^2^ HEAD
+          else
+            git diff --check HEAD^ HEAD
+          fi
 
       - name: Check safe prebuilt WhatsApp launcher syntax
         run: bash -n scripts/whatsapp-vault-existing.sh

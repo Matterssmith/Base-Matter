@@ -2585,3 +2585,8 @@ El script de construcción ahora rechaza Stable, Beta y Alpha con código 3 hast
 Alpha se adopta como fuente funcional. Se integró su snapshot de trabajo en Beta y Stable mediante commits de doble padre, preservando los historiales anteriores. Las ramas reciben el runtime multirrama, protocolo autenticado, controlador, Baileys-Rust y pruebas offline; quedan en fase de integración, no se declaran estables.
 
 El constructor ahora compila únicamente la rama del checkout actual. Verifica que GITHUB_SHA coincide con HEAD, incrusta rama y SHA exactos en el binario y empaqueta el controlador con SHA256SUMS y BUILD_INFO. CI publica artefactos separados en pushes de stable/beta/alpha. No se permite compilar una rama con el código de otra. README revisados: 2/2. No pairing, inicio ni despliegue hasta verificar aislamiento, Vault, Matter y pruebas integradas.
+
+
+## 2026-12-29 — CI de integración de árboles Alpha
+
+El primer CI de Beta/Stable compiló y pasó las suites principales, pero falló en `git diff --check HEAD^ HEAD` porque el árbol heredado de Alpha contiene espacios finales históricos en documentación/código no tocados por esta migración. El gate ahora distingue commits de integración de commits normales: en merge commits valida el delta de la revisión fuente integrada; en commits normales valida HEAD^..HEAD. No se desactiva el control de whitespace para los cambios nuevos.
