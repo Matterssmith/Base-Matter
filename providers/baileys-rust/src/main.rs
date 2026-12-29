@@ -1222,6 +1222,9 @@ async fn send_multibranch_results(
                 }
                 format!("{}{}", result.branch.marker(), message)
             }
+            RuntimeOutcome::Failure(error) if error == "branch_command_not_supported" => {
+                format!("{}Ese comando no está disponible en la rama {branch_name}.", result.branch.marker())
+            }
             RuntimeOutcome::Failure(_) => {
                 format!("{}Runtime {branch_name} no disponible.", result.branch.marker())
             }

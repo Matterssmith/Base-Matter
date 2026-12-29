@@ -450,11 +450,25 @@ impl WhatsAppControlIpc {
         expected_branch: RuntimeBranch,
         expected_runtime_sha: &str,
     ) -> Result<SignedReply> {
-        let frame = self.bridge.translate_multibranch_event(
+        let frame = match self.bridge.translate_multibranch_event(
             event,
             expected_branch,
             expected_runtime_sha,
-        )?;
+        ) {
+            Ok(frame) => frame,
+            Err(error) if error.to_string() == "branch_command_not_supported" => {
+                return self.bridge.sign_multibranch_reply(ReplyPayload {
+                    protocol_version: crate::multibranch_protocol::PROTOCOL_VERSION,
+                    event_id: event.payload.event_id.clone(),
+                    branch: expected_branch,
+                    runtime_sha: expected_runtime_sha.to_owned(),
+                    status: ReplyStatus::Failure,
+                    response_text: None,
+                    error_code: Some("branch_command_not_supported".to_owned()),
+                });
+            }
+            Err(error) => return Err(error),
+        };
         let input = serde_json::to_vec(&frame)?;
         let (outcome, message) = self.dispatch_with_message(&input, Some(&frame));
         let (status, response_text, error_code) = match outcome {

@@ -220,6 +220,55 @@ fn official_links(vault: &VaultClient) -> Result<std::collections::BTreeMap<Stri
 }
 
 const DEFAULT_PING_LEVEL: u8 = 2;
+
+fn runtime_profile_command(
+    branch: crate::multibranch_protocol::RuntimeBranch,
+    text: &str,
+) -> Option<String> {
+    use crate::multibranch_protocol::RuntimeBranch;
+    let text = text.trim();
+    if branch == RuntimeBranch::Alpha {
+        return Some(text.to_owned());
+    }
+    let words: Vec<_> = text.split_whitespace().collect();
+    let common_read_only = matches!(
+        words.as_slice(),
+        ["=/>status" | "=/>estado", ..]
+            | ["=/>menu" | "=/>menú", ..]
+            | ["=/>help" | "=/>ayuda" | "=/>h", ..]
+            | ["=/>ping"]
+    );
+    if common_read_only {
+        return Some(text.to_owned());
+    }
+    match branch {
+        RuntimeBranch::Stable => match words.as_slice() {
+            ["=/>on"] => Some("=/>bot on".to_owned()),
+            ["=/>off"] => Some("=/>bot off".to_owned()),
+            _ => None,
+        },
+        RuntimeBranch::Beta => {
+            let supported = matches!(
+                words.as_slice(),
+                ["=/>bot", "on" | "off"]
+                    | ["=/>set", "role", ..]
+                    | ["=/>unset", "role", ..]
+                    | ["=/>roles", ..]
+                    | ["=/>extensions", ..]
+                    | ["=/>extension", ..]
+                    | ["=/>set", "style", ..]
+                    | ["=/>set", "menu", ..]
+                    | ["=/>set", "ping", ..]
+                    | ["=/>set", "alerts", ..]
+                    | ["=/>set", "lang", ..]
+                    | ["=/>set", "device", ..]
+            );
+            supported.then(|| text.to_owned())
+        }
+        RuntimeBranch::Alpha => Some(text.to_owned()),
+    }
+}
+
 const MAX_FRAME_BYTES: usize = 16 * 1024;
 const MULTIBRANCH_DEFAULT_RECORD: &str = "whatsapp-multibranch-default-v1";
 const MAX_TEXT_BYTES: usize = 4096;
@@ -330,6 +379,8 @@ impl WhatsAppControlBridge {
     ) -> Result<WhatsAppControlFrame> {
         event.verify(&self.key[..], expected_branch, expected_runtime_sha)?;
         let payload = &event.payload;
+        let translated_text = runtime_profile_command(expected_branch, &payload.text)
+            .ok_or_else(|| anyhow!("branch_command_not_supported"))?;
         if payload.from_me {
             bail!("Bot-originated WhatsApp messages cannot authorize controller commands");
         }
@@ -342,7 +393,7 @@ impl WhatsAppControlBridge {
             owner_jid: self.config.owner_jid.clone(),
             chat_jid: payload.chat_jid.clone(),
             message_id: payload.message_id.clone(),
-            text: payload.text.clone(),
+            text: translated_text,
             from_me: payload.from_me,
             timestamp,
             signature: String::new(),
@@ -2534,3 +2585,31 @@ mod role_level_tests {
         );
     }
 }
+
+
+#[cfg(test)]
+mod multibranch_profile_tests {
+    use super::*;
+    use crate::multibranch_protocol::RuntimeBranch;
+
+    #[test]
+    fn stable_beta_alpha_profiles_are_distinct_and_stable_aliases_translate() {
+        assert_eq!(
+            runtime_profile_command(RuntimeBranch::Stable, "=/>on"),
+            Some("=/>bot on".to_owned())
+        );
+        assert!(runtime_profile_command(RuntimeBranch::Stable, "=/>set role user vip").is_none());
+        assert!(runtime_profile_command(RuntimeBranch::Beta, "=/>set role user vip").is_some());
+        assert!(runtime_profile_command(RuntimeBranch::Beta, "=/>eval 1+1").is_none());
+        assert!(runtime_profile_command(RuntimeBranch::Alpha, "=/>eval 1+1").is_some());
+        assert!(runtime_profile_command(
+            RuntimeBranch::Beta,
+            "\u{001f}matter-branch-default:get"
+        ).is_none());
+        assert!(runtime_profile_command(
+            RuntimeBranch::Alpha,
+            "\u{001f}matter-branch-default:get"
+        ).is_some());
+    }
+}
+

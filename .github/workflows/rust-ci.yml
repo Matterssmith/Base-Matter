@@ -78,6 +78,14 @@ jobs:
       - name: Verify all targets
         run: cargo check --all-targets --locked
 
+      - name: Verify isolated multibranch runtime identities
+        shell: bash
+        run: |
+          bash -n scripts/build-multibranch-runtime.sh
+          for branch in stable beta alpha; do
+            bash scripts/build-multibranch-runtime.sh "$branch"
+          done
+
       - name: Run all default tests
         run: cargo test --all-targets --locked
 
