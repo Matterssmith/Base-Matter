@@ -1930,3 +1930,8 @@ Cada rama construye su controlador desde su propio checkout y SHA exacto. El bui
 ## 2026-12-29 — Gate whitespace para commits de integración
 
 Los primeros workflows de Beta y Stable completaron las pruebas de código y fallaron solo al comprobar el diff completo contra el historial antiguo de cada rama: el snapshot de Alpha arrastra espacios finales históricos en archivos que no son parte del cambio nuevo. El gate ahora verifica el delta de la revisión fuente integrada (`HEAD^2^..HEAD`) en merge commits y mantiene `HEAD^..HEAD` para commits ordinarios. Así se conservan los controles de whitespace sin rechazar deuda histórica importada.
+
+
+## 2026-12-29 — Supervisión de procesos por systemd
+
+Se añade una plantilla `base-matter-runtime@.service` con una instancia por rama. Cada proceso carga su propio binario y env file, persiste solo en su StateDirectory privado, queda limitado a loopback/Unix sockets y tiene política de reinicio acotada. La unidad no se activa ni se despliega. El proveedor Baileys único continúa separado de los tres controladores. CI valida la unidad con `systemd-analyze verify`. Las rutas de instalación y archivos de entorno deben provisionarse fuera de Git con DB, puertos, claves y SHA de build exclusivos.

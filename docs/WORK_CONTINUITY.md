@@ -2394,3 +2394,10 @@ Pendiente: completar CI de Beta/Stable, corregir diferencias de build, conectar 
 ## 2026-12-29 — Corrección del gate whitespace de integración
 
 Las primeras ejecuciones CI de Beta/Stable completaron las suites offline y las pruebas Rust; Linux falló únicamente en `git diff --check HEAD^ HEAD` por espacios finales históricos del árbol Alpha importado. El workflow ahora usa `HEAD^2^..HEAD` para comprobar el delta de la fuente integrada en commits de doble padre y conserva `HEAD^..HEAD` para commits normales. No se desactiva el gate para cambios nuevos. README revisados: 2/2.
+
+
+## 2026-12-29 — Plantilla de runtime por rama
+
+Se añade `deploy/systemd/base-matter-runtime@.service` para ejecutar stable/beta/alpha como tres controladores independientes. La unidad exige el binario instalado en `/opt/base-matter/multibranch/<branch>/` y el env file privado en `/etc/base-matter/multibranch/<branch>.env`; usa StateDirectory propio, limita red a localhost y permite Unix IPC de Vault. CI valida la unidad. No se habilita ni inicia. El proveedor Baileys único sigue separado. README revisados: 2/2.
+
+Pendiente: diseñar y probar el provisionamiento de env files sin secretos en Git, verificar unicidad de DB/lock/puertos/HMAC/SHA, instalar artefactos, arrancar solo controladores en modo preflight, verificar Vault/Matter y probar el fan-out con mocks antes de habilitar WhatsApp.
