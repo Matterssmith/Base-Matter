@@ -117,9 +117,7 @@ fn valid_jid(value: &str, allow_group: bool) -> bool {
     !local.is_empty()
         && local.len() <= 64
         && local.bytes().all(|byte| byte.is_ascii_alphanumeric())
-        && (domain == "s.whatsapp.net"
-            || domain == "lid"
-            || (allow_group && domain == "g.us"))
+        && (domain == "s.whatsapp.net" || domain == "lid" || (allow_group && domain == "g.us"))
 }
 
 impl EventPayload {
@@ -210,9 +208,11 @@ impl ReplyPayload {
         }
         match self.status {
             ReplyStatus::Success => {
-                if self.response_text.as_ref().is_none_or(|text| {
-                    text.len() > MAX_REPLY_BYTES || text.contains('\0')
-                }) || self.error_code.is_some()
+                if self
+                    .response_text
+                    .as_ref()
+                    .is_none_or(|text| text.len() > MAX_REPLY_BYTES || text.contains('\0'))
+                    || self.error_code.is_some()
                 {
                     return Err(ProtocolError("invalid_success_reply"));
                 }
@@ -224,7 +224,10 @@ impl ReplyPayload {
             }
             ReplyStatus::Failure => {
                 if self.response_text.is_some()
-                    || self.error_code.as_ref().is_none_or(|code| !valid_token(code, 64))
+                    || self
+                        .error_code
+                        .as_ref()
+                        .is_none_or(|code| !valid_token(code, 64))
                 {
                     return Err(ProtocolError("invalid_failure_reply"));
                 }
@@ -237,11 +240,7 @@ impl ReplyPayload {
 impl SignedReply {
     pub fn sign(payload: ReplyPayload, key: &[u8]) -> Result<Self, ProtocolError> {
         validate_key(key)?;
-        payload.validate_for(
-            &payload.event_id,
-            payload.branch,
-            &payload.runtime_sha,
-        )?;
+        payload.validate_for(&payload.event_id, payload.branch, &payload.runtime_sha)?;
         let signature_hex = sign_value(&payload, key)?;
         let envelope = Self {
             payload,
@@ -260,11 +259,8 @@ impl SignedReply {
     ) -> Result<(), ProtocolError> {
         validate_key(key)?;
         check_size(self)?;
-        self.payload.validate_for(
-            expected_event_id,
-            expected_branch,
-            expected_runtime_sha,
-        )?;
+        self.payload
+            .validate_for(expected_event_id, expected_branch, expected_runtime_sha)?;
         verify_value(&self.payload, &self.signature_hex, key)
     }
 }
@@ -274,8 +270,7 @@ fn sign_value<T: Serialize>(value: &T, key: &[u8]) -> Result<String, ProtocolErr
     if bytes.len() >= MAX_ENVELOPE_BYTES {
         return Err(ProtocolError("envelope_too_large"));
     }
-    let mut mac =
-        HmacSha256::new_from_slice(key).map_err(|_| ProtocolError("invalid_hmac_key"))?;
+    let mut mac = HmacSha256::new_from_slice(key).map_err(|_| ProtocolError("invalid_hmac_key"))?;
     mac.update(&bytes);
     Ok(hex::encode(mac.finalize().into_bytes()))
 }

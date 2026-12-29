@@ -475,6 +475,67 @@ impl WhatsAppControlIpc {
         })
     }
 
+    /// Handle one authenticated runtime event over the new protocol. The listener
+    /// fixes branch and SHA; callers cannot select a different runtime in payload.
+    pub fn accept_runtime(
+        &self,
+        mut stream: TcpStream,
+        branch: RuntimeBranch,
+        runtime_sha: &str,
+    ) -> Result<()> {
+        stream.set_nodelay(true)?;
+        stream.set_write_timeout(Some(Duration::from_secs(3)))?;
+        let deadline = Instant::now() + Duration::from_secs(4);
+        let mut request = Vec::with_capacity(2048);
+        let mut chunk = [0_u8; 2048];
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                bail!("Runtime IPC request deadline exceeded");
+            }
+            stream.set_read_timeout(Some(remaining.min(Duration::from_secs(1))))?;
+            match stream.read(&mut chunk) {
+                Ok(0) => break,
+                Ok(n) => {
+                    if request.len() + n > MAX_FRAME_BYTES {
+                        bail!("Runtime IPC request exceeds limit");
+                    }
+                    request.extend_from_slice(&chunk[..n]);
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        let event: SignedEvent = serde_json::from_slice(&request)?;
+        let reply = self.dispatch_runtime_event(&event, branch, runtime_sha)?;
+        let encoded = serde_json::to_vec(&reply)?;
+        if encoded.len() > MAX_FRAME_BYTES {
+            bail!("Runtime IPC reply exceeds limit");
+        }
+        stream.write_all(&encoded)?;
+        Ok(())
+    }
+
+    /// Start one branch-specific controller listener on loopback only.
+    pub fn serve_runtime(
+        &self,
+        addr: SocketAddrV4,
+        branch: RuntimeBranch,
+        runtime_sha: &str,
+    ) -> Result<()> {
+        if *addr.ip() != Ipv4Addr::LOCALHOST || addr.port() == 0 {
+            bail!("Runtime IPC must bind explicitly to local loopback");
+        }
+        if runtime_sha.len() != 40 || !runtime_sha.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            bail!("Invalid runtime build SHA");
+        }
+        let listener = TcpListener::bind(addr)?;
+        for stream in listener.incoming().flatten() {
+            let _ = self.accept_runtime(stream, branch, runtime_sha);
+        }
+        Ok(())
+    }
+
     /// The provider must close its write half after sending one JSON frame.
     /// No HTTP server or public network listener is ever created.
     pub fn accept(&self, mut stream: TcpStream) -> Result<()> {
