@@ -1,3 +1,273 @@
+> **Corrección definitiva (2026-11-19):** la sintaxis nueva será `on|off|inherit`; `-` no es operador admitido. Esta corrección solo modifica la especificación, no el comportamiento del proveedor. Las secciones históricas describen el runtime anterior.
+
+## NUEVA SINTAXIS OBJETIVO — 2026-11-19 (solo diseño, NO implementada)
+
+La sección histórica siguiente describe el comportamiento anterior de `alpha` y NO debe usarse como gramática objetivo.
+La regla futura es: `set` para **configurar**, y `anti [regla|--modo] on|off|inherit` para **activar, desactivar o heredar**.
+Ejemplos previstos: `=/>anti link on`, `=/>anti link inherit`, `=/>anti --multimedia on --except video,sticker`, `=/>anti --security on --include link,spam` (solo si el catálogo registra esas pertenencias).
+`=/>set anti link on` queda descartado como diseño. `--mod` socket, `--global` predeterminado general solo lectura sin autoridad Vault. Toda migración de runtime, menús y help permanece pendiente.
+Ver `docs/ANTI_COMMAND_CONVENTIONS.md` para selección, herencia, permisos y pruebas.
+
+## 2026-11-19 — Comandos Anti separados por consulta, edición y ámbito
+
+- `=/>anti`: inventario de filtros del grupo actual, sin modificar valores.
+- `=/>anti <tipo>`: estado efectivo de un filtro del grupo; `=/>anti audit` inspecciona contadores pasivos de ese grupo.
+- `=/>anti --mod` y `=/>anti --mod <tipo>`: valores predeterminados del **socket actual**, incluidos sus overrides.
+- `=/>anti --global` y `=/>anti --global <tipo>`: solo consulta del valor base general **OFF/warn**, no una lectura de configuración centralizada; todavía no existe una política global compartida de Vault. No muestra los cambios particulares de otros sockets.
+- `=/>set anti <tipo> on|off|inherit`: habilitación individual por grupo; `=/>set anti --mod <tipo> on|off`: predeterminado del socket. Acciones: `set anti <tipo> action warn|delete|kick` (solo guardan preferencia, no moderan).
+- Dominios: `=/>set anti link add|del|list` selecciona el chat firmado, y `=/>set anti --mod link add|del|list` el socket. Añadir un dominio no habilita el filtro.
+- No se aceptan `=/>antis`, `=/>antilink on` ni `=/>anti link on` como operaciones. No se permite `set anti --global` hasta disponer de autoridad global autenticada y almacenamiento transaccional central.
+- Estado de seguridad: escritura restringida al propietario autenticado del socket, solo grupos activados observados, sin ejecutar mensajes editados, sin borrados o expulsiones automáticas. Bot-Matter sigue bloqueado.
+- Objetivo: revisar CI Linux/Windows/proveedor sobre el SHA final y repetir la prueba de menú por pairing-code. Esta anotación no es una certificación de WhatsApp real.
+- Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+### 2026-11-18 — Pruebas de menú y botones ejecutables desde WhatsApp (alpha)
+
+El comando privado del propietario =/>test ui construye una prueba NativeFlow
+con dos botones y dos filas; al seleccionarlos, el puente de control
+normal verifica identidad de la sesión, HMAC y antirreplay, y emite un
+acuse de solo lectura. =/>test html usa únicamente el transporte
+experimental ya existente y requiere MATTER_WA_RICH_HTML=1.
+Se documentan instrucciones de verificación visual manual en
+docs/WHATSAPP_UI_TESTS.md.
+
+Se corrigió también el filtro de ayuda pública para permitir nombres
+de comando seguros como =/>help antilink y se admite help antis 2
+en el renderizador. No se autoriza ninguna mutación pública.
+El campo "test" del menú corresponde solo a pruebas visuales;
+test <código> y ejecución remota permanecen pendientes.
+Dos README revisados (2/2). No se alteran sesiones, Vault ni ramas beta/stable.
+
+## Prueba de menú modular por WhatsApp (alpha 2026-11-18)
+
+Detén antes la instancia anterior con Ctrl+C.
+No ejecutes dos proveedores con el mismo almacén
+de sesión. Mantén el emparejamiento por código.
+Para habilitar botones y deshabilitar la hoja
+HTML experimental:
+
+```bash
+export MATTER_WA_NATIVE_BUTTONS=1
+export MATTER_WA_RICH_HTML=0
+cargo run --locked
+```
+
+Desde tu chat propio autenticado, con bot activo:
+
+```text
+=/>status
+=/>menu
+=/>menu set
+=/>menu antis
+=/>menu antis 2
+=/>menu system
+=/>set style none
+=/>menu set
+=/>set lang en
+=/>menu
+=/>set style classic
+=/>set lang es
+=/>menu
+=/>matter status
+```
+
+El modo none debe tener texto sin dibujos.
+El idioma inglés debe traducir las descripciones.
+Las preferencias sobreviven al reinicio.
+El botón Antis intenta `=/>menu antis`,
+y Estado y Menú ejecutan consultas equivalentes.
+El control público solo funciona para menús
+de chats encendidos; status sigue público
+aunque el bot esté apagado. No probar
+comandos `[pendiente]` ni introducir claves
+en WhatsApp. El envío Rich/NativeFlow
+aceptado no garantiza renderizado del cliente.
+
+## Prueba experimental RichResponse en self-chat — alpha 2026-11-18
+
+No cambia el menú predeterminado. `--rich-preview-html/json`
+continúan sin conexión, sin sesiones y sin enviar WhatsApp.
+Además, un ensayo separado puede **intentar** presentar la
+hoja en el chat del propio propietario; su compatibilidad no
+está demostrada y no funciona en grupos por diseño.
+
+Con una sola instancia autorizada, tras detener la anterior y
+actualizar `alpha` sin borrar la sesión:
+
+```bash
+cd /home/Sakura/Base-Matter
+export MATTER_WA_RICH_HTML=1
+export MATTER_WA_NATIVE_BUTTONS=1
+cargo run --locked
+```
+
+Enviar `=/>menu` en el self-chat. El proveedor intenta una
+respuesta RichResponse sin atribución falsa a Meta AI.
+Si el transporte la rechaza, prueba NativeFlow y finalmente
+texto. Si el servidor acepta el envío pero la app no lo
+renderiza, puede no verse nada: registrar el comportamiento
+del teléfono y revisar logs sin compartir secretos.
+Los grupos siguen usando solo NativeFlow/texto. Para desactivar
+la hoja: `export MATTER_WA_RICH_HTML=0` y reiniciar.
+**No afirmar soporte Android/iOS/Web ni producción.**
+
+## Vista previa HTML local del menú original (alpha, 2026-11-18)
+
+Sin abrir sesión ni usar claves WhatsApp, el proveedor Rust permite
+inspeccionar un diseño web móvil inspirado en los ejemplos Rich,
+con el **menú original exacto** y controles deshabilitados:
+```bash
+cd /home/Sakura/Base-Matter
+cargo run --manifest-path providers/whatsapp-rust/Cargo.toml -- --rich-preview-html > matter-preview.html
+cargo run --manifest-path providers/whatsapp-rust/Cargo.toml -- --rich-preview-json > matter-preview.json
+```
+No enviar el JSON de prueba como mensaje firmado ni simular Meta AI.
+El HTML estático no es el HTML que WhatsApp muestra dentro del chat.
+Los botones de consulta NativeFlow se prueban separadamente mediante
+la opción `MATTER_WA_NATIVE_BUTTONS=1`, con sesión propia y fallback
+al diseño textual. Los metadatos de Android/iOS aún no están verificados.
+
+## Menú con botones experimentales — alpha 2026-11-18
+
+El menú original en texto es el valor predeterminado. Para probar la
+variante con **tres botones nativos** (`Estado`, `Menú`, `Créditos`)
+sin modificar credenciales ni SQLite, en la terminal activa como Sakura:
+
+```bash
+cd /home/Sakura/Base-Matter
+export MATTER_WA_NATIVE_BUTTONS=1
+cargo run --locked
+```
+
+El mensaje `=/>menu` se envía entonces como NativeFlow con el
+cuerpo original del menú, o como texto si el proveedor rechaza el
+envío. Las pulsaciones realizan solamente consultas. Verifica que los
+botones aparecen en Android y iPhone, que la selección devuelve una
+respuesta del controlador y que el menú de texto permanece disponible
+desactivando la variable. La versión actual **no** sabe la plataforma
+del remitente y no debe simular que filtra botones Android/iOS.
+
+HTML de estilo limitado se transforma a formato de WhatsApp; no se
+envía HTML web, CSS, JavaScript ni contenido ejecutable. No iniciar
+dos instancias de la misma sesión para comparar teléfonos.
+
+## Corrección vigente — menú original y estado global (alpha, 2026-11-18)
+
+Desde el chat propio y desde un grupo en el que eres el remitente autenticado:
+`=/>status` consulta solamente el estado efectivo de ese chat;
+`=/>status --global` consulta la configuración del socket, incluso desde
+grupo. Otros miembros del grupo y remitentes privados externos pueden enviar
+`=/>status` cuando el bot está apagado, sin permisos administrativos.
+Si solicitan `=/>status --global`, reciben una explicación de acceso
+reservado, **no** las políticas del socket.
+
+`=/>menu` vuelve a usar el diseño original completo con 12 comandos,
+marco ornamental y crédito Matterssmith una sola vez. Esta documentación
+prevalece sobre menciones históricas del menú abreviado, ausencia de créditos
+o permisos de estado restringidos. Las acciones de cambiar políticas siguen
+reservadas al dueño. El menú externo sigue silencioso con el bot apagado.
+No se activa ninguna regla anti automáticamente.
+
+## Actualización alpha — menú corto y créditos
+
+La rama `alpha` muestra ahora un único marco corto de
+control, sin dos títulos o footer de autor. La lista del menú
+incluye `Prefijo global: =/>` solo una vez. Las entradas
+`status [--global]` y `bot [ámbito] on|off|inherit`
+son **notación abreviada**, no comandos sin prefijo.
+
+En WhatsApp continúas enviando `=/>status`, `=/>status --global`,
+`=/>bot on`, `=/>bot --global off` o `=/>bot group on`
+según el alcance autorizado. Para ver la firma del proyecto,
+envía `=/>credits`. El comando es de solo lectura.
+
+Se examinó el estilo HTML experimental de Aura y los
+botones del ZIP YoSoyYo. No se ha conectado ningún
+envío de HTML ejecutable ni selección automática Android/iPhone
+a WhatsApp-Matter Rust: requieren soporte real de cliente
+y una señal de dispositivo fiable. El menú actual siempre
+viaja como una sola respuesta segura de texto.
+
+# Prueba WhatsApp Rust de Base-Matter — pairing code
+
+## Contrato vigente: bot único y plantilla Matterssmith (alpha)
+
+En WhatsApp **no existe `=/>on/off`**. `=/>bot on` habilita el chat
+y despierta el socket automáticamente en una transacción. `=/>bot off`
+deshabilita exclusivamente ese chat; no apaga otros grupos.
+El menú global tiene una lista corta, sin categorías.
+
+El diseño está separado del código en
+`templates/matterssmith-control.txt` y `templates/matterssmith-menu.txt`.
+Todas las respuestas del controlador y las vistas previas del
+proveedor Rust pasan por el mismo renderizador. Se usan saltos de línea
+reales, no secuencias literales `\n`.
+
+**En tu propio chat:**
+
+```text
+=/>status
+=/>bot on
+=/>menu
+=/>status --global
+```
+
+**En un solo grupo de pruebas:**
+
+```text
+=/>status
+=/>bot on
+=/>menu
+=/>bot off
+=/>status
+=/>menu
+=/>bot inherit
+```
+
+Tras `bot off`, `menu` no responde; `status` sigue funcionando.
+Otro participante solo puede consultar `status/menu` si el chat está
+habilitado; no debe poder modificar políticas.
+
+**Desde el chat propio, por alcance:**
+
+```text
+=/>bot --global on
+=/>bot group on
+=/>bot private on
+=/>bot channel on
+=/>bot community on
+```
+
+`group` y `private` afectan a todos los chats de ese tipo: no usarlos
+para probar un grupo individual. `community` guarda la política de
+avisos comunitarios y `channel` la de canales, pero **no se aplican**
+hasta recibir una clasificación verificada del proveedor.
+Los rangos de Vault-Matter continúan bloqueados sin autoridad remota.
+
+Las instrucciones históricas posteriores son referencias de diagnóstico;
+no vuelvas a usar los comandos retirados `=/>on/off` ni menús con categorías.
+## Procedimiento vigente en alpha: una sola terminal
+
+```bash
+cd /home/Sakura/Base-Matter
+source "$HOME/.config/matterssmith/rust-env.sh"
+git status --short --branch
+git pull --ff-only origin alpha
+cargo test --all-targets --locked
+cargo test --manifest-path providers/whatsapp-rust/Cargo.toml --all-targets
+cargo run
+```
+
+No volver a generar `runtime.env` ni borrar SQLite, llaves o locks
+para probar las correcciones. El lanzador `cargo run` gestiona los
+dos procesos Rust bajo una sola terminal y usa `CARGO_TARGET_DIR`.
+Las instrucciones de dos terminales incluidas más abajo documentan
+únicamente la ejecución manual anterior; no son necesarias en alpha.
+
+**Control actual:** `=/>status`, `=/>bot on/off/inherit` y `=/>menu`
+en el chat verificado; `=/>status --global`, `=/>bot --global`,
+`=/>bot group/private/channel/community`, `=/>roles` y `=/>audit`
+solo en el chat propio. `=/>set role` exige Vault-Matter remoto.
 # Prueba WhatsApp Rust de Base-Matter — pairing code
 
 Este procedimiento se puede ejecutar desde la rama `beta` con

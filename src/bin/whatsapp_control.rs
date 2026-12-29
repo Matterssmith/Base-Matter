@@ -6,7 +6,9 @@
  */
 use anyhow::{anyhow, bail, Result};
 use matter_base::add_commands::{parse_add_args, AddIntent};
+use matter_base::anti::AntiStore;
 use matter_base::control_style::{ControlTheme, ControlThemes};
+use matter_base::menu::MenuPreferences;
 use matter_base::{
     activation::SocketActivationStore, control::ControlDispatcher, BotRegistry, CommandAuthorizer,
     CommandInvocation, CommandRouter, ControlExtensionRegistry, InboundReplayStore,
@@ -21,6 +23,8 @@ use std::{
     sync::Arc,
 };
 use zeroize::Zeroizing;
+
+mod baileys_person;
 
 struct DenyBot;
 impl CommandAuthorizer for DenyBot {
@@ -143,10 +147,20 @@ fn private_database(name: &str) -> Result<PathBuf> {
 fn main() -> Result<()> {
     let action = env::args().nth(1).unwrap_or_else(|| "--help".into());
     if action == "--help" {
-        println!("Base-Matter WhatsApp control: --check, --init once, then --serve on loopback. No QR, ping, or Bot-Matter runtime.");
+        println!("Base-Matter WhatsApp control: --check, --init once, then --serve or --serve-runtime on loopback. Runtime mode requires a build-time branch/SHA identity and isolated state. No QR or Bot-Matter runtime.");
         return Ok(());
     }
-    if action != "--init" && action != "--serve" && action != "--check" {
+    if !matches!(
+        action.as_str(),
+        "--init"
+            | "--serve"
+            | "--serve-runtime"
+            | "--check"
+            | "--set-chat-policy"
+            | "--import-replay-json"
+            | "--prepare-baileys-session"
+            | "--baileys-person-path"
+    ) {
         bail!("Unknown controller operation");
     }
     let socket = required("MATTER_WA_SOCKET_ID")?.to_string();
@@ -201,10 +215,81 @@ fn main() -> Result<()> {
     }
     // Socket must already exist and belong to this authenticated host owner.
     activation.audit_history(&socket, &owner)?;
+    // Vault-Matter is the ONLY authority for role grants.
+    // Never open a writable local socket role store in the live controller.
+    // Until an authenticated Vault reader is connected, all role
+    // assignments fail closed rather than pretending local persistence
+    // has been published remotely.
     let lock = activation_path.with_extension("controller.lock");
     let _lease = ExclusiveLock::acquire(lock)?;
+    if matches!(
+        action.as_str(),
+        "--prepare-baileys-session" | "--baileys-person-path"
+    ) {
+        use std::io::IsTerminal;
+        let create = action == "--prepare-baileys-session";
+        if env::args().len() != 2
+            || socket != "wa-alpha"
+            || (create
+                && (env::var("MATTER_WA_BAILEYS_PAIR_CODE").as_deref() != Ok("1")
+                    || !std::io::stdin().is_terminal()))
+        {
+            bail!("Explicit local alpha person provisioning required");
+        }
+        let root = activation_path
+            .parent()
+            .ok_or_else(|| anyhow!("Missing alpha state directory"))?;
+        let path = baileys_person::resolve(root, &owner, create)?;
+        println!("{}", path.display());
+        return Ok(());
+    }
+    if action == "--import-replay-json" {
+        if env::args().len() != 2 || !replay_path.is_file() {
+            bail!("Offline import requires an existing replay database and no extra arguments");
+        }
+        let target = replay_path.with_extension("json");
+        InboundReplayStore::import_sqlite_to_json(&replay_path, &target, replay_key)?;
+        println!("MATTER_INBOUND_REPLAY_JSON=IMPORTED_VERIFIED_NOT_ACTIVE");
+        return Ok(());
+    }
+    if action == "--set-chat-policy" {
+        let arguments: Vec<_> = env::args().skip(2).collect();
+        let [scope, value] = arguments.as_slice() else {
+            bail!("Usage: --set-chat-policy SCOPE on|off|inherit");
+        };
+        let policy = match value.as_str() {
+            "on" => Some(true),
+            "off" => Some(false),
+            "inherit" => None,
+            _ => bail!("Unknown chat policy"),
+        };
+        let key = match scope.as_str() {
+            "--mod" => None,
+            "self" | "group" | "private" | "channel" | "community" => Some(format!("kind:{scope}")),
+            jid if jid.ends_with("@g.us")
+                && jid.len() <= 128
+                && !jid.starts_with('@')
+                && jid
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"@._:-".contains(&b)) =>
+            {
+                Some(jid.to_owned())
+            }
+            _ => bail!("Invalid local chat scope"),
+        };
+        activation.set_live_bot_policy(&socket, &owner, key.as_deref(), policy)?;
+        println!("Local chat policy updated; no WhatsApp session opened.");
+        return Ok(());
+    }
     let replay = Arc::new(InboundReplayStore::open(&replay_path, replay_key)?);
     let router = Arc::new(CommandRouter::new(vec!["#".into()], Arc::new(DenyBot))?);
+    // Isolated from activation, replay and WhatsApp session SQLite databases.
+    // A missing anti database is created privately with every rule disabled.
+    let vault_client = matter_base::vault_ipc::VaultClient::from_environment()?;
+    let antis = Arc::new(
+        AntiStore::open(activation_path.with_extension("anti.sqlite"))?
+            .with_vault(vault_client.clone()),
+    );
     let extensions = Arc::new(ControlExtensionRegistry::new());
     // A signed, socket-owner-authorized request for live provider discovery.
     // Mutations are intentionally unsupported in this alpha checkpoint.
@@ -238,8 +323,8 @@ fn main() -> Result<()> {
         bail!("Recovery only supports a read-only preview or explicit snapshot")
     })?;
     extensions.register("add", &[], |context, args| {
-        if context.group_id.is_some() {
-            bail!("Add planning requires an authenticated private owner context");
+        if context.group_id.is_none() {
+            bail!("Add planning requires an authenticated owner group context");
         }
         let intent = parse_add_args(args)?;
         let kind = match intent {
@@ -252,40 +337,103 @@ fn main() -> Result<()> {
             "Base-Matter: intención {kind} validada. Solo vista previa. Sin cambios en WhatsApp."
         ))
     })?;
-    let style = Arc::new(ControlThemes::new(ControlTheme::new(
-        "Base-Matter",
-        "base-matter",
-        "✦",
-    )?));
-    let menu_theme = Arc::clone(&style);
-    extensions.register("menu", &[], move |_, args| {
-        if !args.is_empty() {
-            bail!("Unexpected menu arguments");
+    extensions.register("matter", &[], |context, args| {
+        if context.group_id.is_some() {
+            bail!("Matter AI is private owner-only control");
         }
-        menu_theme.render(None, "menu")
+        matter_base::matter_ai::command(context.socket_id, context.actor_id, args)
     })?;
+    extensions.register("roles", &[], |context, args| {
+        if context.group_id.is_some() || !args.is_empty() {
+            bail!("Role catalog is private socket configuration only");
+        }
+        Ok(
+            "Rangos de Vault-Matter: owner (propietario real del socket), co-owner, admin, moderator, operator, trusted, member, restricted, banned. user es implícito.\\nEstado: sin lector autenticado de Vault-Matter; cambios de roles BLOQUEADOS. No existe copia local.".replace("\\n", "\n")
+        )
+    })?;
+    let audit_store = Arc::clone(&activation);
+    extensions.register("audit", &[], move |context, args| {
+        if context.group_id.is_some() || !args.is_empty() {
+            bail!("Socket audit is private owner configuration only");
+        }
+        let records = audit_store.audit_history(context.socket_id, context.actor_id)?;
+        Ok(format!("Base-Matter: auditoría del socket, {} registros locales. Vault-Matter aún no sincronizado.", records.len()))
+    })?;
+    let default_theme = ControlTheme::new("Base-Matter", "base-matter", "✦")?;
+    // Independent private SQLite store; never overwrite WhatsApp session DB.
+    let menu_preferences = Arc::new(MenuPreferences::open(":memory:")?);
+    let style = Arc::new(
+        ControlThemes::new(default_theme.clone())
+            .with_dynamic_menu(menu_preferences)
+            .with_vault_config(vault_client.clone()),
+    );
     let help_theme = Arc::clone(&style);
-    extensions.register("help", &["h"], move |_, args| {
-        if !args.is_empty() {
-            bail!("Unexpected help arguments");
+    extensions.register("help", &["h", "ayuda"], move |context, args| {
+        if args.len() > 3 {
+            bail!("Uso: help [all|categoria|comando]");
         }
-        help_theme.render(None, "help")
+        let section = if args.is_empty() {
+            "help".to_owned()
+        } else {
+            format!("help {}", args.join(" "))
+        };
+        help_theme.render(Some(context.source_id), &section)
     })?;
+    let menu_theme = Arc::clone(&style);
+    extensions.register("menu", &["menú"], move |context, args| {
+        if args.len() > 2 {
+            bail!("Usage: menu [category] [page]");
+        }
+        let section = if args.is_empty() {
+            "menu".to_owned()
+        } else {
+            format!("menu {}", args.join(" "))
+        };
+        menu_theme.render(Some(context.source_id), &section)
+    })?;
+    // Vault-Matter owns global identity authority, not this socket's owner.
+    // The bridge verifies signed provider origin and authorizes each request
+    // through encrypted Vault IPC; no standalone owner-local extension.
     let dispatcher = Arc::new(
         ControlDispatcher::new(activation, Arc::new(BotRegistry::in_memory()), router, None)
-            .with_control_extensions(extensions),
+            .with_control_extensions(extensions)
+            .with_group_antis(antis)
+            .with_public_menu(Arc::clone(&style))
+            .with_silent_bot_commands()
+            .with_unified_live_controls(),
     );
-    let bridge = Arc::new(WhatsAppControlBridge::new(
-        WhatsAppBridgeConfig {
-            socket_id: socket,
-            owner_actor_id: owner,
-            owner_jid: jid,
-        },
-        bridge_key,
-        replay,
-        dispatcher,
-    )?);
-    let service = WhatsAppControlIpc::new(bridge);
+    let bridge = Arc::new(
+        WhatsAppControlBridge::new(
+            WhatsAppBridgeConfig {
+                socket_id: socket,
+                owner_actor_id: owner,
+                owner_jid: jid,
+            },
+            bridge_key,
+            replay,
+            dispatcher,
+        )?
+        .with_global_vault(vault_client)?,
+    );
+    let service = WhatsAppControlIpc::new(bridge)
+        .with_themes(Arc::clone(&style))
+        .with_console_rank(matches!(env::var("MATTER_WA_DIAG").as_deref(), Ok("1")));
+    if action == "--serve-runtime" {
+        let branch = match required("MATTER_WA_RUNTIME_BRANCH")?.as_str() {
+            "stable" => matter_base::multibranch_protocol::RuntimeBranch::Stable,
+            "beta" => matter_base::multibranch_protocol::RuntimeBranch::Beta,
+            "alpha" => matter_base::multibranch_protocol::RuntimeBranch::Alpha,
+            _ => bail!("Invalid runtime branch"),
+        };
+        let runtime_sha = required("MATTER_WA_RUNTIME_SHA")?;
+        if option_env!("MATTER_WA_BUILD_BRANCH") != Some(branch.as_str())
+            || option_env!("MATTER_WA_BUILD_SHA") != Some(runtime_sha.as_str())
+        {
+            bail!("Runtime identity does not match the build-time branch and SHA");
+        }
+        println!("Base-Matter isolated runtime controller listening on local loopback.");
+        return service.serve_runtime(bind, branch, &runtime_sha);
+    }
     println!("Base-Matter owner control listening on local loopback.");
     service.serve(bind)
 }

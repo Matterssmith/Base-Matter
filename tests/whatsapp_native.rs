@@ -24,12 +24,15 @@ fn fixture() -> (WhatsAppNativeIngress, Arc<SocketActivationStore>) {
     activation.provision("socket-a", "owner").unwrap();
     activation.provision("socket-b", "other").unwrap();
     let router = Arc::new(CommandRouter::new(vec!["#".into()], Arc::new(DenyBot)).unwrap());
-    let dispatcher = Arc::new(ControlDispatcher::new(
-        activation.clone(),
-        Arc::new(BotRegistry::in_memory()),
-        router,
-        None,
-    ));
+    let dispatcher = Arc::new(
+        ControlDispatcher::new(
+            activation.clone(),
+            Arc::new(BotRegistry::in_memory()),
+            router,
+            None,
+        )
+        .with_unified_live_controls(),
+    );
     let ingress = WhatsAppNativeIngress::new(
         WhatsAppNativeConfig {
             socket_id: "socket-a".into(),
@@ -54,35 +57,43 @@ fn message<'a>(id: &'a str, text: &'a str) -> WhatsAppNativeMessage<'a> {
     }
 }
 #[test]
-fn owner_can_toggle_socket_without_enabling_bot_policy() {
+fn owner_enables_chat_and_socket_with_one_bot_command() {
     let (ingress, activation) = fixture();
     assert_eq!(
-        ingress.ingest(&message("a", "=/>on")).unwrap(),
-        WhatsAppNativeOutcome::Dispatched(DispatchResult::Control {
-            socket_id: "socket-a".into(),
-            powered: true
+        ingress.ingest(&message("a", "=/>bot on")).unwrap(),
+        WhatsAppNativeOutcome::Dispatched(DispatchResult::BotPolicyChanged {
+            scope: "current".into(),
+            policy: Some(true),
         })
     );
     assert_eq!(
         ingress.ingest(&message("b", "=/>status")).unwrap(),
         WhatsAppNativeOutcome::Dispatched(DispatchResult::Status {
             socket_id: "socket-a".into(),
-            enabled: false,
-            source: ActivationSource::None,
-            bot_instance_id: None
+            enabled: true,
+            source: ActivationSource::Group,
+            bot_instance_id: None,
         })
     );
     assert!(
-        !activation
-            .resolve_persisted("socket-a", None)
+        activation
+            .inspect_bot_defaults("socket-a", "owner")
             .unwrap()
-            .enabled
+            .socket_powered
+    );
+    assert_eq!(
+        ingress.ingest(&message("c", "=/>bot off")).unwrap(),
+        WhatsAppNativeOutcome::Dispatched(DispatchResult::BotPolicyChanged {
+            scope: "current".into(),
+            policy: Some(false),
+        })
     );
 }
+
 #[test]
 fn rejects_outsider_group_different_chat_and_self_fanout() {
     let (ingress, activation) = fixture();
-    let mut value = message("a", "=/>on");
+    let mut value = message("a", "=/>bot on");
     value.from_me = false;
     assert_eq!(
         ingress.ingest(&value).unwrap(),
@@ -116,7 +127,7 @@ fn rejects_outsider_group_different_chat_and_self_fanout() {
 #[test]
 fn ping_and_legacy_aliases_never_reach_control() {
     let (ingress, _) = fixture();
-    for text in ["#ping", "=on", "/>on", "#menu", "hello"] {
+    for text in ["#ping", "=on", "/>on", "=/>on", "=/>off", "#menu", "hello"] {
         assert_eq!(
             ingress.ingest(&message("a", text)).unwrap(),
             WhatsAppNativeOutcome::Ignored
@@ -127,7 +138,7 @@ fn ping_and_legacy_aliases_never_reach_control() {
 #[test]
 fn duplicated_expired_and_malformed_events_fail_closed() {
     let (ingress, _) = fixture();
-    let valid = message("one", "=/>on");
+    let valid = message("one", "=/>bot on");
     assert!(matches!(
         ingress.ingest(&valid).unwrap(),
         WhatsAppNativeOutcome::Dispatched(_)
@@ -136,14 +147,33 @@ fn duplicated_expired_and_malformed_events_fail_closed() {
         ingress.ingest(&valid).unwrap(),
         WhatsAppNativeOutcome::Duplicate
     );
-    let mut expired = message("two", "=/>off");
+    let mut expired = message("two", "=/>bot off");
     expired.timestamp -= 600;
     assert!(ingress.ingest(&expired).is_err());
-    assert!(ingress.ingest(&message("", "=/>on")).is_err());
-    assert!(ingress.ingest(&message("bad\nid", "=/>on")).is_err());
+    assert!(ingress.ingest(&message("", "=/>bot on")).is_err());
+    assert!(ingress.ingest(&message("bad\nid", "=/>bot on")).is_err());
+    // Retired aliases are ignored only when well formed; malformed
+    // oversized frames must fail closed before command classification.
     assert!(ingress
-        .ingest(&message("a", &format!("=/>on{}", " ".repeat(4096))))
+        .ingest(&message(
+            "legacy-large",
+            &format!("=/>on{}", " ".repeat(4096))
+        ))
         .is_err());
+    // The active command must be subject to the same hard input limit.
+    assert!(ingress
+        .ingest(&message(
+            "active-large",
+            &format!("=/>bot on{}", " ".repeat(4096)),
+        ))
+        .is_err());
+    // A rejected oversized frame cannot poison the replay store.
+    assert!(matches!(
+        ingress
+            .ingest(&message("active-large", "=/>status"))
+            .unwrap(),
+        WhatsAppNativeOutcome::Dispatched(_),
+    ));
 }
 #[test]
 fn invalid_owner_identity_rejected_before_events() {

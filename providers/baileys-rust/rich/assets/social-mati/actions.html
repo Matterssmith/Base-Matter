@@ -1,0 +1,53 @@
+
+<div class="sm" style="padding:6px">
+
+<table>
+<tr>
+
+<td width="20%">
+<img src="{{AVATAR}}" alt="Mati"
+style="border-radius:12px">
+</td>
+
+<td width="80%">
+<div class="notice">
+¡Listo! Puedes usar los botones de arriba o pedir algo así:
+</div>
+</td>
+
+</tr>
+</table>
+
+<table class="small">
+<tr>
+
+<td width="33%">
+
+<button class=""
+onclick="var s=this.closest('.sm');var o=s.querySelector('output');o.style.display='block';o.textContent='Explorando la comunidad'">
+💬 Explorar<br>la comunidad
+</button>
+</td>
+
+<td width="34%">
+
+<button class=""
+onclick="var s=this.closest('.sm');var o=s.querySelector('output');o.style.display='block';o.textContent='Bienvenido a tu espacio de aprendizaje'">
+🎓 Aprender<br>con Mati
+</button>
+</td>
+
+<td width="33%">
+
+<button class=""
+onclick="var s=this.closest('.sm');var o=s.querySelector('output');o.style.display='block';o.textContent='Ajustes de accesibilidad'">
+⚙️ Ajustes de<br>accesibilidad
+</button>
+</td>
+
+</tr>
+</table>
+
+<output aria-live="polite"></output>
+
+</div>

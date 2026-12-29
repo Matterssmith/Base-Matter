@@ -1,0 +1,251 @@
+$eval (async()=>{
+const {AIRich}=await import("baileys/lib/Builders/ai-rich.js");
+
+const base="https://raw.githubusercontent.com/Matterssmith/App-Matter/b1012915787026feff61956b8f3d3e7e78a6e7c5/assets/social-mati/";
+
+const load=async name=>{
+  const r=await fetch(base+name,{
+    signal:AbortSignal.timeout(15000)
+  });
+  if(!r.ok)throw Error(name+": HTTP "+r.status);
+  const b=Buffer.from(await r.arrayBuffer());
+  if(b.length>100000||b[0]!==255||b[1]!==216)
+    throw Error("JPEG inválido: "+name);
+  return "data:image/jpeg;base64,"+b.toString("base64");
+};
+
+const [banner,avatar]=await Promise.all([
+  load("banner.jpg"),
+  load("avatar.jpg")
+]);
+
+const css=`
+<style>
+.sm,.sm *{
+  box-sizing:border-box;
+  line-height:1.2!important;
+  font-family:Arial,sans-serif!important;
+}
+.sm{
+  width:100%;
+  background:white;
+  color:#11194e;
+  border:1px solid #d6d9ed;
+  border-radius:15px;
+  overflow:hidden;
+}
+.sm table{
+  display:table!important;
+  width:100%!important;
+  table-layout:fixed!important;
+  border-spacing:4px!important;
+}
+.sm tr{
+  display:table-row!important
+}
+.sm td{
+  display:table-cell!important;
+  vertical-align:middle!important;
+  padding:0!important;
+}
+.sm img{
+  display:block;
+  width:100%;
+  height:auto;
+}
+.sm button{
+  display:block!important;
+  width:100%!important;
+  min-width:0!important;
+  min-height:48px!important;
+  padding:7px 3px!important;
+  margin:0!important;
+  border:2px solid #9996da!important;
+  border-radius:14px!important;
+  background:linear-gradient(#fff,#e5e5ff)!important;
+  color:#11194e!important;
+  font-size:13px!important;
+  font-weight:800!important;
+  white-space:normal!important;
+}
+.sm .primary{
+  background:linear-gradient(#168cf6,#064bcf)!important;
+  color:white!important;
+  border:3px solid #ffd32f!important;
+}
+.sm h2{
+  font-size:18px!important;
+  margin:0!important;
+  color:#11194e!important;
+}
+.sm p{
+  font-size:13px!important;
+  margin:4px 0!important;
+}
+.sm .small button{
+  font-size:11px!important;
+  min-height:52px!important;
+}
+.sm .notice{
+  background:#e4e3fa;
+  border-radius:12px;
+  padding:9px;
+  font-size:13px;
+  font-weight:bold;
+}
+.sm output{
+  display:none;
+  background:#e8f4ff;
+  padding:8px;
+  border-radius:10px;
+  margin:6px;
+}
+.sm button:focus-visible{
+  outline:3px solid #1851be;
+  outline-offset:2px;
+}
+@media(prefers-reduced-motion:reduce){
+  .sm *{
+    animation:none!important;
+    transition:none!important;
+  }
+}
+</style>`;
+
+const btn=(label,action,cls="")=>`
+<button class="${cls}"
+onclick="var s=this.closest('.sm');var o=s.querySelector('output');o.style.display='block';${action}">
+${label}
+</button>`;
+
+const show=t=>`o.textContent='${t}'`;
+
+const first=css+`
+<div class="sm">
+
+<img src="${banner}" alt="Social Mati"
+style="width:100%;height:auto;border-radius:15px 15px 0 0">
+
+<div style="padding:5px 7px 8px">
+
+<table>
+<tr>
+<td width="16%">
+<div style="background:#087cf0;border-radius:12px;color:white;text-align:center;padding:8px 2px;font-size:26px">
+♿
+</div>
+</td>
+<td width="84%">
+<h2>Accesibilidad rápida</h2>
+<p>Activa herramientas de inclusión, consulta tu progreso o recibe ayuda, de forma simple.</p>
+</td>
+</tr>
+</table>
+
+<table>
+<tr>
+
+<td width="50%">
+${btn("☰ Abrir menú",
+show("Comunidad · Aprendizaje · Accesibilidad"),
+"primary")}
+</td>
+
+<td width="50%">
+${btn("📊 Ver progreso",
+show("Progreso de ejemplo: 3 de 5 actividades"))}
+</td>
+
+</tr>
+<tr>
+
+<td>
+${btn("Aa Lectura fácil",
+"s.querySelectorAll('p,button,h2').forEach(e=>e.style.setProperty('font-size','17px','important'));"+
+show("Lectura fácil activada"))}
+</td>
+
+<td>
+${btn("💬 Ayuda",
+show("¡Hola! Soy Mati. ¿En qué puedo ayudarte?"))}
+</td>
+
+</tr>
+</table>
+
+<output aria-live="polite"></output>
+
+</div>
+</div>`;
+
+const second=css+`
+<div class="sm" style="padding:6px">
+
+<table>
+<tr>
+
+<td width="20%">
+<img src="${avatar}" alt="Mati"
+style="border-radius:12px">
+</td>
+
+<td width="80%">
+<div class="notice">
+¡Listo! Puedes usar los botones de arriba o pedir algo así:
+</div>
+</td>
+
+</tr>
+</table>
+
+<table class="small">
+<tr>
+
+<td width="33%">
+${btn("💬 Explorar<br>la comunidad",
+show("Explorando la comunidad"))}
+</td>
+
+<td width="34%">
+${btn("🎓 Aprender<br>con Mati",
+show("Bienvenido a tu espacio de aprendizaje"))}
+</td>
+
+<td width="33%">
+${btn("⚙️ Ajustes de<br>accesibilidad",
+show("Ajustes de accesibilidad"))}
+</td>
+
+</tr>
+</table>
+
+<output aria-live="polite"></output>
+
+</div>`;
+
+const section=html=>({
+  view_model:{
+    __typename:"GenAISingleLayoutViewModel",
+    primitive:{
+      __typename:"FOAHtmlPrimitiveDemoDONOTUSE",
+      trusted_sources:[],
+      payload:html
+    }
+  }
+});
+
+await sock.sendMessage(from,{
+  text:"*¡Hola!* 👋 Soy *Social Mati* 🌟\nTu bot de comunidad, aprendizaje y accesibilidad para *Matterssmith*.\n¿En qué puedo ayudarte hoy?"
+});
+
+await new AIRich(sock)
+.setTitle("Social Mati ⭐")
+.addSection(section(first))
+.send(from,{quoted:msg});
+
+await new AIRich(sock)
+.addSection(section(second))
+.send(from,{});
+
+return "Social Mati V4: imágenes incorporadas.";
+})()

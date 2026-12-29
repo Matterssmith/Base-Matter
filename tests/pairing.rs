@@ -116,7 +116,14 @@ fn refuses_other_platforms_and_already_connected_sessions() {
 
 #[test]
 fn invalid_provider_codes_fail_closed() {
-    for bad in ["", "123", "abc-def", "12345678901234567"] {
+    for bad in [
+        "",
+        "123",
+        "abc-def",
+        "ABCDEF",
+        "ABCDEFGHI",
+        "12345678901234567",
+    ] {
         let (_sessions, service, _) = fixture("whatsapp", true, bad);
         assert_eq!(
             service

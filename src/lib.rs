@@ -14,23 +14,38 @@
 
 pub mod activation;
 pub mod add_commands;
+pub mod anti;
+pub mod anti_guard;
 pub mod authorization;
+pub mod bot_factory;
+pub mod bot_setup;
 pub mod bots;
+pub mod capabilities;
+pub mod classic_template;
 pub mod command_audit;
 pub mod commands;
 pub mod connections;
 pub mod control;
 pub mod control_extensions;
 pub mod control_ipc;
+pub mod control_scope;
 pub mod control_style;
 pub mod control_sync;
 pub mod core;
 pub mod events;
 pub mod external_compat;
+pub mod guest;
 pub mod i18n;
 pub mod ingress;
+pub mod json_store;
 pub mod legal;
+pub mod matter_ai;
+pub mod menu;
+pub mod message_typography;
 pub mod modules;
+pub mod msel_bridge;
+#[path = "../providers/baileys-rust/src/multibranch_protocol.rs"]
+pub mod multibranch_protocol;
 pub mod pairing;
 pub mod platforms;
 pub mod plugins;
@@ -38,6 +53,8 @@ pub mod security;
 pub mod services;
 pub mod sessions;
 pub mod users;
+pub mod vault_ai;
+pub mod vault_ipc;
 pub mod whatsapp_bridge;
 pub mod whatsapp_native;
 
@@ -65,7 +82,7 @@ pub use events::EventBus;
 pub use i18n::Translator;
 pub use ingress::{
     InboundAdmission, InboundAuthenticator, InboundEvent, InboundGateway, InboundOutcome,
-    InboundReplayStore, VerifiedIngress,
+    InboundReplayStore, MselInboundOutcome, VerifiedIngress,
 };
 
 pub use legal::{
@@ -74,6 +91,7 @@ pub use legal::{
 };
 
 pub use modules::{CoreModule, ModuleManager};
+pub use msel_bridge::{MselCommandRunner, MselMessageEvent};
 pub use pairing::{PairingCode, PairingCodeProvider, PairingCodeService};
 pub use platforms::{MatterPlatform, PlatformConnectionDrivers, PlatformTransports};
 pub use security::encryption;

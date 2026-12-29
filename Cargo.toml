@@ -2,9 +2,11 @@
 name = "matter-base"
 version = "0.1.0"
 edition = "2021"
+build = "build.rs"
 description = "Universal multilingual and multi-platform bot infrastructure"
 license = "MIT"
 autobins = false
+default-run = "base-matter"
 
 [lib]
 name = "matter_base"
@@ -29,3 +31,20 @@ subtle = "2.6"
 [[bin]]
 name = "whatsapp-matter-control"
 path = "src/bin/whatsapp_control.rs"
+
+[[bin]]
+name = "base-matter"
+path = "src/bin/base_matter.rs"
+
+[[bin]]
+name = "matter-bot-init"
+path = "src/bin/bot_init.rs"
+
+[[bin]]
+name = "matter-vault-client"
+path = "src/bin/vault_client.rs"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1

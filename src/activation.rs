@@ -37,6 +37,18 @@ pub(crate) struct SocketAdmission {
     pub bot_instance_id: Option<String>,
 }
 
+/// Owner-scoped snapshot of bot defaults. Explicit field names prevent
+/// mistakes between socket power and the policies of different chat types.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BotDefaultPolicies {
+    pub socket_powered: bool,
+    pub default_policy: Option<bool>,
+    pub group_policy: Option<bool>,
+    pub private_policy: Option<bool>,
+    pub channel_policy: Option<bool>,
+    pub community_policy: Option<bool>,
+}
+
 /// Persistent policy storage, not a network socket manager. The trusted
 /// application provisions socket IDs/owners after authenticating their creation.
 /// Every mutation and audit read checks the stored owner in the same transaction.
@@ -341,6 +353,125 @@ impl SocketActivationStore {
         self.mutate(socket, actor, "group_policy", Some(group), value)
     }
 
+    /// Live WhatsApp bot control: apply one policy and, when enabling it,
+    /// wake the existing operational power gate in the SAME transaction.
+    /// Turning a chat off never powers down other chats. This method is
+    /// owner-scoped and audited; a failed mutation cannot leave half a change.
+    pub fn set_live_bot_policy(
+        &self,
+        socket: &str,
+        actor: &str,
+        group: Option<&str>,
+        policy: Option<bool>,
+    ) -> Result<()> {
+        validate(socket)?;
+        validate(actor)?;
+        if let Some(group) = group {
+            validate(group)?;
+        }
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| anyhow!("Activation lock poisoned"))?;
+        let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        require_owner(&tx, socket, actor)?;
+        if policy == Some(true) {
+            let powered: i64 = tx.query_row(
+                "SELECT powered FROM activation_sockets WHERE socket_id=?1",
+                [socket],
+                |row| row.get(0),
+            )?;
+            if !decode_policy(powered)? {
+                tx.execute(
+                    "UPDATE activation_sockets SET powered=1 WHERE socket_id=?1",
+                    [socket],
+                )?;
+                audit(&tx, socket, actor, "power", None, Some(true), None)?;
+            }
+        }
+        if let Some(group) = group {
+            if let Some(value) = policy {
+                tx.execute(
+                    "INSERT INTO activation_groups VALUES(?1,?2,?3)
+                     ON CONFLICT(socket_id,group_id) DO UPDATE SET policy=excluded.policy",
+                    params![socket, group, value],
+                )?;
+            } else {
+                tx.execute(
+                    "DELETE FROM activation_groups WHERE socket_id=?1 AND group_id=?2",
+                    params![socket, group],
+                )?;
+            }
+            audit(
+                &tx,
+                socket,
+                actor,
+                "group_policy",
+                Some(group),
+                policy,
+                None,
+            )?;
+        } else {
+            tx.execute(
+                "UPDATE activation_sockets SET policy=?2 WHERE socket_id=?1",
+                params![socket, policy],
+            )?;
+            audit(&tx, socket, actor, "socket_policy", None, policy, None)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Trusted WhatsApp ingress only: change one exact group, without waking
+    /// the socket or granting its owner identity. Audit the verified actor.
+    pub(crate) fn set_attested_group_policy(
+        &self,
+        socket: &str,
+        actor: &str,
+        group: &str,
+        policy: Option<bool>,
+    ) -> Result<bool> {
+        validate(socket)?;
+        validate(actor)?;
+        validate(group)?;
+        let mut connection = self
+            .connection
+            .lock()
+            .map_err(|_| anyhow!("Activation lock poisoned"))?;
+        let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let powered: i64 = tx.query_row(
+            "SELECT powered FROM activation_sockets WHERE socket_id=?1",
+            [socket],
+            |row| row.get(0),
+        )?;
+        if !decode_policy(powered)? {
+            return Ok(false);
+        }
+        if let Some(value) = policy {
+            tx.execute(
+                "INSERT INTO activation_groups VALUES(?1,?2,?3)
+                 ON CONFLICT(socket_id,group_id) DO UPDATE SET policy=excluded.policy",
+                params![socket, group, value],
+            )?;
+        } else {
+            tx.execute(
+                "DELETE FROM activation_groups WHERE socket_id=?1 AND group_id=?2",
+                params![socket, group],
+            )?;
+        }
+        audit(
+            &tx,
+            socket,
+            actor,
+            "group_policy",
+            Some(group),
+            policy,
+            None,
+        )?;
+        tx.commit()?;
+        Ok(true)
+    }
+
     fn mutate(
         &self,
         socket: &str,
@@ -494,6 +625,48 @@ impl SocketActivationStore {
             decision,
             owner_id,
             bot_instance_id,
+        })
+    }
+
+    /// Read raw per-socket bot defaults regardless of operational power.
+    /// Only the verified socket owner may inspect these settings. The
+    /// synthetic kind keys are internal configuration scopes, not group
+    /// JIDs and never confer role permissions.
+    pub fn inspect_bot_defaults(&self, socket: &str, actor: &str) -> Result<BotDefaultPolicies> {
+        validate(socket)?;
+        validate(actor)?;
+        let c = self
+            .connection
+            .lock()
+            .map_err(|_| anyhow!("Activation lock poisoned"))?;
+        require_owner(&c, socket, actor)?;
+        let (power, socket_policy): (i64, Option<i64>) = c.query_row(
+            "SELECT powered, policy FROM activation_sockets WHERE socket_id=?1",
+            [socket],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?;
+        let mut kinds = [None; 4];
+        for (index, mode) in ["group", "private", "channel", "community"]
+            .iter()
+            .enumerate()
+        {
+            let key = format!("kind:{mode}");
+            let stored: Option<i64> = c
+                .query_row(
+                    "SELECT policy FROM activation_groups WHERE socket_id=?1 AND group_id=?2",
+                    params![socket, key],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            kinds[index] = stored.map(decode_policy).transpose()?;
+        }
+        Ok(BotDefaultPolicies {
+            socket_powered: decode_policy(power)?,
+            default_policy: socket_policy.map(decode_policy).transpose()?,
+            group_policy: kinds[0],
+            private_policy: kinds[1],
+            channel_policy: kinds[2],
+            community_policy: kinds[3],
         })
     }
 

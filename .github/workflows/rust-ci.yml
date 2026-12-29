@@ -7,6 +7,7 @@ on:
       - beta
       - stable
       - matter-beta
+      - feature/multibranch-whatsapp
   pull_request:
     branches:
       - matter-beta
@@ -20,6 +21,35 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  baileys-rust-offline:
+    name: LuferOS Baileys-Rust provider checks (offline)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - run: sudo apt-get update && sudo apt-get install -y protobuf-compiler
+      - run: bash scripts/matter-provider.sh --provider baileys --check-only
+      - run: cargo --config "$PWD/target/baileys-code-only/cargo-patch.toml" run --manifest-path providers/baileys-rust/Cargo.toml --features code-enrollment -- --help
+
+  baileys-offline:
+    name: Baileys adapter offline verification
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: bash scripts/test-matter-provider.sh
+      - run: bash scripts/test-matter-baileys-maintenance.sh
+      - run: python3 -I providers/baileys-rust/src/exec_worker.py --self-test
+      - run: node --test providers/whatsapp-baileys/tests/adapter.test.mjs
+
   rust:
     name: Format, check, test, Clippy
     runs-on: ubuntu-latest
@@ -48,6 +78,23 @@ jobs:
       - name: Verify all targets
         run: cargo check --all-targets --locked
 
+      - name: Verify source-authentic multibranch build gate
+        shell: bash
+        run: |
+          bash -n scripts/build-multibranch-runtime.sh
+          for branch in stable beta alpha; do
+            if bash scripts/build-multibranch-runtime.sh "$branch"; then
+              echo "Unexpected runtime artifact build for $branch" >&2
+              exit 1
+            else
+              status=$?
+              if [[ "$status" -ne 3 ]]; then
+                echo "Unexpected build-gate exit for $branch: $status" >&2
+                exit "$status"
+              fi
+            fi
+          done
+
       - name: Run all default tests
         run: cargo test --all-targets --locked
 
@@ -56,6 +103,13 @@ jobs:
 
       - name: Verify Clippy
         run: cargo clippy --all-targets --locked -- -D warnings
+
+      - name: Test local provider selector (offline)
+        run: bash scripts/test-matter-provider.sh
+      - name: Verify private diagnostic metadata (synthetic)
+        run: python3 -m unittest discover -s tests -p 'test_matter_vault_diagnostics.py' -v
+      - name: Verify mandatory decision and continuity records
+        run: python3 scripts/check_continuity.py
 
       - name: Audit tracked README links, credits and secrets
         run: python3 scripts/verify_repository.py
@@ -66,8 +120,45 @@ jobs:
       - name: Check WhatsApp operator setup script syntax
         run: bash -n scripts/whatsapp-test-setup.sh
 
+      - name: Test read-only WhatsApp session inspector
+        run: python3 -m unittest discover -s test -p "test_whatsapp_session_inspect.py" -v
+
+      - name: Test read-only WhatsApp store comparison
+        run: python3 -m unittest discover -s test -p "test_whatsapp_stores_compare.py" -v
+
+      - name: Verify isolated alpha resume launcher and regression tests
+        run: |
+          bash -n scripts/whatsapp-alpha-existing.sh
+          python3 -m unittest discover -s test -p "test_whatsapp_alpha_resume.py" -v
+
       - name: Verify whitespace
         run: git diff --check HEAD^ HEAD
+
+      - name: Check safe prebuilt WhatsApp launcher syntax
+        run: bash -n scripts/whatsapp-vault-existing.sh
+      - name: Build verified alpha controller binary
+        if: github.event_name == 'push' && github.ref == 'refs/heads/alpha'
+        run: cargo build --locked --bin whatsapp-matter-control
+
+      - name: Package verified alpha controller (no secrets)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/alpha'
+        shell: bash
+        run: |
+          mkdir -p dist-controller
+          install -m 0755 target/debug/whatsapp-matter-control dist-controller/whatsapp-matter-control
+          strip --strip-debug dist-controller/whatsapp-matter-control
+          (cd dist-controller && sha256sum whatsapp-matter-control > SHA256SUMS)
+          printf 'BASE_SHA=%s\n' "$GITHUB_SHA" > dist-controller/BUILD_INFO
+          printf 'TARGET=x86_64-unknown-linux-gnu\n' >> dist-controller/BUILD_INFO
+
+      - name: Publish verified controller artifact
+        if: github.event_name == 'push' && github.ref == 'refs/heads/alpha'
+        uses: actions/upload-artifact@v4
+        with:
+          name: base-alpha-control-linux-x86_64-${{ github.sha }}
+          path: dist-controller/
+          if-no-files-found: error
+          retention-days: 7
 
   windows:
     name: Windows stable Rust
