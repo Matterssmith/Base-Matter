@@ -1980,3 +1980,8 @@ La validación de Vault se mantiene en --check-control y --check-runtime, ejecut
 ## 2026-12-29 — Rustfmt después del ajuste offline
 
 Se restaura el formato multilínea de matches para --check, --check-runtime y --check-control. La lógica permanece: el preflight administrado exige Vault; el servicio directo permite pruebas offline, manteniendo autorización fail-closed.
+
+
+## 2026-12-29 — Alpha como default inicial hasta estabilizar Beta/Stable
+
+Se corrige la política inicial: todos los runtimes siguen deshabilitados por defecto, pero la rama seleccionada por defecto pasa a Alpha. Esto evita enrutar mensajes sin selector a Stable mientras Stable y Beta están en integración y aún no han sido validadas operativamente. Beta/Stable solo reciben tráfico cuando se habilitan explícitamente; el Owner global podrá cambiar el default mediante el control persistido en Vault cuando proceda.

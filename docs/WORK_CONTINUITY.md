@@ -2448,3 +2448,8 @@ Se mantiene el ping autenticado de Vault en --check-control y --check-runtime, l
 ## 2026-12-29 — Corrección de formato tras ajuste Vault
 
 Se aplica rustfmt al bloque matches después de combinar el cambio de preflight Vault con compatibilidad de pruebas offline. No cambia el comportamiento. Repetir CI de Alpha/Beta/Stable y feature. README revisados: 2/2.
+
+
+## 2026-12-29 — Alpha como default inicial hasta estabilizar Beta/Stable
+
+Se corrige la política inicial: todos los runtimes siguen deshabilitados por defecto, pero la rama seleccionada por defecto pasa a Alpha. Esto evita enrutar mensajes sin selector a Stable mientras Stable y Beta están en integración y aún no han sido validadas operativamente. Beta/Stable solo reciben tráfico cuando se habilitan explícitamente; el Owner global podrá cambiar el default mediante el control persistido en Vault cuando proceda.

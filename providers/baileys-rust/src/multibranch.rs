@@ -108,7 +108,7 @@ impl Branch {
     }
 }
 
-/// All runtimes start disabled. Stable is the initial default, not an enabled runtime.
+/// All runtimes start disabled. Alpha is the initial default, not an enabled runtime.
 /// Persistence and owner-authorized chat commands belong to the integration layer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BranchPolicy {
@@ -119,7 +119,7 @@ pub struct BranchPolicy {
 impl Default for BranchPolicy {
     fn default() -> Self {
         Self {
-            default_branch: Branch::Stable,
+            default_branch: Branch::Alpha,
             enabled: [false; 3],
         }
     }
@@ -235,9 +235,9 @@ mod tests {
         assert_eq!(parse("C=/> status").unwrap().target, Target::All);
     }
     #[test]
-    fn policy_starts_with_every_runtime_disabled_and_stable_default() {
+    fn policy_starts_with_every_runtime_disabled_and_alpha_default() {
         let policy = BranchPolicy::default();
-        assert_eq!(policy.default_branch(), Branch::Stable);
+        assert_eq!(policy.default_branch(), Branch::Alpha);
         assert!(Branch::ALL.iter().all(|branch| !policy.is_enabled(*branch)));
         assert!(policy.resolve(Target::Default).is_empty());
         assert!(policy.resolve(Target::All).is_empty());

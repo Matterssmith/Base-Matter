@@ -42,7 +42,7 @@ pub struct RuntimeRegistry {
 impl RuntimeRegistry {
     pub fn from_reader(mut get: impl FnMut(&str) -> Option<String>) -> Result<Self> {
         let default_branch = match get("MATTER_WA_MULTIBRANCH_DEFAULT")
-            .unwrap_or_else(|| "stable".to_owned())
+            .unwrap_or_else(|| "alpha".to_owned())
             .to_ascii_lowercase()
             .as_str()
         {
@@ -351,9 +351,9 @@ mod tests {
     const SHA_ALPHA: &str = "3333333333333333333333333333333333333333";
 
     #[test]
-    fn runtime_registry_starts_disabled_with_stable_default() {
+    fn runtime_registry_starts_disabled_with_alpha_default() {
         let registry = RuntimeRegistry::from_reader(|_| None).unwrap();
-        assert_eq!(registry.default_branch().unwrap(), Branch::Stable);
+        assert_eq!(registry.default_branch().unwrap(), Branch::Alpha);
         assert!(registry.enabled_branches().unwrap().is_empty());
     }
 
