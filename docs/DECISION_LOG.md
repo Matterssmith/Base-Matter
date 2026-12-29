@@ -1960,3 +1960,8 @@ La topología requiere cuatro controladores: un bridge global para el protocolo 
 ## 2026-12-29 — Formato de build.rs
 
 Se ajusta el formato del panic de validación de MATTER_WA_BUILD_SHA al resultado de rustfmt. No cambia la comprobación de SHA de 40 caracteres ni la inyección de identidad al binario.
+
+
+## 2026-12-29 — Vault fail-closed para controladores live
+
+Los controladores global y branch ya no pueden abrir listeners live si falta configuración autenticada de Vault-Matter. Se incorpora --check-control y se refuerza --check-runtime para validar Vault antes de ExecStart; --serve y --serve-runtime repiten la exigencia al iniciar. La verificación hace ping al IPC y rechaza configuración parcial o no autenticada. No afecta a --check offline ni a pruebas unitarias.

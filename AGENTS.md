@@ -2620,3 +2620,8 @@ Se añaden unidades separadas para el bridge global (`base-matter-control.servic
 ## 2026-12-29 — Formato final de build identity
 
 CI detectó únicamente una diferencia de rustfmt en el mensaje de error de `build.rs` después de aclarar que MATTER_WA_BUILD_SHA es el SHA fuente. Se aplica el formato exacto; no cambia la validación ni la identidad incrustada.
+
+
+## 2026-12-29 — Vault fail-closed en controladores
+
+Los modos live --serve y --serve-runtime exigen VaultClient autenticado antes de abrir listeners. Se añade --check-control y se refuerza --check-runtime para validar Vault durante ExecStartPre; las unidades global/branch usan el preflight correspondiente. Sin Vault disponible, ningún controlador multirrama queda escuchando.
