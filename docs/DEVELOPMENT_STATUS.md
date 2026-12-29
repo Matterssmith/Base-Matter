@@ -4955,3 +4955,8 @@ La prueba real de whatsapp-matter-control falló al exigir Vault dentro de --ser
 ## 2026-12-29 — Último ajuste rustfmt
 
 CI volvió a fallar solo por el formato de matches en whatsapp_control.rs: la edición que retiró la exigencia duplicada de Vault restauró una línea compacta. Se corrige en esta revisión y se repetirá el CI completo.
+
+
+## 2026-12-29 — Alpha como default inicial hasta estabilizar Beta/Stable
+
+Se corrige la política inicial: todos los runtimes siguen deshabilitados por defecto, pero la rama seleccionada por defecto pasa a Alpha. Esto evita enrutar mensajes sin selector a Stable mientras Stable y Beta están en integración y aún no han sido validadas operativamente. Beta/Stable solo reciben tráfico cuando se habilitan explícitamente; el Owner global podrá cambiar el default mediante el control persistido en Vault cuando proceda.

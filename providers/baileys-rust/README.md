@@ -620,3 +620,8 @@ Baileys-Rust y el controlador/protocolo multirrama de Alpha se han portado inici
 ## Artefacto coordinador multirrama (2026-12-29)
 
 En pushes de Alpha, CI compila el binario `matter-baileys-rust` con la feature `code-enrollment` y el overlay code-only fijado de LuferOS/Baileys-Rust, y publica un artefacto sin credenciales ni datos de sesión. La unidad systemd de proveedor usa exclusivamente `--resume-only`; el emparejamiento por código se mantiene como operación local separada y no forma parte del arranque automático. Este artefacto es el único proceso que mantiene la conexión WhatsApp y distribuye eventos a los controladores Stable/Beta/Alpha.
+
+
+## 2026-12-29 — Default inicial Alpha
+
+Mientras Beta y Stable continúan en integración no estable, los mensajes sin selector se dirigen a Alpha. Todos los runtimes siguen deshabilitados por defecto y Beta/Stable no reciben tráfico hasta habilitación explícita. El default global se podrá cambiar con autorización Owner global y persistencia Vault.
