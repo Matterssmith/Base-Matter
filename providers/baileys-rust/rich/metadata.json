@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "provenance": "Observed presentation schema in pinned LuferOS/Baileys-Rust; research reference by IdkDev, Matterssmith technical contributor. Not an official Meta authorization.",
+  "sdk_revision": "b536b0a64073018a2c0c633f5ddb7c585157ee4b",
+  "types": {
+    "response": "GenAIUnifiedResponse",
+    "section": "GenAIUnifiedResponseSection",
+    "layout": "GenAISingleLayoutViewModel",
+    "inline_html": "FOAHtmlPrimitiveDemoDONOTUSE",
+    "native_html": "GenAIaeacdsnwHtmlPrimitive",
+    "markdown": "GenAIMarkdownTextUXPrimitive",
+    "sheet": "FOAIDNixelButtonSheets"
+  },
+  "limits": {
+    "eval_html_bytes": 2048,
+    "menu_html_bytes": 12000,
+    "serialized_json_bytes": 700000
+  },
+  "native_flow": {
+    "wrap_single_select": true
+  },
+  "research": {
+    "sheet": "eval_experimental",
+    "client_render": "unverified",
+    "automatic_download": "unverified",
+    "client_to_bot": "unverified"
+  },
+  "experimental_profile": {
+    "name": "aura-presentation",
+    "source": "jbeckforddev/Aura-Bot-2.0@02dbf272b27fc89fbf6055ec072658fe81aae740",
+    "builder": "jbeckforddev/Bail@81d6760aa11cd19ec429fbf084003d450adaf393",
+    "root": "response_id,sections",
+    "footer": "GenAIMetadataTextPrimitive",
+    "identity": "authenticated Matter only",
+    "verification": "not fabricated",
+    "native_html": "empty URL switches to Aura inline; explicit URL retains Matter native",
+    "serialization": "ordered JSON.stringify shape; ASCII with UTF-16 escapes"
+  }
+}

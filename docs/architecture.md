@@ -24,9 +24,18 @@ Public crate API (`src/lib.rs`)
 │                     ├─ ServiceRegistry (in memory)
 │                     ├─ UserRegistry (injected; memory or SQLite)
 │                     └─ LegalStore (SQLite)
+├── SessionRegistry (SQLite connection metadata/revision/audit)
+├── ConnectionService (credential and external connection-driver contract)
+├── PairingCodeService (owner-approved temporary code, never QR)
+├── InboundGateway (injected auth, SQLite replay and control dispatch)
+├── MessageService (admission and external driver contract)
+├── RoleStore (SQLite inherited role policy, bounded audit)
 ├── SocketActivationStore (SQLite policy/ownership/bot binding/audit)
 ├── ControlDispatcher (control interception and socket activation gate)
+├── ControlExtensionRegistry (owner-scoped Rust global control extensions)
 ├── CommandRouter (prefixes, aliases, injected authorization and middleware)
+│   └── Optional CommandAuditStore (SQLite attempts/outcomes, owner-scoped history)
+├── PluginHost (trusted manifest + injected sandbox contract)
 ├── Translator (in memory)
 ├── CoreModule + runtime-owned ModuleManager
 └── Security
@@ -48,8 +57,11 @@ aliases, and whitespace-separated arguments. It requires an injected
 `CommandAuthorizer`, runs bounded middleware after authorization, and invokes
 synchronous handlers outside its registry lock. Authorization sees the
 canonical command name, so aliases cannot change permission matching. Callback
-errors and unwinding panics fail closed with sanitized errors. Platform parsing,
-durable command audit and network connection lifecycle are not integrated;
+errors and unwinding panics fail closed with sanitized errors. An injected
+`CommandAuditStore` persists recognized attempts before callbacks and terminal
+outcomes afterward; absent outcomes mean unknown effects, not safe retry.
+The default router is unaudited. Platform parsing and network connection
+lifecycle are not integrated;
 the caller's authorizer must enforce bot scope, permissions, and activation.
 
 ## Persistence and trust boundaries
@@ -61,8 +73,9 @@ cannot both withdraw the same grant or observe a document-registration race
 between its duplicate check and insert. An access check uses one SQL statement
 to read the user and applicable document/decision state from one snapshot.
 The event bus, service registry, translation catalogs, and runtime config are
-in memory or caller supplied. General roles, socket control, plugin isolation,
-and a general authorization/audit service remain unimplemented.
+in memory or caller supplied. Scoped roles, session metadata and a message driver contract are opt-in.
+Real network socket lifecycle, external platform connections, and plugin
+isolation remain unimplemented.
 
 The security provider abstractions allow a caller to supply trusted key
 material and providers. Envelope plaintext and ciphertext are limited to
@@ -88,24 +101,52 @@ contracts before applications consume them:
 
 - General role and resource authorization beyond the existing bot owner/co-owner checks.
 - Ownership, roles, permissions, and audited authorization.
-- Durable command audit and socket-aware dispatch beyond the existing command router.
-- Full Control Plane/network lifecycle and ownership transfer; binding, activation storage and control dispatch are implemented in `activation`/`control`.
+- Broader ingress audit (including invalid/unregistered messages); recognized
+  command auditing and socket gating are implemented when configured.
+- Full Control Plane/network lifecycle; owner-authorized socket handover and
+  binding recovery, activation storage and control dispatch are implemented in
+  `activation`/`control`. Lost-owner recovery needs a separate trusted policy.
 - Session/credential interfaces, services, connections, and messaging.
 - Plugin manifest validation, resource limits, and effective sandboxing.
 - Persistent recovery, migrations, and end-to-end integration tests.
 
-Matter-Bot and platform adapters remain separate consumers. No concrete
-WhatsApp, Telegram, or Discord implementation belongs in this crate.
+Matter-Bot remains a separate future consumer. The core crate avoids direct
+dependencies on external platform libraries. The repository contains an
+isolated Rust `providers/whatsapp-rust` executable, communicating with the
+core's loopback-only control process; it is not yet phone-qualified. Telegram
+and Discord are future independent adapters behind the same Rust contracts.
 
 ## Verification status
 
-The current automated suite exercises legal storage, encryption/key handling,
-provider-authentication contracts, and basic in-memory core components. It is
-not an end-to-end bot platform suite. Current stage classifications and exact
+The automated suite exercises legal storage, encryption/key handling,
+provider-authentication, roles, session/control admission, cross-platform
+driver routing and a genuine two-process Rust HMAC/TCP/restart scenario.
+It does not exercise a real phone or platform end-to-end delivery, nor does
+it establish a production Vault or sandbox. Current stage classifications and exact
 verification results are maintained in
 [`DEVELOPMENT_STATUS.md`](DEVELOPMENT_STATUS.md).
 
 Socket activation policy storage is described in [activation contracts](activation.md).
-It provides durable ownership/power/overrides and atomic audits, but does not
+It provides durable ownership/power/overrides/global fallback and atomic audits, but does not
 manage network connections. `ControlDispatcher` enforces activation before
-normal routing and intercepts power commands with owner checks.
+normal routing and intercepts power commands with socket-owner checks before
+bot lookup. A missing binding or revoked bot ownership blocks normal commands,
+but cannot prevent the socket owner from switching operational power off.
+
+Persistent command audit is described in [command audit contracts](command-audit.md).
+
+The optional persistent global-policy dispatcher reads all activation scopes in
+one SQLite snapshot together with socket ownership and bot binding. Owner
+transfer/release atomically clears binding/local overrides and powers off, so
+new admissions cannot combine state from before and after a handover. Global policy administrators have no implicit authority
+over socket power or local overrides; static configuration remains supported.
+
+## Ecosystem ownership and WhatsApp pairing
+
+Every `Component-Matter` repository belongs to the Matter ecosystem, but
+`Bot-Matter` will only consume modules once Base-Matter passes its release
+gates. Global control is part of Base (`=/>` canonical prefix), independent
+of bot routing and operational power. WhatsApp pairing is **code only**;
+there is no supported QR path. Historical ping testing is not a durable
+command. Current Base has the pairing-code interface, not a verified live
+WhatsApp provider. See [pairing](PAIRING_CODE.md).

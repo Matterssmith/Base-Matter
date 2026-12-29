@@ -1,0 +1,56 @@
+[
+  {
+    "path": "src/Signal/libsignal.rs",
+    "blob": "40ae0100448886072dbe95f417c6134e2ecc12c9",
+    "pairs": [
+      [
+        "        let mut record = self.load_session(&addr).await.unwrap_or_default();\n        let state = SessionState::init_outgoing(\n            &self.auth.creds.signed_identity_key,\n            self.auth.creds.registration_id,\n            session,\n        )?;\n        record.promote_state(state);\n        self.store_session(&addr, &record).await?;\n        let _ = self.save_identity(&addr, &session.identity_key).await?;",
+        "        // Matter overlay: validate the new state first. Identity rotation\n        // invalidates the old record, so persist identity before the new session.\n        let state = SessionState::init_outgoing(\n            &self.auth.creds.signed_identity_key,\n            self.auth.creds.registration_id,\n            session,\n        )?;\n        let changed = self.save_identity(&addr, &session.identity_key).await?;\n        let mut record = if changed {\n            SessionRecord::default()\n        } else {\n            self.load_session(&addr).await.unwrap_or_default()\n        };\n        record.promote_state(state);\n        self.store_session(&addr, &record).await?;"
+      ]
+    ]
+  },
+  {
+    "path": "src/Socket/messages_recv.rs",
+    "blob": "565d8fa75562ab63abe48169bd39c6d8370cc87b",
+    "pairs": [
+      [
+        "    if let Some(bundle) = &job.bundle {\n        let _ = repo.inject_e2e_session(&job.participant, bundle).await;\n    } else {\n        if let Some(received_reg_id) = job.registration_id {\n            if let Some(info) = repo.get_session_info(&job.participant).await {\n                if info.registration_id != 0 && u64::from(info.registration_id) != received_reg_id {\n                    let _ = repo\n                        .delete_session(std::slice::from_ref(&job.participant))\n                        .await;\n                }\n            }\n        }\n        if !repo.validate_session(&job.participant).await.exists {\n            messages\n                .assert_sessions(std::slice::from_ref(&job.participant), true)\n                .await?;\n        }\n    }",
+        "    // Matter overlay: never encrypt against an absent session or silently\n    // accept a failed retry bundle. Use server prekeys for the same device.\n    let refresh = if let Some(bundle) = &job.bundle {\n        repo.inject_e2e_session(&job.participant, bundle).await.is_err()\n    } else {\n        let registration_changed = if let Some(received) = job.registration_id {\n            repo.get_session_info(&job.participant).await.is_some_and(|info| {\n                info.registration_id != 0 && u64::from(info.registration_id) != received\n            })\n        } else {\n            false\n        };\n        registration_changed\n    };\n    if refresh || !repo.validate_session(&job.participant).await.exists {\n        messages\n            .assert_sessions(std::slice::from_ref(&job.participant), true)\n            .await?;\n    }\n    if !repo.validate_session(&job.participant).await.exists {\n        return Err(crate::signal::SignalError::Protocol(\n            crate::signal::ProtocolError::NoOpenSession,\n        ).into());\n    }"
+      ]
+    ]
+  },
+  {
+    "path": "src/Socket/messages_send.rs",
+    "blob": "4994ded14c9a7353426534ca57bb3089c73a2a99",
+    "pairs": [
+      [
+        "pub struct MessagesSocket {",
+        "/// Matter delivery memory is versioned independently from Signal key material.\n#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]\nstruct SenderKeyDeliveryMemory {\n    generation: String,\n    recipients: HashSet<String>,\n}\n\n/// A new distribution key invalidates only delivery hints, never Signal keys.\nfn prepare_sender_key_memory(\n    memory: &mut SenderKeyDeliveryMemory,\n    generation: &str,\n) -> bool {\n    if memory.generation == generation {\n        return false;\n    }\n    memory.generation = generation.to_owned();\n    memory.recipients.clear();\n    true\n}\n\n/// Only successfully encrypted device nodes justify a delivery hint.\nfn mark_sender_key_memory(\n    memory: &mut SenderKeyDeliveryMemory,\n    attempted: &[String],\n    nodes: &[BinaryNode],\n) -> bool {\n    let mut changed = false;\n    for node in nodes {\n        if node.tag != \"to\" {\n            continue;\n        }\n        if let Some(jid) = node.attrs.get(\"jid\") {\n            if attempted.iter().any(|candidate| candidate == jid) {\n                changed |= memory.recipients.insert(jid.clone());\n            }\n        }\n    }\n    changed\n}\n\n\n/// Offline regression for the patched sender-key and edit retry path.\n#[cfg(test)]\nmod matter_delivery_memory_tests {\n    use super::*;\n\n    #[test]\n    fn sender_key_memory_tracks_generation_and_successful_nodes_only() {\n        let sender = \"5215598765432:1@s.whatsapp.net\";\n        let first = crate::signal::SenderKeyDistributionMessage::new(17, 0, vec![1; 32], vec![2; 33]);\n        let next = crate::signal::SenderKeyDistributionMessage::new(17, 5, vec![3; 32], vec![2; 33]);\n        let rotated = crate::signal::SenderKeyDistributionMessage::new(18, 0, vec![4; 32], vec![5; 33]);\n        let first_generation = group_sender_key_generation(sender, first.serialize()).unwrap();\n        let next_generation = group_sender_key_generation(sender, next.serialize()).unwrap();\n        let rotated_generation = group_sender_key_generation(sender, rotated.serialize()).unwrap();\n        assert_eq!(first_generation, next_generation);\n        assert_ne!(first_generation, rotated_generation);\n\n        let good = \"5215512345678:2@s.whatsapp.net\".to_owned();\n        let failed = \"5215512345679:3@s.whatsapp.net\".to_owned();\n        let mut memory = SenderKeyDeliveryMemory::default();\n        assert!(prepare_sender_key_memory(&mut memory, &first_generation));\n        let node = BinaryNode {\n            tag: \"to\".to_owned(),\n            attrs: BinaryNodeAttributes::from([(\"jid\".to_owned(), good.clone())]),\n            content: None,\n        };\n        assert!(mark_sender_key_memory(&mut memory, &[good.clone(), failed.clone()], &[node]));\n        assert!(memory.recipients.contains(&good));\n        assert!(!memory.recipients.contains(&failed));\n        assert!(!prepare_sender_key_memory(&mut memory, &next_generation));\n        assert!(prepare_sender_key_memory(&mut memory, &rotated_generation));\n        assert!(memory.recipients.is_empty());\n    }\n\n    #[test]\n    fn retry_edit_requires_a_visible_edit_payload() {\n        let blank = Message { conversation: Some(\"\\u{2800}\".to_owned()), ..Default::default() };\n        let empty_edit = Message {\n            protocol_message: Some(ProtocolMessage {\n                r#type: Some(protocol_message::Type::MessageEdit as i32),\n                ..Default::default()\n            }.into()),\n            ..Default::default()\n        };\n        let invisible_edit = Message {\n            protocol_message: Some(ProtocolMessage {\n                r#type: Some(protocol_message::Type::MessageEdit as i32),\n                edited_message: Some(Message { conversation: Some(\"\\u{2800}\".to_owned()), ..Default::default() }.into()),\n                ..Default::default()\n            }.into()),\n            ..Default::default()\n        };\n        let visible_edit = Message {\n            protocol_message: Some(ProtocolMessage {\n                r#type: Some(protocol_message::Type::MessageEdit as i32),\n                edited_message: Some(Message { conversation: Some(\"visible\".to_owned()), ..Default::default() }.into()),\n                ..Default::default()\n            }.into()),\n            ..Default::default()\n        };\n        assert_eq!(retry_edit_attribute(&blank), None);\n        assert_eq!(retry_edit_attribute(&empty_edit), None);\n        assert_eq!(retry_edit_attribute(&invisible_edit), None);\n        assert_eq!(retry_edit_attribute(&visible_edit), Some(\"1\"));\n    }\n}\n\npub struct MessagesSocket {"
+      ],
+      [
+        "        let mut should_include_device_identity = is_retry_resend;",
+        "        let mut pending_sender_key_memory: Option<SenderKeyDeliveryMemory> = None;\n        let mut should_include_device_identity = is_retry_resend;"
+      ],
+      [
+        "            let enc_group = self\n                .signal_repository",
+        "            // Existing cache entries may include devices that never got a ciphertext.\n            // Reset delivery hints once per sender identity, preserving all Signal keys.\n            sender_key_map_changed |= prepare_sender_key_memory(\n                &mut sender_key_map, group_sender_identity,\n            );\n            let enc_group = self\n                .signal_repository"
+      ],
+      [
+        "                    sender_key_recipients.push(dev.jid.clone());\n                    sender_key_map.insert(dev.jid.clone(), true);\n                    sender_key_map_changed = true;",
+        "                    sender_key_recipients.push(dev.jid.clone());"
+      ],
+      [
+        "                participants_nodes.extend(res.nodes);\n            }\n\n            let mut enc_attrs = extra_attrs.clone();",
+        "                sender_key_map_changed |= mark_sender_key_memory(\n                    &mut sender_key_map, &sender_key_recipients, &res.nodes,\n                );\n                participants_nodes.extend(res.nodes);\n            }\n\n            let mut enc_attrs = extra_attrs.clone();"
+      ],
+      [
+        "            if !is_status && sender_key_map_changed {\n                let mut map_entries = HashMap::new();\n                map_entries.insert(jid.to_string(), Some(serde_json::to_value(&sender_key_map)?));\n                let mut batch = HashMap::new();\n                batch.insert(\"sender-key-memory\".to_string(), map_entries);\n                let _ = self.auth.set_keys(batch).await;\n            }",
+        "            if !is_status && sender_key_map_changed {\n                pending_sender_key_memory = Some(sender_key_map);\n            }"
+      ],
+      [
+        "        self.socket.send_node(&stanza)?;\n\n        // Remember normal sends",
+        "        self.socket.send_node(&stanza)?;\n\n        // A local send failure must never persist an optimistic delivery hint.\n        // A successful local enqueue is not evidence of client decryption.\n        if let Some(memory) = pending_sender_key_memory {\n            let mut entries = HashMap::new();\n            entries.insert(jid.to_string(), Some(serde_json::to_value(&memory)?));\n            let mut batch = HashMap::new();\n            batch.insert(\"sender-key-memory\".to_string(), entries);\n            let _ = self.auth.set_keys(batch).await;\n        }\n\n        // Remember normal sends"
+      ]
+    ]
+  }
+]

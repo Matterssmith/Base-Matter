@@ -7,6 +7,7 @@
 
 pub mod authenticated_provider;
 pub mod encryption;
+pub mod json_provider_replay_store;
 pub mod key_manager;
 pub mod key_provider;
 pub mod provider_authenticator;
@@ -21,6 +22,7 @@ pub use encryption::{
     EncryptedEnvelope,
 };
 
+pub use json_provider_replay_store::JsonProviderAssertionReplayStore;
 pub use key_manager::KeyManager;
 
 pub use key_provider::{create_provider_binding_proof, BoundKeyProvider, KeyProvider};

@@ -1,0 +1,36 @@
+[
+  {
+    "path": "src/Socket/messages_send.rs",
+    "blob": "4994ded14c9a7353426534ca57bb3089c73a2a99",
+    "pairs": [
+      [
+        "pub struct MessagesSocket {",
+        "/// Keep the original edit classification on a device-specific retry.\npub fn retry_edit_attribute(message: &Message) -> Option<&'static str> {\n    let protocol = message.protocol_message.as_ref()?;\n    if protocol.r#type != Some(protocol_message::Type::MessageEdit as i32) {\n        return None;\n    }\n    let edited = protocol.edited_message.as_ref()?;\n    let normalized = normalize_message_content(edited);\n    let visible_text = normalized.conversation.as_deref().is_some_and(|text| {\n        text.chars().any(|ch| {\n            !ch.is_whitespace() && !matches!(ch, '\\u{2800}' | '\\u{200b}' | '\\u{2060}' | '\\u{feff}')\n        })\n    });\n    let has_payload = visible_text\n        || normalized.image_message.is_some()\n        || normalized.video_message.is_some()\n        || normalized.audio_message.is_some()\n        || normalized.sticker_message.is_some()\n        || normalized.document_message.is_some()\n        || normalized.contact_message.is_some()\n        || normalized.contacts_array_message.is_some()\n        || normalized.live_location_message.is_some()\n        || normalized.list_message.is_some()\n        || normalized.list_response_message.is_some()\n        || normalized.buttons_response_message.is_some()\n        || normalized.order_message.is_some()\n        || normalized.product_message.is_some()\n        || normalized.interactive_response_message.is_some()\n        || normalized.group_invite_message.is_some()\n        || normalized.poll_creation_message.is_some()\n        || normalized.poll_creation_message_v2.is_some()\n        || normalized.poll_creation_message_v3.is_some()\n        || normalized.poll_update_message.is_some()\n        || normalized.reaction_message.is_some()\n        || normalized.enc_reaction_message.is_some()\n        || normalized.event_message.is_some();\n    has_payload.then_some(\"1\")\n}\n\n/// Bind delivery hints to the actual group key generation, not its moving chain.\npub fn group_sender_key_generation(\n    sender: &str,\n    distribution: &[u8],\n) -> Result<String, SignalError> {\n    let key = crate::signal::SenderKeyDistributionMessage::from_serialized(distribution)?;\n    Ok(format!(\"{sender}:{}:{}\", key.get_id(), BASE64.encode(key.get_signature_key())))\n}\n\npub struct MessagesSocket {"
+      ],
+      [
+        "        if let Some(ref retry_part) = opts.participant {\n            if !is_group && !is_status {",
+        "        if let Some(ref retry_part) = opts.participant {\n            if let Some(edit) = retry_edit_attribute(message) {\n                opts.additional_attributes.insert(\"edit\".to_string(), edit.to_string());\n            }\n            if !is_group && !is_status {"
+      ],
+      [
+        "            // Existing cache entries may include devices that never got a ciphertext.\n            // Reset delivery hints once per sender identity, preserving all Signal keys.\n            sender_key_map_changed |= prepare_sender_key_memory(\n                &mut sender_key_map, group_sender_identity,\n            );\n            let enc_group = self\n                .signal_repository\n                .encrypt_group_message(&destination_jid, group_sender_identity, &bytes)\n                .await?;",
+        "            let enc_group = self\n                .signal_repository\n                .encrypt_group_message(&destination_jid, group_sender_identity, &bytes)\n                .await?;\n            // Reset only delivery hints when the actual key generation changes.\n            let generation = group_sender_key_generation(\n                group_sender_identity, &enc_group.sender_key_distribution_message,\n            )?;\n            sender_key_map_changed |= prepare_sender_key_memory(\n                &mut sender_key_map, &generation,\n            );"
+      ],
+      [
+        "            let mut sender_key_map: HashMap<String, bool> = if !is_status {\n                let stored = self\n                    .auth\n                    .get_keys(\"sender-key-memory\", &[jid.to_string()])\n                    .await;\n                stored\n                    .get(jid)\n                    .and_then(|v| v.as_ref())\n                    .and_then(|v| serde_json::from_value(v.clone()).ok())\n                    .unwrap_or_default()\n            } else {\n                HashMap::new()\n            };",
+        "            let mut sender_key_map: SenderKeyDeliveryMemory = if !is_status {\n                let stored = self\n                    .auth\n                    .get_keys(\"sender-key-memory-v2\", &[jid.to_string()])\n                    .await;\n                stored\n                    .get(jid)\n                    .and_then(|v| v.as_ref())\n                    .and_then(|v| serde_json::from_value(v.clone()).ok())\n                    .unwrap_or_default()\n            } else {\n                SenderKeyDeliveryMemory::default()\n            };"
+      ],
+      [
+        "                let has_key = sender_key_map.get(&dev.jid).copied().unwrap_or(false);\n                if !has_key\n                    && !is_hosted_lid_user(Some(&dev.jid))\n                    && !is_hosted_pn_user(Some(&dev.jid))\n                    && dev.device != Some(99)\n                {\n                    sender_key_recipients.push(dev.jid.clone());\n                }",
+        "                let has_key = sender_key_map.recipients.contains(&dev.jid);\n                if !has_key\n                    && !is_hosted_lid_user(Some(&dev.jid))\n                    && !is_hosted_pn_user(Some(&dev.jid))\n                    && dev.device != Some(99)\n                {\n                    sender_key_recipients.push(dev.jid.clone());\n                }"
+      ],
+      [
+        "                pending_sender_key_memory = Some(sender_key_map);",
+        "                pending_sender_key_memory = Some(sender_key_map);"
+      ],
+      [
+        "            entries.insert(jid.to_string(), Some(serde_json::to_value(&memory)?));\n            let mut batch = HashMap::new();\n            batch.insert(\"sender-key-memory\".to_string(), entries);",
+        "            entries.insert(jid.to_string(), Some(serde_json::to_value(&memory)?));\n            let mut batch = HashMap::new();\n            batch.insert(\"sender-key-memory-v2\".to_string(), entries);"
+      ]
+    ]
+  }
+]

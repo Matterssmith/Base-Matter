@@ -1,0 +1,210 @@
+{
+  "theme": "matter",
+  "identity": {
+    "project": "Matter Ecosystem",
+    "owner": "Lou-Nyx",
+    "bot": "Principal",
+    "prefix": "=/>"
+  },
+  "fonts": {
+    "header": "sans_bold",
+    "category": "monospace",
+    "command": "normal"
+  },
+  "decoration": {
+    "branch": "╠",
+    "last_branch": "╚",
+    "all_icon": "✦"
+  },
+  "es": {
+    "title": "Sistema de Control Global",
+    "categories": "Categorías",
+    "information": "Información Matter",
+    "system": "Sistema · Host",
+    "instructions": "Instrucciones",
+    "all": "Todo",
+    "unavailable": "No verificado",
+    "labels": {
+      "user": "Usuario",
+      "bot": "Bot",
+      "project": "Proyecto",
+      "owner": "Propietario",
+      "prefix": "Prefijo",
+      "commands": "Comandos",
+      "categories_active": "Categorías disponibles",
+      "version": "Versión Base",
+      "date": "Fecha",
+      "role": "Rango",
+      "status": "Estado",
+      "socket": "Socket",
+      "sub_bots": "Sub-bots",
+      "premium_bots": "Bots premium",
+      "url": "URL",
+      "host": "Servidor",
+      "os": "Sistema operativo",
+      "uptime": "Uptime del controlador",
+      "server_ram": "RAM del servidor",
+      "controller_ram": "RAM del controlador",
+      "provider_ram": "RAM del proveedor"
+    },
+    "notes": [
+      "◉ `status` incluso con bot OFF.",
+      "♛ Admin: identidad verificada.",
+      "♧ Externos: OFF por defecto.",
+      "◈ Sockets aislados · cambios auditados."
+    ],
+    "root_title": "Menú de control global"
+  },
+  "en": {
+    "title": "Global control system",
+    "categories": "Categories",
+    "information": "Matter information",
+    "system": "System · Host",
+    "instructions": "Instructions",
+    "all": "All",
+    "unavailable": "Not verified",
+    "labels": {
+      "user": "User",
+      "bot": "Bot",
+      "project": "Project",
+      "owner": "Owner",
+      "prefix": "Prefix",
+      "commands": "Commands",
+      "categories_active": "Available categories",
+      "version": "Base version",
+      "date": "Date",
+      "role": "Role",
+      "status": "Status",
+      "socket": "Socket",
+      "sub_bots": "Sub-bots",
+      "premium_bots": "Premium bots",
+      "url": "URL",
+      "host": "Server",
+      "os": "Operating system",
+      "uptime": "Controller uptime",
+      "server_ram": "Server RAM",
+      "controller_ram": "Controller RAM",
+      "provider_ram": "Provider RAM"
+    },
+    "notes": [
+      "◉ `status` works even with bot OFF.",
+      "♛ Admin: verified identity.",
+      "♧ External users: OFF by default.",
+      "◈ Isolated sockets · audited changes."
+    ],
+    "root_title": "Global control menu"
+  },
+  "matter_frame": {
+    "emblem": "💠",
+    "row": "│·♪·",
+    "line": "│",
+    "close": "╰───────────⟨ 🌀",
+    "joined_close": "╰─╮╭────────⟨ 🌀",
+    "connector": "   ││",
+    "header_prefix": "╭─ "
+  },
+  "console": {
+    "palette": {
+      "frame": "1;96",
+      "command": "1;97",
+      "owner": "1;95",
+      "admin": "1;93",
+      "member": "92",
+      "muted": "90",
+      "scope": "94",
+      "label": "95",
+      "value": "97",
+      "identity": "96",
+      "success": "1;92",
+      "warning": "1;93",
+      "error": "1;91",
+      "tx_ok": "92",
+      "tx_error": "91",
+      "tx_timeout": "93"
+    },
+    "rows": {
+      "command": "CMD {{COMMAND}}",
+      "user": "{{LABEL}} {{USER}}",
+      "rank": "Rango: {{RANK}} · ID {{ID}}",
+      "user_identity": "{{LABEL}} {{USER}} · ID {{ID}}",
+      "ranks": "WA: {{WA}} · Matter: {{MATTER}}",
+      "group": "{{LABEL}} {{GROUP}} · {{CHAT}}",
+      "private": "{{LABEL}} {{CHAT}}",
+      "username": "{{NAME}} @{{USERNAME}}",
+      "ipc": "IPC:{{IPC}} · {{STATE}} · {{ELAPSED}}ms",
+      "tx": "TX: {{STAGE}}",
+      "tx_more": "TX: +{{COUNT}} etapas",
+      "client": "Vista WA: sin verificar"
+    },
+    "labels": {
+      "user": "USR",
+      "group": "Grupo",
+      "private": "Privado"
+    },
+    "templates": {
+      "header": "╭─ 💠 𝗠𝗮𝘁𝘁𝗲𝗿 {{EVENT}} {{CLOCK}} · {{ORIGIN}}\n",
+      "row": "{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ {{BODY}}\n",
+      "last-row": "{{CLASSIC_ROW}}{{CLASSIC_LAST_BRANCH}}[ {{BODY}}\n",
+      "sub-row": "{{CLASSIC_ROW}}　 ├ {{BODY}}\n",
+      "last-sub-row": "{{CLASSIC_ROW}}　 └ {{BODY}}\n",
+      "footer": "╰──╮╭───────⟨ 🌀\n"
+    }
+  },
+  "matter_templates": {
+    "update": "{{CLASSIC_HEADER}} 𝗨𝗽𝗱𝗮𝘁𝗲\n{{ROWS}}{{FOOTER}}",
+    "restart": "{{CLASSIC_HEADER}} 𝗥𝗲𝘀𝘁𝗮𝗿𝘁\n{{ROWS}}{{FOOTER}}",
+    "stop": "{{CLASSIC_HEADER}} 𝗦𝘁𝗼𝗽\n{{ROWS}}{{FOOTER}}",
+    "start": "{{CLASSIC_HEADER}} 𝗦𝘁𝗮𝗿𝘁\n{{ROWS}}{{FOOTER}}",
+    "status-report": "{{CLASSIC_HEADER}} 𝗦𝘁𝗮𝘁𝘂𝘀\n{{ROWS}}{{FOOTER}}",
+    "capture": "{{CLASSIC_HEADER}} 𝗖𝗮𝗽𝘁𝘂𝗿𝗲\n{{ROWS}}{{FOOTER}}",
+    "alert-emojis": {
+      "processing": "💭",
+      "success": "✅",
+      "reconnect": "☑️",
+      "warning": "⚠️",
+      "error": "❌"
+    },
+    "report-states": {
+      "Estado: Actualizado": "Estado: ✅ Actualizado",
+      "Estado: Código actualizado": "Estado: ✅ Código actualizado",
+      "Estado: Completado": "Estado: ✅ Completado",
+      "Estado: Bloqueado": "Estado: ⚠️ Bloqueado",
+      "Estado: Fallido": "Estado: ❌ Fallido"
+    },
+    "update-sections": {
+      "changes": "𝗖𝗮𝗺𝗯𝗶𝗼𝘀",
+      "verification": "𝗩𝗲𝗿𝗶𝗳𝗶𝗰𝗮𝗰𝗶ó𝗻"
+    },
+    "reload": "{{CLASSIC_HEADER}} 𝗥𝗲𝗹𝗼𝗮𝗱\n{{ROWS}}{{FOOTER}}",
+    "codex": "{{CLASSIC_HEADER}} 𝗖𝗼𝗱𝗲𝘅\n{{ROWS}}{{FOOTER}}",
+    "eval": "{{CLASSIC_HEADER}} 𝗘𝘃𝗮𝗹\n{{ROWS}}{{FOOTER}}",
+    "exec": "{{CLASSIC_HEADER}} 𝗘𝘅𝗲𝗰\n{{ROWS}}{{FOOTER}}",
+    "alert-settings": "{{CLASSIC_HEADER}} 𝗦𝗲𝘁 𝗔𝗹𝗲𝗿𝘁𝘀\n{{ROWS}}{{FOOTER}}",
+    "alert": "{{CLASSIC_HEADER}} 𝗔𝗹𝗲𝗿𝘁𝗮\n{{ROWS}}{{FOOTER}}",
+    "update-settings": "{{CLASSIC_HEADER}} 𝗦𝗲𝘁 𝗨𝗽𝗱𝗮𝘁𝗲\n{{ROWS}}{{FOOTER}}",
+    "control": "{{CLASSIC_HEADER}} 𝗖𝗼𝗻𝘁𝗿𝗼𝗹\n{{BODY}}\n{{CLASSIC_CLOSE}}\n",
+    "legacy-menu": "*꒦꒷✰꒷꒦︶꒦꒷✧꒷꒦︶꒦꒷✰꒷꒦*\n꧁✪⃢.✪ 𝐌𝐚𝐭𝐭𝐞𝐫𝐬𝐬𝐦𝐢𝐭𝐡 ۞₪»̶⟩\n\n*Base-Matter* · ✦\n\n{{CLASSIC_HEADER}} 𝗖𝗼𝗻𝘁𝗿𝗼𝗹\n💬 𝗖𝗼𝗺𝗮𝗻𝗱𝗼𝘀 𝗱𝗲 𝗰𝗼𝗻𝘁𝗿𝗼𝗹\n\n{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ ◉ =/>status — Estado de este chat\n{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ ⓘ =/>status --mod — Configuración del socket [propietario]\n{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ ⊙ =/>status --global — Predeterminado general [consulta]\n{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ ✦ =/>bot on/off — Activar o apagar este chat [propietario]\n{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ ♧ =/>bot inherit — Restaurar herencia [propietario]\n{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ ⚙︎ =/>bot --mod on/off — Predeterminado del socket [propietario]\n{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ ♧ =/>bot group on/off — Grupos [propietario]\n{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ ♙ =/>bot private on/off — Privados externos [propietario]\n{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ ☷ =/>bot channel on/off — Canales [requiere identidad verificada]\n{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ ♧ =/>bot community on/off — Avisos comunitarios [requiere metadatos]\n{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ ♛ =/>set — Configuración [propietario]\n{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ ◈ =/>roles — Vault-Matter [solo lectura]\n{{CLASSIC_ROW}}{{CLASSIC_LAST_BRANCH}}[ ⴵ =/>audit — Auditoría [propietario]\n\n{{CLASSIC_EMBLEM}} =/>status funciona incluso cuando el bot está apagado.\n{{CLASSIC_CLOSE}}\n\nCréditos: Hecho por Lournyx Matterssmith [Lou-Nyx].\n",
+    "message-frame": "*꒦꒷✰꒷꒦︶꒦꒷✧꒷꒦︶꒦꒷✰꒷꒦*\n{{CLASSIC_HEADER}} {{TITLE}}\n{{BODY}}\n{{CLASSIC_CLOSE}}\n",
+    "pong-total": "{{CLASSIC_HEADER}} 𝐏𝐨𝐧𝐠\n{{CLASSIC_ROW}}{{CLASSIC_LAST_BRANCH}}[ ✦ 𝐓𝐎𝐓𝐀𝐋: {{TOTAL}}\n{{CLASSIC_CLOSE}}\n",
+    "pong-general": "{{CLASSIC_HEADER}} 𝐏𝐨𝐧𝐠\n{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ ⴵ 𝐒𝐨𝐜𝐤𝐞𝐭: {{SOCKET}}\n{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ ⚙︎ 𝐏𝐫𝐨𝐜𝐞𝐬𝐬: {{PROCESS}}\n{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ ✧ 𝐋𝐨𝐜𝐚𝐥:  {{LOCAL}}\n{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ ⇄ 𝐒𝐞𝐧𝐝:   {{SEND}}\n{{CLASSIC_ROW}}{{CLASSIC_LAST_BRANCH}}[ ✦ 𝐓𝐎𝐓𝐀𝐋: {{TOTAL}}\n{{CLASSIC_CLOSE}}\n",
+    "pong-pending": "{{CLASSIC_HEADER}} 𝐏𝐨𝐧𝐠\n{{CLASSIC_ROW}}{{CLASSIC_LAST_BRANCH}}[ ⧖ · 𝐄𝐬𝐭𝐚𝐝𝐨: midiendo\n{{CLASSIC_CLOSE}}\n",
+    "pong-advanced": "{{CLASSIC_HEADER}} 𝐏𝐨𝐧𝐠\n{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ ⴵ 𝐒𝐨𝐜𝐤𝐞𝐭: {{SOCKET}}\n{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ ⚙︎ 𝐏𝐫𝐨𝐜𝐞𝐬𝐬: {{PROCESS}}\n{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ ⚿ 𝐀𝐧𝐭𝐢:   {{ANTI}}\n{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ ✧ 𝐋𝐨𝐜𝐚𝐥:  {{LOCAL}}\n{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ ⧖ 𝐏𝐫𝐞𝐩:   {{PREPARE}}\n{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ ⇄ 𝐒𝐞𝐧𝐝:   {{SEND}}\n{{CLASSIC_ROW}}{{CLASSIC_LAST_BRANCH}}[ ✦ 𝐓𝐎𝐓𝐀𝐋: {{TOTAL}}\n{{CLASSIC_CLOSE}}\n",
+    "pong-detail": "{{CLASSIC_HEADER}} 𝐏𝐨𝐧𝐠\n{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ ⴵ 𝐒𝐨𝐜𝐤𝐞𝐭: {{SOCKET}}\n{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ ⚙︎ 𝐏𝐫𝐨𝐜𝐞𝐬𝐬: {{PROCESS}}\n{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ ⚿ 𝐀𝐧𝐭𝐢:   {{ANTI}}\n{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ ✧ 𝐋𝐨𝐜𝐚𝐥:  {{LOCAL}}\n{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ ⧖ 𝐏𝐫𝐞𝐩:   {{PREPARE}}\n{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ ⇄ 𝐒𝐞𝐧𝐝:   {{SEND}}\n{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ ⚪ 𝐀𝐂𝐊 𝐖𝐀: no observado\n{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ ◇ 𝐄𝐝𝐢𝐜𝐢𝐨́𝐧: excluida\n{{CLASSIC_ROW}}{{CLASSIC_LAST_BRANCH}}[ ✦ 𝐓𝐎𝐓𝐀𝐋: {{TOTAL}}\n{{CLASSIC_CLOSE}}\n",
+    "pong": "{{CLASSIC_HEADER}} 𝐏𝐨𝐧𝐠\n{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ ⴵ · 𝐒𝐨𝐜𝐤𝐞𝐭 ···· *{{SOCKET}} ms*\n{{CLASSIC_ROW}}{{CLASSIC_BRANCH}}[ ⚙︎  𝐏𝐫𝐨𝐜𝐞𝐬𝐬 · *{{PROCESS}} ms*\n{{CLASSIC_ROW}}{{CLASSIC_LAST_BRANCH}}[ ✧  𝐓𝐨𝐭𝐚𝐥 ········ *{{TOTAL}} ms*\n{{CLASSIC_CLOSE}}\n",
+    "menu": {
+      "all": "{{CLASSIC_EMBLEM}} @AllTitle · @LabelCommands: @Commands\n@AllRows\n",
+      "all-category-row": "╞═╦═ @CategoryIcon *@CategoryName*\n@CommandRows\n",
+      "category-row": "{{CLASSIC_ROW}}@Branch[ *@CategoryIcon ·· @CategoryName* `[menu @CategoryId]`\n",
+      "category": "*꒦꒷✰꒷꒦︶꒦꒷✧꒷꒦︶꒦꒷✰꒷꒦*\n💬 @Title\n{{CLASSIC_HEADER}} @CategoryIcon @CategoryName\n{{CLASSIC_LINE}} @LabelCommands: @CategoryCommands · @Page/@Pages\n@CommandRows\n@Pagination\n{{CLASSIC_JOINED_CLOSE}}\n",
+      "command-row": "{{CLASSIC_ROW}}@Branch[ `@Prefix@Usage`\n",
+      "instruction-row": "> @Instruction\n",
+      "information": "{{CLASSIC_HEADER}} @InformationTitle\n{{CLASSIC_LINE}} @LabelBot: @Bot\n{{CLASSIC_LINE}} @LabelVersion: @Version\n{{CLASSIC_LINE}} @LabelProject: @Project\n{{CLASSIC_LINE}} @LabelOwner: @Owner\n{{CLASSIC_LINE}} @LabelPrefix: @Prefix\n{{CLASSIC_LINE}} @LabelDate: @Date\n{{CLASSIC_LINE}} @LabelCommands: @Commands\n{{CLASSIC_LINE}} @LabelCategoriesActive: @CategoriesActive\n{{CLASSIC_LINE}} @LabelSubBots: @SubBots\n{{CLASSIC_LINE}} @LabelPremiumBots: @PremiumBots\n{{CLASSIC_LINE}} @LabelURL: @URL\n{{CLASSIC_CLOSE}}\n",
+      "owner": "{{CLASSIC_HEADER}} Control del socket\n{{CLASSIC_LINE}} Propietario del socket autenticado\n{{CLASSIC_LINE}} Permisos: solo los verificados por el transporte y Vault\n{{CLASSIC_CLOSE}}\n",
+      "empty": "*꒦꒷✰꒷꒦︶꒦꒷✧꒷꒦︶꒦꒷✰꒷꒦*\n{{CLASSIC_JOINED_CLOSE}}\n",
+      "pagination": "@MenuCommand @CategoryId @NextPage (@Page/@Pages)\n",
+      "root": "*꒦꒷✰꒷꒦︶꒦꒷✧꒷꒦︶꒦꒷✰꒷꒦*\n\n💬 @Title\n\n{{CLASSIC_HEADER}} @CategoriesTitle\n@CategoryRows\n{{CLASSIC_JOINED_CLOSE}}\n{{CLASSIC_CONNECTOR}}\n@Information\n\n✧☽︎╦[ @LabelUser: *@User* 🌀 ]═☾︎✧\n     ╠[ ◈ @LabelBot: *@Bot*\n     ╠[ ✦ @LabelPrefix: *[ @Prefix ]*\n     ╠[ ☷ @LabelCommands: *@Commands*\n     ╠[ ⴵ @LabelCategoriesActive: *@CategoriesActive*\n     ╠[ ♛ @LabelRole: *@Role*\n     ╠[ ◉ @LabelStatus: *@Status*\n✧☽︎╩[ ♧ @LabelSocket: *@Socket*\n\n@OwnerBlock@SystemBlock{{CLASSIC_HEADER}} @InstructionsTitle\n@Instructions\n{{CLASSIC_CLOSE}}\n\n*꒦꒷✰꒷꒦︶꒦꒷✧꒷꒦︶꒦꒷✰꒷꒦*\n",
+      "system": "{{CLASSIC_HEADER}} @SystemTitle\n{{CLASSIC_LINE}} @LabelHost: @Host\n{{CLASSIC_LINE}} @LabelOS: @OS\n{{CLASSIC_LINE}} @LabelUptime: @Uptime\n{{CLASSIC_LINE}} @LabelServerRAM: @ServerRAM\n{{CLASSIC_LINE}} @LabelControllerRAM: @ControllerRAM\n{{CLASSIC_LINE}} @LabelProviderRAM: @ProviderRAM\n{{CLASSIC_CLOSE}}\n"
+    },
+    "status": "{{CLASSIC_HEADER}} 𝗖𝗼𝗻𝘁𝗿𝗼𝗹\n{{BODY}}\n{{CLASSIC_CLOSE}}\n"
+  }
+}
