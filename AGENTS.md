@@ -2635,3 +2635,8 @@ CI detectó una única diferencia de rustfmt en el bloque matches del preflight 
 ## 2026-12-29 — Preflight Vault y pruebas offline
 
 Las unidades systemd global y branch ejecutan --check-control/--check-runtime, que exigen Vault-Matter autenticado antes de abrir listeners. Se conserva la posibilidad de invocar el controlador directamente en pruebas offline sin Vault; en ese modo las operaciones de autorización global siguen fallando cerradas. El arranque administrado de producción queda bloqueado por ExecStartPre si Vault no está disponible.
+
+
+## 2026-12-29 — Formato final del preflight Vault
+
+Al combinar la retirada de la exigencia Vault dentro del modo --serve con el formato del bloque matches, se reintrodujo accidentalmente la línea compacta. Se aplica el formato rustfmt correcto sin cambiar el comportamiento del preflight ni la política fail-closed.

@@ -2443,3 +2443,8 @@ Se corrigió el formato del bloque matches para --check, --check-runtime y --che
 ## 2026-12-29 — Vault preflight y modo offline
 
 Se mantiene el ping autenticado de Vault en --check-control y --check-runtime, llamados por ExecStartPre de systemd. El modo directo --serve/--serve-runtime puede arrancar en pruebas aisladas sin Vault, pero las decisiones de roles globales siguen denegadas. Las unidades administradas de producción no pasan el preflight sin Vault. README revisados: 2/2.
+
+
+## 2026-12-29 — Corrección de formato tras ajuste Vault
+
+Se aplica rustfmt al bloque matches después de combinar el cambio de preflight Vault con compatibilidad de pruebas offline. No cambia el comportamiento. Repetir CI de Alpha/Beta/Stable y feature. README revisados: 2/2.
