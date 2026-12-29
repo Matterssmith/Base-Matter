@@ -4920,3 +4920,8 @@ La verificación de la plantilla systemd aún no ha concluido en el SHA más rec
 ## 2026-12-29 — Validación previa de binario y entorno
 
 El controlador ya expone `--check-runtime`, que comprueba la identidad de rama/SHA de compilación frente al env file y valida DB/lock/propietario sin crear estado ni abrir listener. La unidad systemd lo ejecuta antes del proceso permanente. Pendiente CI del cambio, preparar env files privados y validar los tres controladores en preflight sobre el host; no se han iniciado procesos.
+
+
+## 2026-12-29 — Compatibilidad de CI del proveedor legado
+
+El workflow whatsapp-rust CI de Alpha falló al compilar el proveedor legado porque el módulo común intentaba importar RuntimeRegistry, disponible solo en Baileys-Rust. Se añadió la feature multibranch: activa por defecto en Baileys-Rust y desactivada en whatsapp-rust. El proveedor legado sigue compilándose como compatibilidad offline, pero no participa en la arquitectura operativa multirrama. Pendiente verificar CI tras el ajuste.

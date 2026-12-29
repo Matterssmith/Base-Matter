@@ -1945,3 +1945,8 @@ El gate anterior intentó comparar contra el padre del segundo padre del merge, 
 ## 2026-12-29 — Preflight de identidad de runtime
 
 Se agrega `--check-runtime` al controlador. Antes de iniciar el listener, exige que la rama y el SHA declarados en el env file coincidan exactamente con la identidad compilada dentro del binario; luego ejecuta las comprobaciones existentes de owner/socket, DB privadas y lock sin crear DB ni abrir puertos. La plantilla systemd ejecuta este preflight en `ExecStartPre`. El servicio solo pasa a `--serve-runtime` si el binario y su configuración pertenecen a la misma revisión.
+
+
+## 2026-12-29 — Feature gate del runtime compartido
+
+El proveedor antiguo `whatsapp-rust` falló su CI de compatibilidad porque importa el archivo compartido `providers/common/control.rs`, que ahora contiene el campo RuntimeRegistry exclusivo de Baileys-Rust. Se aísla esa integración con la feature `multibranch`: Baileys-Rust la activa por defecto y el proveedor legado la declara desactivada. No se incorpora el runtime nuevo al proveedor antiguo ni se cambia el proveedor elegido para operación.

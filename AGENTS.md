@@ -2605,3 +2605,8 @@ La comprobación temporal basada en `HEAD^2^` no funcionó en el checkout superf
 ## 2026-12-29 — Preflight de identidad antes de iniciar cada runtime
 
 Se añade `--check-runtime` al controlador. Verifica que `MATTER_WA_RUNTIME_BRANCH/SHA` coincidan con la identidad incrustada al compilar y valida configuración/rutas/lock sin crear DB ni abrir listener. La plantilla systemd ejecuta este preflight en `ExecStartPre` antes de `--serve-runtime`. Así un env file cruzado, binario de otra rama o SHA incorrecto impide iniciar el proceso. No iniciar servicios desde CI.
+
+
+## 2026-12-29 — Aislamiento del proveedor legado whatsapp-rust
+
+La integración multirrama en `providers/common/control.rs` queda bajo la feature explícita `multibranch`. Baileys-Rust la activa por defecto; el crate legado `providers/whatsapp-rust` declara la feature pero no la activa, por lo que conserva su API antigua y no intenta importar RuntimeRegistry. Esto mantiene su CI de compatibilidad sin convertirlo en proveedor operativo ni sustituir Baileys-Rust.
