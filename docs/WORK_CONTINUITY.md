@@ -2428,3 +2428,8 @@ Pendiente: completar CI, provisionar `vault.env`, `control.env`, `multibranch/<b
 ## 2026-12-29 — Gate de formato para build.rs
 
 La revisión CI detectó un único error de rustfmt en `build.rs` tras cambiar la descripción del SHA a revisión fuente. Se corrigió el formato del panic; no hay cambio semántico. Debe repetirse CI completo en Alpha, Beta, Stable y feature. README revisados: 2/2.
+
+
+## 2026-12-29 — Preflight Vault fail-closed
+
+Se añade --check-control para el bridge global y se endurece --check-runtime: ambos validan Vault-Matter autenticado antes de abrir listeners. Los modos live --serve y --serve-runtime también rechazan iniciar sin VaultClient. La unidad global ejecuta --check-control; las unidades branch ejecutan --check-runtime. No se crean DB ni listeners durante preflight. README revisados: 2/2.
