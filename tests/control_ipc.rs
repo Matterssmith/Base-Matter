@@ -86,7 +86,6 @@ fn multibranch_runtime_adapter_rejects_branch_sha_and_hmac_mismatches() {
         .is_err());
 }
 
-
 #[test]
 fn multibranch_runtime_listener_accepts_one_signed_event_and_returns_correlated_reply() {
     let (service, _) = make();
@@ -103,7 +102,9 @@ fn multibranch_runtime_listener_accepts_one_signed_event_and_returns_correlated_
     });
     let mut client = TcpStream::connect(address).unwrap();
     let event = runtime_event("evt-runtime-tcp", "wa-message-tcp", "=/>status", true);
-    client.write_all(&serde_json::to_vec(&event).unwrap()).unwrap();
+    client
+        .write_all(&serde_json::to_vec(&event).unwrap())
+        .unwrap();
     client.shutdown(Shutdown::Write).unwrap();
     let mut bytes = Vec::new();
     client.read_to_end(&mut bytes).unwrap();

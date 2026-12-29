@@ -522,3 +522,7 @@ Se exige SHA de compilación distinto para cada rama habilitada, además de endp
 ## 2026-12-29 — Corrección de fixtures de SHA por runtime
 
 Se corrigen los valores de SHA en las fixtures de configuración: la prueba de duplicación usa intencionalmente el mismo SHA para comprobar rechazo; la prueba de fan-out asigna un SHA diferente a cada runtime y firma/verifica la respuesta con el SHA correspondiente. No cambia la lógica de producción.
+
+## 2026-12-29 — Ajuste final de rustfmt en pruebas TCP
+
+Se aplica el formato requerido por rustfmt a la regresión del listener TCP. La lógica de prueba no cambia; el siguiente workflow verifica el SHA actualizado.
