@@ -537,6 +537,57 @@ pub fn full_menus_request(text: &str) -> bool {
 mod tests {
     use super::*;
 
+
+    #[test]
+    fn multibranch_admission_preserves_external_sender_and_rejects_bot_origin() {
+        use baileys_rs::{proto::Message, types::WaMessageKey};
+        use std::time::{SystemTime, UNIX_EPOCH};
+        let pn = "5215512345678@s.whatsapp.net";
+        let sender = "5215587654321@s.whatsapp.net";
+        let chat = "120363-123456789@g.us";
+        let make = |from_me| WaMessage {
+            key: WaMessageKey {
+                remote_jid: Some(chat.into()),
+                participant: Some(sender.into()),
+                id: Some("3EB0A1B2C3D4E5F6".into()),
+                from_me: Some(from_me),
+                ..Default::default()
+            },
+            message: Some(Message {
+                conversation: Some("=/>status".into()),
+                ..Default::default()
+            }.into()),
+            message_timestamp: Some(SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs()),
+            ..Default::default()
+        };
+        let admitted = admit_multibranch_event(&make(false), pn, None).unwrap().unwrap();
+        assert_eq!(admitted.chat_jid, chat);
+        assert_eq!(admitted.sender_jid, sender);
+        assert!(!admitted.from_me);
+        assert!(admitted.event_id.starts_with("evt-"));
+        let signed = crate::multibranch_protocol::SignedEvent::sign(
+            crate::multibranch_protocol::EventPayload {
+                protocol_version: crate::multibranch_protocol::PROTOCOL_VERSION,
+                event_id: admitted.event_id,
+                message_id: admitted.message_id,
+                from_me: admitted.from_me,
+                branch: crate::multibranch_protocol::RuntimeBranch::Alpha,
+                runtime_sha: "0123456789abcdef0123456789abcdef01234567".into(),
+                chat_jid: admitted.chat_jid,
+                sender_jid: admitted.sender_jid,
+                text: admitted.text,
+                received_at_unix_ms: admitted.received_at_unix_ms,
+            },
+            &[7_u8; 32],
+        ).unwrap();
+        assert!(signed.verify(
+            &[7_u8; 32],
+            crate::multibranch_protocol::RuntimeBranch::Alpha,
+            "0123456789abcdef0123456789abcdef01234567",
+        ).is_ok());
+        assert!(admit_multibranch_event(&make(true), pn, None).unwrap().is_none());
+    }
+
     #[test]
     fn offline_status_is_recent_exact_and_read_only() {
         use baileys_rs::proto::Message;

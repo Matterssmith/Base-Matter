@@ -117,8 +117,7 @@ fn valid_jid(value: &str, allow_group: bool) -> bool {
     !local.is_empty()
         && local.len() <= 64
         && local.bytes().all(|byte| {
-            byte.is_ascii_alphanumeric()
-                || (allow_group && domain == "g.us" && byte == b'-')
+            byte.is_ascii_alphanumeric() || (allow_group && domain == "g.us" && byte == b'-')
         })
         && (domain == "s.whatsapp.net" || domain == "lid" || (allow_group && domain == "g.us"))
 }
