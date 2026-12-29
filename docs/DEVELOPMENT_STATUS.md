@@ -4925,3 +4925,8 @@ El controlador ya expone `--check-runtime`, que comprueba la identidad de rama/S
 ## 2026-12-29 — Compatibilidad de CI del proveedor legado
 
 El workflow whatsapp-rust CI de Alpha falló al compilar el proveedor legado porque el módulo común intentaba importar RuntimeRegistry, disponible solo en Baileys-Rust. Se añadió la feature multibranch: activa por defecto en Baileys-Rust y desactivada en whatsapp-rust. El proveedor legado sigue compilándose como compatibilidad offline, pero no participa en la arquitectura operativa multirrama. Pendiente verificar CI tras el ajuste.
+
+
+## 2026-12-29 — Topología de ejecución y artefacto Baileys
+
+Se definieron unidades para el bridge global, cada controlador de rama y el único proveedor Baileys. El proveedor depende del bridge global y del control Alpha; Beta/Stable se inician como dependencias opcionales. La unidad Baileys usa `--check` y `--resume-only`, no pairing. El workflow Alpha ahora compila el binario `matter-baileys-rust` con el overlay de LuferOS y publica un artefacto sin credenciales. CI verificará el empaquetado y las unidades systemd. Pendiente instalación manual de artefactos, provisionamiento privado de env files, preflight real de los cuatro controladores y del proveedor, y validación Vault/Matter antes de conectar WhatsApp.

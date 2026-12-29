@@ -615,3 +615,8 @@ El proveedor Baileys-Rust sigue siendo la implementación disponible en Alpha. E
 ## Estado multirrama (2026-12-29)
 
 Baileys-Rust y el controlador/protocolo multirrama de Alpha se han portado inicialmente a Beta y Stable. Cada rama debe construir su controlador desde su propio SHA y mantener una única sesión Baileys con runtimes aislados. La migración de código no demuestra todavía arranque paralelo, aislamiento completo ni funcionamiento live. Beta y Stable siguen en integración temporal. No pairing ni inicio hasta validar CI, supervisor, Vault, Matter y pruebas controladas.
+
+
+## Artefacto coordinador multirrama (2026-12-29)
+
+En pushes de Alpha, CI compila el binario `matter-baileys-rust` con la feature `code-enrollment` y el overlay code-only fijado de LuferOS/Baileys-Rust, y publica un artefacto sin credenciales ni datos de sesión. La unidad systemd de proveedor usa exclusivamente `--resume-only`; el emparejamiento por código se mantiene como operación local separada y no forma parte del arranque automático. Este artefacto es el único proceso que mantiene la conexión WhatsApp y distribuye eventos a los controladores Stable/Beta/Alpha.
