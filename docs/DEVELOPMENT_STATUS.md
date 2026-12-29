@@ -4935,3 +4935,8 @@ Se definieron unidades para el bridge global, cada controlador de rama y el úni
 ## 2026-12-29 — Corrección rustfmt de build identity
 
 El CI de Alpha/Beta/Stable y feature pasó a fallar antes de las pruebas por una única diferencia de rustfmt en `build.rs`. El texto del error se compactó al formato exigido. El resto de la ejecución no llegó a empezar en esos runs; la nueva revisión volverá a ejecutar el workflow completo.
+
+
+## 2026-12-29 — Vault como requisito de arranque
+
+Se endurecen los controladores: --serve y --serve-runtime exigen un VaultClient autenticado; --check-control y --check-runtime verifican la conexión antes de arrancar. La unidad global usa --check-control y las tres unidades de rama usan --check-runtime. Si Vault no responde o la configuración está incompleta, los controladores no abren listeners. Pendiente CI del cambio.

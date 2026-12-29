@@ -236,3 +236,8 @@ Cada unidad systemd ejecuta primero `whatsapp-matter-control --check-runtime`. E
 - `base-matter-baileys.service`: único proveedor y única sesión WhatsApp; depende del bridge global y del listener Alpha, mientras Beta/Stable son dependencias opcionales para que una caída parcial no apague las demás ramas. Solo usa `--resume-only`; pairing no forma parte del arranque.
 
 Los archivos `vault.env`, `control.env`, `multibranch/<branch>.env` y `baileys.env` son provisionados en el host, nunca en Git. El provider env apunta al bridge global y declara los tres endpoints, SHA y claves HMAC de runtimes; cada runtime env usa su puerto, DB, replay key y HMAC key propios. Las unidades se verifican en CI, pero no se habilitan ni inician automáticamente.
+
+
+## Requisito Vault en arranque
+
+El bridge global usa --check-control y los listeners branch usan --check-runtime en ExecStartPre. Ambos requieren que Vault-Matter responda autenticado por IPC. Los modos live --serve y --serve-runtime vuelven a exigir un VaultClient autenticado antes de abrir sockets. El chequeo offline --check sigue disponible para inspección sin Vault, pero no habilita procesos live.
