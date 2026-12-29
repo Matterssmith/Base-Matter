@@ -1955,3 +1955,8 @@ El proveedor antiguo `whatsapp-rust` falló su CI de compatibilidad porque impor
 ## 2026-12-29 — Separación del bridge global y el proveedor único
 
 La topología requiere cuatro controladores: un bridge global para el protocolo SignedFrame legado y tres listeners branch para SignedEvent multirrama. Se añade `base-matter-control.service` para el bridge global y se mantiene `base-matter-runtime@.service` para cada rama. Se añade `base-matter-baileys.service` como único proceso con sesión WhatsApp, que depende del bridge global y del listener de control Alpha; Beta/Stable se declaran Wants opcionales para preservar independencia ante fallos. Baileys inicia exclusivamente con `--resume-only`, sin pairing. CI compila/publica el binario del proveedor desde Alpha y verifica las tres unidades; no inicia servicios.
+
+
+## 2026-12-29 — Formato de build.rs
+
+Se ajusta el formato del panic de validación de MATTER_WA_BUILD_SHA al resultado de rustfmt. No cambia la comprobación de SHA de 40 caracteres ni la inyección de identidad al binario.
