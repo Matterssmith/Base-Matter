@@ -4945,3 +4945,8 @@ Se endurecen los controladores: --serve y --serve-runtime exigen un VaultClient 
 ## 2026-12-29 — Ajuste de formato preflight
 
 La ejecución CI del último cambio falló solo en rustfmt del bloque matches de los tres modos de comprobación. Se corrigió el formato; las demás suites del run no llegaron a completar en ese job. Repetir CI completo.
+
+
+## 2026-12-29 — Ajuste de Vault para pruebas de proceso
+
+La prueba real de whatsapp-matter-control falló al exigir Vault dentro de --serve, porque el harness offline no incluye un servidor Vault. Se mantiene la exigencia de Vault en los preflight --check-control y --check-runtime usados por systemd, y se retira la duplicación dentro del modo de servicio. La autorización global sigue fail-closed cuando Vault no está disponible. Repetir CI completo.
