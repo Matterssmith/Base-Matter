@@ -2423,3 +2423,8 @@ El CI de compatibilidad del proveedor antiguo falló por un import de RuntimeReg
 Se añade `base-matter-control.service` para el bridge global SignedFrame, `base-matter-runtime@.service` para stable/beta/alpha SignedEvent, y `base-matter-baileys.service` para el único proveedor Baileys. La unidad Baileys depende de control global y Alpha; Beta/Stable son Wants opcionales. El proveedor ejecuta `--resume-only`, nunca pairing. El workflow Alpha compila y publica `matter-baileys-rust` con el overlay fijado de LuferOS y sin credenciales. CI verifica todas las unidades systemd. No instalar, habilitar ni iniciar desde CI. README revisados: 2/2.
 
 Pendiente: completar CI, provisionar `vault.env`, `control.env`, `multibranch/<branch>.env` y `baileys.env` fuera de Git; comprobar que las DB, puertos y claves son únicos; instalar binarios con sus SHA; ejecutar preflight sin conexión WhatsApp; verificar Vault/Matter y solo después una prueba controlada de una única sesión.
+
+
+## 2026-12-29 — Gate de formato para build.rs
+
+La revisión CI detectó un único error de rustfmt en `build.rs` tras cambiar la descripción del SHA a revisión fuente. Se corrigió el formato del panic; no hay cambio semántico. Debe repetirse CI completo en Alpha, Beta, Stable y feature. README revisados: 2/2.

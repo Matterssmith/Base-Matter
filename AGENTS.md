@@ -2615,3 +2615,8 @@ La integración multirrama en `providers/common/control.rs` queda bajo la featur
 ## 2026-12-29 — Topología completa de procesos
 
 Se añaden unidades separadas para el bridge global (`base-matter-control.service`), tres controladores branch (`base-matter-runtime@stable|beta|alpha.service`) y un único proveedor/coordinador Baileys (`base-matter-baileys.service`). El proveedor depende del bridge global y del plano de control Alpha; Beta/Stable son Wants opcionales para que una rama caída no apague las otras. El proveedor usa exclusivamente `--resume-only`, nunca pairing. CI construye/publica el binario Baileys-Rust desde Alpha y verifica las tres unidades systemd. Las unidades no se habilitan ni inician desde CI.
+
+
+## 2026-12-29 — Formato final de build identity
+
+CI detectó únicamente una diferencia de rustfmt en el mensaje de error de `build.rs` después de aclarar que MATTER_WA_BUILD_SHA es el SHA fuente. Se aplica el formato exacto; no cambia la validación ni la identidad incrustada.
