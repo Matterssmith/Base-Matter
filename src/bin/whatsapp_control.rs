@@ -199,7 +199,10 @@ fn main() -> Result<()> {
     {
         bail!("Authenticated Vault-Matter IPC is required for live control services");
     }
-    if matches!(action.as_str(), "--check" | "--check-runtime" | "--check-control") {
+    if matches!(
+        action.as_str(),
+        "--check" | "--check-runtime" | "--check-control"
+    ) {
         // Verify configuration without creating SQLite, locks or a listener.
         let jid_user = jid.split('@').next().unwrap_or("");
         if socket.is_empty()
