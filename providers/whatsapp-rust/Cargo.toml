@@ -6,6 +6,10 @@ publish = false
 license = "MIT"
 description = "Independent Rust pairing-code WhatsApp provider for Base-Matter"
 
+[features]
+# Legacy provider remains isolated from the Baileys multibranch runtime.
+multibranch = []
+
 [dependencies]
 whatsapp-rust = { version = "=0.7.0", default-features = false, features = ["tokio-runtime", "tokio-native", "tokio-transport", "ureq-client", "sqlite-storage"] }
 tokio = { version = "1.48", features = ["macros", "rt-multi-thread", "net", "io-util"] }

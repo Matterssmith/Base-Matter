@@ -1,6 +1,7 @@
 // Shared provider-independent control protocol.
 // Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
+#[cfg(feature = "multibranch")]
 use crate::multibranch_runtime::RuntimeRegistry;
 use anyhow::{anyhow, bail, Result};
 use hmac::{Hmac, Mac};
@@ -26,6 +27,7 @@ pub struct Config {
     pub session_db: PathBuf,
     pub bridge_addr: SocketAddrV4,
     pub bridge_key: Zeroizing<[u8; 32]>,
+    #[cfg(feature = "multibranch")]
     pub runtime_registry: RuntimeRegistry,
 }
 
@@ -233,6 +235,7 @@ impl Config {
     }
 
     pub fn from_reader(mut get: impl FnMut(&str) -> Option<String>) -> Result<Self> {
+        #[cfg(feature = "multibranch")]
         let runtime_registry = RuntimeRegistry::from_reader(|name| get(name))?;
         let mut required = |name: &str| {
             let value = get(name).ok_or_else(|| anyhow!("Missing provider configuration"))?;
@@ -295,6 +298,7 @@ impl Config {
             session_db,
             bridge_addr: addr,
             bridge_key,
+            #[cfg(feature = "multibranch")]
             runtime_registry,
         })
     }

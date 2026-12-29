@@ -2411,3 +2411,8 @@ La variante `HEAD^2^..HEAD` falló porque el checkout superficial no descarga es
 ## 2026-12-29 — Preflight de identidad por runtime
 
 Se implementa `whatsapp-matter-control --check-runtime`: exige rama y SHA exactos del binario, valida la configuración del controlador y las rutas privadas sin crear DB ni abrir listener. La plantilla systemd lo ejecuta en `ExecStartPre` y solo después arranca `--serve-runtime`. Pendiente CI y ejecución de preflight con archivos de entorno provisionados de forma privada. README revisados: 2/2. No iniciar WhatsApp ni pairing.
+
+
+## 2026-12-29 — Separación de Baileys-Rust y whatsapp-rust legado
+
+El CI de compatibilidad del proveedor antiguo falló por un import de RuntimeRegistry en el módulo compartido. Se protegió el campo/import/construcción del registro con la feature `multibranch`; Baileys-Rust la activa por defecto y whatsapp-rust la declara pero la mantiene apagada. No se usa el proveedor antiguo para sesiones ni se reemplaza Baileys-Rust. README revisados: 2/2.
