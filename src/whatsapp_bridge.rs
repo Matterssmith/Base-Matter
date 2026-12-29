@@ -271,6 +271,31 @@ pub struct WhatsAppControlBridge {
     ping_level: Mutex<Option<u8>>,
 }
 
+
+fn sign_control_frame(frame: &WhatsAppControlFrame, key: &[u8]) -> Result<String> {
+    let mut mac = Hmac::<Sha256>::new_from_slice(key)
+        .map_err(|_| anyhow!("WhatsApp control signer unavailable"))?;
+    mac.update(DOMAIN);
+    let version = VERSION.to_string();
+    let fields = [
+        version.as_str(),
+        frame.socket_id.as_str(),
+        frame.actor_id.as_str(),
+        frame.owner_jid.as_str(),
+        frame.chat_jid.as_str(),
+        frame.message_id.as_str(),
+        frame.text.as_str(),
+    ];
+    for field in fields {
+        let bytes = field.as_bytes();
+        mac.update(&(u32::try_from(bytes.len())?).to_be_bytes());
+        mac.update(bytes);
+    }
+    mac.update(&[u8::from(frame.from_me)]);
+    mac.update(&frame.timestamp.to_be_bytes());
+    Ok(hex::encode(mac.finalize().into_bytes()))
+}
+
 impl WhatsAppControlBridge {
     pub fn new(
         config: WhatsAppBridgeConfig,
@@ -292,6 +317,46 @@ impl WhatsAppControlBridge {
             global_vault: None,
             ping_level: Mutex::new(None),
         })
+    }
+
+    /// Verify a provider-authenticated multibranch envelope and adapt it to the
+    /// existing WhatsApp bridge frame. All existing replay, policy and Vault
+    /// authorization remains in `ingest`; this method grants no authority.
+    pub(crate) fn translate_multibranch_event(
+        &self,
+        event: &crate::multibranch_protocol::SignedEvent,
+        expected_branch: crate::multibranch_protocol::RuntimeBranch,
+        expected_runtime_sha: &str,
+    ) -> Result<WhatsAppControlFrame> {
+        event.verify(&self.key[..], expected_branch, expected_runtime_sha)?;
+        let payload = &event.payload;
+        let timestamp = i64::try_from(payload.received_at_unix_ms / 1000)?;
+        let actor_id = if payload.from_me {
+            self.config.owner_actor_id.clone()
+        } else {
+            payload.sender_jid.clone()
+        };
+        let mut frame = WhatsAppControlFrame {
+            version: VERSION,
+            socket_id: self.config.socket_id.clone(),
+            actor_id,
+            owner_jid: self.config.owner_jid.clone(),
+            chat_jid: payload.chat_jid.clone(),
+            message_id: payload.message_id.clone(),
+            text: payload.text.clone(),
+            from_me: payload.from_me,
+            timestamp,
+            signature: String::new(),
+        };
+        frame.signature = sign_control_frame(&frame, &self.key[..])?;
+        Ok(frame)
+    }
+
+    pub(crate) fn sign_multibranch_reply(
+        &self,
+        payload: crate::multibranch_protocol::ReplyPayload,
+    ) -> Result<crate::multibranch_protocol::SignedReply> {
+        Ok(crate::multibranch_protocol::SignedReply::sign(payload, &self.key[..])?)
     }
 
     /// Only the trusted controller may install a per-socket authenticated

@@ -62,6 +62,8 @@ mod multibranch_transport_tests {
         SignedEvent::sign(EventPayload {
             protocol_version: PROTOCOL_VERSION,
             event_id: "transport-event-1".into(),
+            message_id: "3EB0A1B2C3D4E5F6".into(),
+            from_me: false,
             branch: RuntimeBranch::Alpha,
             runtime_sha: SHA.into(),
             chat_jid: "5215512345678@s.whatsapp.net".into(),

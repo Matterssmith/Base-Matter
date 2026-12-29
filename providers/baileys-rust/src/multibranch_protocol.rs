@@ -36,6 +36,10 @@ impl RuntimeBranch {
 pub struct EventPayload {
     pub protocol_version: u16,
     pub event_id: String,
+    /// Original WhatsApp message ID used by the controller replay store.
+    pub message_id: String,
+    /// Authenticated callback direction; never inferred from the sender JID.
+    pub from_me: bool,
     pub branch: RuntimeBranch,
     pub runtime_sha: String,
     pub chat_jid: String,
@@ -54,6 +58,8 @@ pub struct SignedEvent {
 #[serde(rename_all = "snake_case")]
 pub enum ReplyStatus {
     Success,
+    Ignored,
+    Duplicate,
     Failure,
 }
 
@@ -137,6 +143,9 @@ impl EventPayload {
         if !valid_token(&self.event_id, 128) {
             return Err(ProtocolError("invalid_event_id"));
         }
+        if !valid_token(&self.message_id, 256) {
+            return Err(ProtocolError("invalid_message_id"));
+        }
         if !valid_jid(&self.chat_jid, true) || !valid_jid(&self.sender_jid, false) {
             return Err(ProtocolError("invalid_jid"));
         }
@@ -206,6 +215,11 @@ impl ReplyPayload {
                 }) || self.error_code.is_some()
                 {
                     return Err(ProtocolError("invalid_success_reply"));
+                }
+            }
+            ReplyStatus::Ignored | ReplyStatus::Duplicate => {
+                if self.response_text.is_some() || self.error_code.is_some() {
+                    return Err(ProtocolError("invalid_empty_reply_status"));
                 }
             }
             ReplyStatus::Failure => {
@@ -303,6 +317,8 @@ mod tests {
         EventPayload {
             protocol_version: PROTOCOL_VERSION,
             event_id: "evt-20261227-001".into(),
+            message_id: "3EB0A1B2C3D4E5F6".into(),
+            from_me: false,
             branch: RuntimeBranch::Beta,
             runtime_sha: SHA.into(),
             chat_jid: "120363000000000000@g.us".into(),

@@ -28,6 +28,8 @@ pub mod connections;
 pub mod control;
 pub mod control_extensions;
 pub mod control_ipc;
+#[path = "../providers/baileys-rust/src/multibranch_protocol.rs"]
+pub mod multibranch_protocol;
 pub mod control_scope;
 pub mod control_style;
 pub mod control_sync;

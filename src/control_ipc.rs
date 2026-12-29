@@ -8,6 +8,7 @@ use crate::control::DispatchResult;
 use crate::control_style::{ControlTheme, ControlThemes};
 use crate::whatsapp_bridge::WhatsAppControlFrame;
 use crate::whatsapp_bridge::{WhatsAppBridgeOutcome, WhatsAppControlBridge};
+use crate::multibranch_protocol::{ReplyPayload, ReplyStatus, RuntimeBranch, SignedEvent, SignedReply};
 use anyhow::{bail, Result};
 use std::{
     io::{Read, Write},
@@ -438,6 +439,40 @@ impl WhatsAppControlIpc {
                     && !body.chars().any(|c| c.is_control() && c != '\n')
             });
         (outcome, validated)
+    }
+
+    /// Process one authenticated event through this isolated runtime's existing
+    /// bridge. The branch and SHA are fixed by the listener, not supplied by chat.
+    pub fn dispatch_runtime_event(
+        &self,
+        event: &SignedEvent,
+        expected_branch: RuntimeBranch,
+        expected_runtime_sha: &str,
+    ) -> Result<SignedReply> {
+        let frame = self.bridge.translate_multibranch_event(
+            event, expected_branch, expected_runtime_sha,
+        )?;
+        let input = serde_json::to_vec(&frame)?;
+        let (outcome, message) = self.dispatch_with_message(&input, Some(&frame));
+        let (status, response_text, error_code) = match outcome {
+            ControlIpcOutcome::Applied => (
+                ReplyStatus::Success,
+                Some(serde_json::json!({"outcome":"applied","message":message}).to_string()),
+                None,
+            ),
+            ControlIpcOutcome::Ignored => (ReplyStatus::Ignored, None, None),
+            ControlIpcOutcome::Duplicate => (ReplyStatus::Duplicate, None, None),
+            ControlIpcOutcome::Denied => (ReplyStatus::Failure, None, Some("denied".to_owned())),
+        };
+        self.bridge.sign_multibranch_reply(ReplyPayload {
+            protocol_version: crate::multibranch_protocol::PROTOCOL_VERSION,
+            event_id: event.payload.event_id.clone(),
+            branch: expected_branch,
+            runtime_sha: expected_runtime_sha.to_owned(),
+            status,
+            response_text,
+            error_code,
+        })
     }
 
     /// The provider must close its write half after sending one JSON frame.
