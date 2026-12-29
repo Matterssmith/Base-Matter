@@ -1903,3 +1903,8 @@ Refs auditados en GitHub: stable 0a33ccdb25bb5bb46fdee482002b395619612f2b; beta 
 Decisión de seguridad: no habilitar Stable ni Beta en operación real ni describirlos como versiones fuente auténticas hasta integrar y probar el adaptador/runtime compartido sobre cada revisión fuente exacta, o documentar y aprobar expresamente un cambio de arquitectura que defina perfiles de capacidad del mismo snapshot como sustitutos. No modificar ramas oficiales, no abrir sesiones WhatsApp y no desplegar. Alpha continúa como único proveedor operativo existente; la prueba de fan-out local no sustituye la prueba real.
 
 Siguiente trabajo: separar el runtime compartido del código de capacidades de cada rama, preparar overlays/adaptadores reproducibles por SHA fuente, verificar identidad fuente + fingerprint + capacidades en el handshake, añadir pruebas de rechazo de SHA fuente incorrecto y ejecutar CI de cada artefacto. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+
+## 2026-12-29 — Corrección de continuidad CI
+
+El CI del commit 3b6c93b6b0352ff92488982ab743cb5aff4de94a completó formato, compilación, pruebas, Clippy, validación Windows y verificaciones offline de Baileys/LuferOS. Falló exclusivamente el control `scripts/check_continuity.py`: exige que AGENTS.md, docs/DECISION_LOG.md y docs/WORK_CONTINUITY.md cambien dentro del mismo commit. Las actualizaciones secuenciales anteriores dejaron solo un archivo en el commit final y no satisfacen esa regla. Se corrige agrupando los tres registros en un único commit; no es un fallo de código Rust ni acredita conectividad real WhatsApp. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
