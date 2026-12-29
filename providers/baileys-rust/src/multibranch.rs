@@ -1,6 +1,5 @@
-//! Pure parsing primitives for the multibranch WhatsApp coordinator.
-//! Routing is deliberately not activated until the coordinator and branch
-//! runtimes have passed their integration and isolation tests.
+//! Selector parsing and branch policy primitives for the live WhatsApp coordinator.
+//! Runtime dispatch and authenticated IPC are implemented in multibranch_runtime.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Target {
