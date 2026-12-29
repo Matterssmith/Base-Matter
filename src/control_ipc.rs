@@ -6,7 +6,9 @@
  */
 use crate::control::DispatchResult;
 use crate::control_style::{ControlTheme, ControlThemes};
-use crate::multibranch_protocol::{ReplyPayload, ReplyStatus, RuntimeBranch, SignedEvent, SignedReply};
+use crate::multibranch_protocol::{
+    ReplyPayload, ReplyStatus, RuntimeBranch, SignedEvent, SignedReply,
+};
 use crate::whatsapp_bridge::{WhatsAppBridgeOutcome, WhatsAppControlBridge, WhatsAppControlFrame};
 use anyhow::{bail, Result};
 use std::{
@@ -449,7 +451,9 @@ impl WhatsAppControlIpc {
         expected_runtime_sha: &str,
     ) -> Result<SignedReply> {
         let frame = self.bridge.translate_multibranch_event(
-            event, expected_branch, expected_runtime_sha,
+            event,
+            expected_branch,
+            expected_runtime_sha,
         )?;
         let input = serde_json::to_vec(&frame)?;
         let (outcome, message) = self.dispatch_with_message(&input, Some(&frame));

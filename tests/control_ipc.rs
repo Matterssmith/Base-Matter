@@ -7,10 +7,13 @@
 use anyhow::Result;
 use hmac::{Hmac, Mac};
 use matter_base::{
-    activation::SocketActivationStore, control::ControlDispatcher, BotRegistry, CommandAuthorizer,
-    multibranch_protocol::{EventPayload, ReplyStatus, RuntimeBranch, SignedEvent, PROTOCOL_VERSION},
-    CommandInvocation, CommandRouter, ControlIpcOutcome, InboundReplayStore, WhatsAppBridgeConfig,
-    WhatsAppControlBridge, WhatsAppControlIpc,
+    activation::SocketActivationStore,
+    control::ControlDispatcher,
+    multibranch_protocol::{
+        EventPayload, ReplyStatus, RuntimeBranch, SignedEvent, PROTOCOL_VERSION,
+    },
+    BotRegistry, CommandAuthorizer, CommandInvocation, CommandRouter, ControlIpcOutcome,
+    InboundReplayStore, WhatsAppBridgeConfig, WhatsAppControlBridge, WhatsAppControlIpc,
 };
 use sha2::Sha256;
 use std::sync::Arc;
@@ -27,28 +30,38 @@ impl CommandAuthorizer for DenyBot {
 const RUNTIME_SHA: &str = "0123456789abcdef0123456789abcdef01234567";
 fn runtime_event(event_id: &str, message_id: &str, text: &str, from_me: bool) -> SignedEvent {
     let timestamp = OffsetDateTime::now_utc().unix_timestamp() as u64 * 1000;
-    SignedEvent::sign(EventPayload {
-        protocol_version: PROTOCOL_VERSION,
-        event_id: event_id.into(),
-        message_id: message_id.into(),
-        from_me,
-        branch: RuntimeBranch::Alpha,
-        runtime_sha: RUNTIME_SHA.into(),
-        chat_jid: JID.into(),
-        sender_jid: JID.into(),
-        text: text.into(),
-        received_at_unix_ms: timestamp,
-    }, &KEY).unwrap()
+    SignedEvent::sign(
+        EventPayload {
+            protocol_version: PROTOCOL_VERSION,
+            event_id: event_id.into(),
+            message_id: message_id.into(),
+            from_me,
+            branch: RuntimeBranch::Alpha,
+            runtime_sha: RUNTIME_SHA.into(),
+            chat_jid: JID.into(),
+            sender_jid: JID.into(),
+            text: text.into(),
+            received_at_unix_ms: timestamp,
+        },
+        &KEY,
+    )
+    .unwrap()
 }
 
 #[test]
 fn multibranch_runtime_adapter_preserves_original_replay_identity() {
     let (service, _) = make();
     let event = runtime_event("evt-runtime-1", "wa-message-1", "=/>status", true);
-    let first = service.dispatch_runtime_event(&event, RuntimeBranch::Alpha, RUNTIME_SHA).unwrap();
-    first.verify(&KEY, "evt-runtime-1", RuntimeBranch::Alpha, RUNTIME_SHA).unwrap();
+    let first = service
+        .dispatch_runtime_event(&event, RuntimeBranch::Alpha, RUNTIME_SHA)
+        .unwrap();
+    first
+        .verify(&KEY, "evt-runtime-1", RuntimeBranch::Alpha, RUNTIME_SHA)
+        .unwrap();
     assert_eq!(first.payload.status, ReplyStatus::Success);
-    let second = service.dispatch_runtime_event(&event, RuntimeBranch::Alpha, RUNTIME_SHA).unwrap();
+    let second = service
+        .dispatch_runtime_event(&event, RuntimeBranch::Alpha, RUNTIME_SHA)
+        .unwrap();
     assert_eq!(second.payload.status, ReplyStatus::Duplicate);
 }
 
@@ -56,11 +69,17 @@ fn multibranch_runtime_adapter_preserves_original_replay_identity() {
 fn multibranch_runtime_adapter_rejects_branch_sha_and_hmac_mismatches() {
     let (service, _) = make();
     let event = runtime_event("evt-runtime-2", "wa-message-2", "=/>status", true);
-    assert!(service.dispatch_runtime_event(&event, RuntimeBranch::Beta, RUNTIME_SHA).is_err());
-    assert!(service.dispatch_runtime_event(&event, RuntimeBranch::Alpha, &"f".repeat(40)).is_err());
+    assert!(service
+        .dispatch_runtime_event(&event, RuntimeBranch::Beta, RUNTIME_SHA)
+        .is_err());
+    assert!(service
+        .dispatch_runtime_event(&event, RuntimeBranch::Alpha, &"f".repeat(40))
+        .is_err());
     let mut tampered = event;
     tampered.payload.text = "=/>exec destructive".into();
-    assert!(service.dispatch_runtime_event(&tampered, RuntimeBranch::Alpha, RUNTIME_SHA).is_err());
+    assert!(service
+        .dispatch_runtime_event(&tampered, RuntimeBranch::Alpha, RUNTIME_SHA)
+        .is_err());
 }
 
 fn make() -> (WhatsAppControlIpc, Arc<SocketActivationStore>) {

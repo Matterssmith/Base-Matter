@@ -286,8 +286,7 @@ fn verify_value<T: Serialize>(
     if bytes.len() >= MAX_ENVELOPE_BYTES {
         return Err(ProtocolError("envelope_too_large"));
     }
-    let mut mac =
-        HmacSha256::new_from_slice(key).map_err(|_| ProtocolError("invalid_hmac_key"))?;
+    let mut mac = HmacSha256::new_from_slice(key).map_err(|_| ProtocolError("invalid_hmac_key"))?;
     mac.update(&bytes);
     mac.verify_slice(&signature)
         .map_err(|_| ProtocolError("signature_verification_failed"))
