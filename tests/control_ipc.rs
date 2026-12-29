@@ -8,9 +8,9 @@ use anyhow::Result;
 use hmac::{Hmac, Mac};
 use matter_base::{
     activation::SocketActivationStore, control::ControlDispatcher, BotRegistry, CommandAuthorizer,
+    multibranch_protocol::{EventPayload, ReplyStatus, RuntimeBranch, SignedEvent, PROTOCOL_VERSION},
     CommandInvocation, CommandRouter, ControlIpcOutcome, InboundReplayStore, WhatsAppBridgeConfig,
     WhatsAppControlBridge, WhatsAppControlIpc,
-    multibranch_protocol::{EventPayload, ReplyStatus, RuntimeBranch, SignedEvent, PROTOCOL_VERSION},
 };
 use sha2::Sha256;
 use std::sync::Arc;

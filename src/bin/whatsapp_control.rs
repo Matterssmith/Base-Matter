@@ -154,6 +154,7 @@ fn main() -> Result<()> {
         action.as_str(),
         "--init"
             | "--serve"
+            | "--serve-runtime"
             | "--check"
             | "--set-chat-policy"
             | "--import-replay-json"

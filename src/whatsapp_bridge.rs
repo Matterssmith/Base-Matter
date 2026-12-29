@@ -271,7 +271,6 @@ pub struct WhatsAppControlBridge {
     ping_level: Mutex<Option<u8>>,
 }
 
-
 fn sign_control_frame(frame: &WhatsAppControlFrame, key: &[u8]) -> Result<String> {
     let mut mac = Hmac::<Sha256>::new_from_slice(key)
         .map_err(|_| anyhow!("WhatsApp control signer unavailable"))?;
@@ -356,7 +355,10 @@ impl WhatsAppControlBridge {
         &self,
         payload: crate::multibranch_protocol::ReplyPayload,
     ) -> Result<crate::multibranch_protocol::SignedReply> {
-        Ok(crate::multibranch_protocol::SignedReply::sign(payload, &self.key[..])?)
+        Ok(crate::multibranch_protocol::SignedReply::sign(
+            payload,
+            &self.key[..],
+        )?)
     }
 
     /// Only the trusted controller may install a per-socket authenticated

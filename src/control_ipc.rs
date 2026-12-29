@@ -6,9 +6,8 @@
  */
 use crate::control::DispatchResult;
 use crate::control_style::{ControlTheme, ControlThemes};
-use crate::whatsapp_bridge::WhatsAppControlFrame;
-use crate::whatsapp_bridge::{WhatsAppBridgeOutcome, WhatsAppControlBridge};
 use crate::multibranch_protocol::{ReplyPayload, ReplyStatus, RuntimeBranch, SignedEvent, SignedReply};
+use crate::whatsapp_bridge::{WhatsAppBridgeOutcome, WhatsAppControlBridge, WhatsAppControlFrame};
 use anyhow::{bail, Result};
 use std::{
     io::{Read, Write},
