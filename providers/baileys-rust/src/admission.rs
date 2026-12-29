@@ -342,7 +342,7 @@ pub fn admit_multibranch_event(
         return Ok(None);
     };
     let _lid = session_lid.and_then(canonical_user).filter(|jid| jid.ends_with("@lid"));
-    if message.key.from_me != Some(false) {
+    if message.key.from_me.unwrap_or(false) {
         return Ok(None);
     }
     let Some(raw_chat) = message.key.remote_jid.as_deref() else {
@@ -549,7 +549,7 @@ mod tests {
                 remote_jid: Some(chat.into()),
                 participant: Some(sender.into()),
                 id: Some("3EB0A1B2C3D4E5F6".into()),
-                from_me: Some(from_me),
+                from_me,
                 ..Default::default()
             },
             message: Some(Message {
@@ -559,7 +559,7 @@ mod tests {
             message_timestamp: Some(SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs()),
             ..Default::default()
         };
-        let admitted = admit_multibranch_event(&make(false), pn, None).unwrap().unwrap();
+        let admitted = admit_multibranch_event(&make(Some(false)), pn, None).unwrap().unwrap();
         assert_eq!(admitted.chat_jid, chat);
         assert_eq!(admitted.sender_jid, sender);
         assert!(!admitted.from_me);
@@ -584,7 +584,8 @@ mod tests {
             crate::multibranch_protocol::RuntimeBranch::Alpha,
             "0123456789abcdef0123456789abcdef01234567",
         ).is_ok());
-        assert!(admit_multibranch_event(&make(true), pn, None).unwrap().is_none());
+        assert!(admit_multibranch_event(&make(Some(true)), pn, None).unwrap().is_none());
+        assert!(admit_multibranch_event(&make(None), pn, None).unwrap().is_some());
     }
 
     #[test]

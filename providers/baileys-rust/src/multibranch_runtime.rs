@@ -124,6 +124,9 @@ impl RuntimeRegistry {
                 policy.set_enabled(branch, true);
             }
         }
+        if !policy.resolve(Target::All).is_empty() && targets[Self::index(Branch::Alpha)].is_none() {
+            bail!("Alpha control plane target is required when any branch runtime is enabled");
+        }
         Ok(Self {
             policy: RwLock::new(policy),
             targets,
@@ -378,6 +381,17 @@ mod tests {
         assert!(registry.enabled_branches().unwrap().is_empty());
     }
 
+
+    #[test]
+    fn enabled_runtimes_require_alpha_control_plane() {
+        let mut values = HashMap::new();
+        values.insert("MATTER_WA_MULTIBRANCH_STABLE_ENABLED".to_owned(), "1".to_owned());
+        values.insert("MATTER_WA_MULTIBRANCH_STABLE_ADDR".to_owned(), "127.0.0.1:19001".to_owned());
+        values.insert("MATTER_WA_MULTIBRANCH_STABLE_SHA".to_owned(), SHA_STABLE.to_owned());
+        values.insert("MATTER_WA_MULTIBRANCH_STABLE_KEY_HEX".to_owned(), hex::encode([1_u8; 32]));
+        assert!(RuntimeRegistry::from_reader(|name| values.get(name).cloned()).is_err());
+    }
+
     #[test]
     fn runtime_registry_rejects_duplicate_build_shas_across_branches() {
         let mut values = HashMap::new();
@@ -398,6 +412,50 @@ mod tests {
         assert!(registry.enabled_branches().unwrap().is_empty());
     }
 
+
+
+    #[tokio::test]
+    async fn default_sync_uses_disabled_alpha_control_plane_and_loads_vault_value() {
+        let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let address = match listener.local_addr().unwrap() {
+            SocketAddr::V4(value) => value,
+            SocketAddr::V6(_) => unreachable!(),
+        };
+        let key = [9_u8; 32];
+        let server_key = key.to_vec();
+        let server_sha = SHA_ALPHA.to_owned();
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut bytes = Vec::new();
+            stream.read_to_end(&mut bytes).await.unwrap();
+            let event: SignedEvent = serde_json::from_slice(&bytes).unwrap();
+            event.verify(&server_key, RuntimeBranch::Alpha, &server_sha).unwrap();
+            assert_eq!(event.payload.text, "\u{001f}matter-branch-default:get");
+            let response = serde_json::json!({
+                "message": "MATTER_BRANCH_DEFAULT_V1:beta"
+            }).to_string();
+            let reply = SignedReply::sign(ReplyPayload {
+                protocol_version: PROTOCOL_VERSION,
+                event_id: event.payload.event_id,
+                branch: RuntimeBranch::Alpha,
+                runtime_sha: server_sha,
+                status: ReplyStatus::Success,
+                response_text: Some(response),
+                error_code: None,
+            }, &server_key).unwrap();
+            stream.write_all(&serde_json::to_vec(&reply).unwrap()).await.unwrap();
+        });
+        let mut values = HashMap::new();
+        values.insert("MATTER_WA_MULTIBRANCH_ALPHA_ENABLED".to_owned(), "0".to_owned());
+        values.insert("MATTER_WA_MULTIBRANCH_ALPHA_ADDR".to_owned(), address.to_string());
+        values.insert("MATTER_WA_MULTIBRANCH_ALPHA_SHA".to_owned(), SHA_ALPHA.to_owned());
+        values.insert("MATTER_WA_MULTIBRANCH_ALPHA_KEY_HEX".to_owned(), hex::encode(key));
+        let registry = RuntimeRegistry::from_reader(|name| values.get(name).cloned()).unwrap();
+        assert!(registry.enabled_branches().unwrap().is_empty());
+        registry.sync_default_from_vault("5215512345678@s.whatsapp.net").await.unwrap();
+        assert_eq!(registry.default_branch().unwrap(), Branch::Beta);
+        server.await.unwrap();
+    }
 
     #[tokio::test]
     async fn all_selector_rejects_mutating_commands_even_without_configured_runtimes() {

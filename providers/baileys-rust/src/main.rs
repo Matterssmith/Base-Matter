@@ -2415,9 +2415,7 @@ async fn run() -> Result<u8> {
         return Ok(0);
     }
     if config.runtime_registry.has_control_target(matter_baileys_rust::multibranch::Branch::Alpha) {
-        if let Err(error) = config.runtime_registry.sync_default_from_vault(&config.owner_jid).await {
-            eprintln!("MATTER_MULTIBRANCH_DEFAULT_SYNC=UNAVAILABLE; using configured fallback: {error}");
-        }
+        config.runtime_registry.sync_default_from_vault(&config.owner_jid).await?;
     }
     if !normal && env::var("MATTER_WA_BAILEYS_PILOT").as_deref() != Ok("1") {
         bail!("Explicit pilot opt-in missing");

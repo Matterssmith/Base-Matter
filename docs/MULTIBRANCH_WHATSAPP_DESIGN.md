@@ -177,3 +177,7 @@ Se conserva un target Alpha configurado aunque `ALPHA_ENABLED=0`, sin añadirlo 
 ## 2026-12-29 — Formato de handlers de default global
 
 Se aplica el formato rustfmt requerido a los dos handlers Vault de lectura/cambio del default global. No cambia su política ni su flujo de autorización.
+
+## 2026-12-29 — Sincronización Vault fail-closed
+
+El registro exige un target de control Alpha cuando se habilita cualquier runtime. Si Alpha está configurado como control plane, el proveedor debe sincronizar el default desde Vault antes de abrir la conexión WhatsApp; un listener no disponible o una respuesta no autenticada aborta el arranque en vez de usar silenciosamente un default potencialmente obsoleto. Las ramas siguen deshabilitadas hasta que se habiliten explícitamente. Los procesos de las tres ramas deben compartir el mismo socket scope Vault para el default global, pero usar stores de replay/estado separados.
