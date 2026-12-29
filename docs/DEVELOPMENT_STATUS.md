@@ -4910,3 +4910,8 @@ En las primeras integraciones, las suites de Baileys offline, LuferOS y Windows 
 ## 2026-12-29 — Supervisor de controladores
 
 Se incorpora una unidad systemd parametrizada para stable/beta/alpha. La plantilla permite levantar y reiniciar cada controlador de forma independiente, con identidad de build verificada por el binario, env file privado, DB aisladas, estado privado y red limitada a loopback/Unix sockets. CI valida la unidad; no se ha habilitado ninguna instancia. Pendiente: provisionamiento seguro de los tres env files, instalación de artefactos, supervisor/orquestación del proveedor único, preflight de aislamiento y prueba de arranque sin sesión WhatsApp.
+
+
+## 2026-12-29 — CI: checkout superficial y whitespace
+
+La verificación de la plantilla systemd aún no ha concluido en el SHA más reciente. El workflow anterior falló en el paso final porque intentó leer `HEAD^2^`, ausente con `fetch-depth: 2`; el resto de suites ya había avanzado correctamente. Se reemplazó por `git diff --check HEAD^ HEAD`, suficiente para los commits incrementales posteriores a la importación. El siguiente CI debe confirmar el cambio.
