@@ -116,7 +116,10 @@ fn valid_jid(value: &str, allow_group: bool) -> bool {
     };
     !local.is_empty()
         && local.len() <= 64
-        && local.bytes().all(|byte| byte.is_ascii_alphanumeric())
+        && local.bytes().all(|byte| {
+            byte.is_ascii_alphanumeric()
+                || (allow_group && domain == "g.us" && byte == b'-')
+        })
         && (domain == "s.whatsapp.net" || domain == "lid" || (allow_group && domain == "g.us"))
 }
 
@@ -473,7 +476,7 @@ mod tests {
         let mut payload = event();
         payload.chat_jid = "5215512345678@s.whatsapp.net".into();
         assert!(payload.validate_for(RuntimeBranch::Beta, SHA).is_ok());
-        payload.chat_jid = "120363000000000000@g.us".into();
+        payload.chat_jid = "120363-000000000000@g.us".into();
         payload.sender_jid = "123456789@lid".into();
         assert!(payload.validate_for(RuntimeBranch::Beta, SHA).is_ok());
         payload.sender_jid = "123456789@evil.test".into();
