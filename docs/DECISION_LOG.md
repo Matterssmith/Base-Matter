@@ -1965,3 +1965,8 @@ Se ajusta el formato del panic de validación de MATTER_WA_BUILD_SHA al resultad
 ## 2026-12-29 — Vault fail-closed para controladores live
 
 Los controladores global y branch ya no pueden abrir listeners live si falta configuración autenticada de Vault-Matter. Se incorpora --check-control y se refuerza --check-runtime para validar Vault antes de ExecStart; --serve y --serve-runtime repiten la exigencia al iniciar. La verificación hace ping al IPC y rechaza configuración parcial o no autenticada. No afecta a --check offline ni a pruebas unitarias.
+
+
+## 2026-12-29 — Rustfmt del preflight Vault
+
+Se aplica el formato exigido al bloque matches que acepta --check, --check-runtime y --check-control. La lógica fail-closed de Vault permanece idéntica.

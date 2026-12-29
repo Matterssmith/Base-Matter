@@ -4940,3 +4940,8 @@ El CI de Alpha/Beta/Stable y feature pasó a fallar antes de las pruebas por una
 ## 2026-12-29 — Vault como requisito de arranque
 
 Se endurecen los controladores: --serve y --serve-runtime exigen un VaultClient autenticado; --check-control y --check-runtime verifican la conexión antes de arrancar. La unidad global usa --check-control y las tres unidades de rama usan --check-runtime. Si Vault no responde o la configuración está incompleta, los controladores no abren listeners. Pendiente CI del cambio.
+
+
+## 2026-12-29 — Ajuste de formato preflight
+
+La ejecución CI del último cambio falló solo en rustfmt del bloque matches de los tres modos de comprobación. Se corrigió el formato; las demás suites del run no llegaron a completar en ese job. Repetir CI completo.
