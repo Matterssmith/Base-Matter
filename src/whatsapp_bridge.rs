@@ -606,7 +606,7 @@ impl WhatsAppControlBridge {
             let branch = vault
                 .config_get(MULTIBRANCH_DEFAULT_RECORD)?
                 .unwrap_or_else(|| "stable".to_owned());
-            if crate::multibranch::Branch::parse_name(&branch).is_none() {
+            if !matches!(branch.as_str(), "stable" | "beta" | "alpha") {
                 bail!("Invalid multibranch default stored in Vault");
             }
             return Ok(WhatsAppBridgeOutcome::Dispatched(DispatchResult::Extension {
@@ -616,9 +616,8 @@ impl WhatsAppControlBridge {
         }
         if frame.text.split_whitespace().take(2).eq(["=/>set", "branch"]) {
             let words: Vec<_> = frame.text.split_whitespace().collect();
-            let branch = match words.as_slice() {
-                ["=/>set", "branch", value] => crate::multibranch::Branch::parse_name(value)
-                    .ok_or_else(|| anyhow!("Uso: =/>set branch stable|beta|alpha"))?,
+            let branch_name = match words.as_slice() {
+                ["=/>set", "branch", value] if matches!(*value, "stable" | "beta" | "alpha") => *value,
                 _ => bail!("Uso: =/>set branch stable|beta|alpha"),
             };
             let vault = self
@@ -629,7 +628,6 @@ impl WhatsAppControlBridge {
             if !self.replay.claim("whatsapp", &self.config.socket_id, &frame.message_id)? {
                 return Ok(WhatsAppBridgeOutcome::Duplicate);
             }
-            let branch_name = branch.as_str();
             if vault.config_get(MULTIBRANCH_DEFAULT_RECORD)?.as_deref() != Some(branch_name) {
                 vault.config_set(MULTIBRANCH_DEFAULT_RECORD, branch_name)?;
             }

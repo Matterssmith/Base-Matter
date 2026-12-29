@@ -171,6 +171,16 @@ impl BranchPolicy {
 mod tests {
     use super::*;
 
+
+    #[test]
+    fn branch_names_are_case_insensitive_and_canonical() {
+        assert_eq!(Branch::parse_name("STABLE"), Some(Branch::Stable));
+        assert_eq!(Branch::parse_name("Beta"), Some(Branch::Beta));
+        assert_eq!(Branch::parse_name("alpha"), Some(Branch::Alpha));
+        assert_eq!(Branch::Beta.as_str(), "beta");
+        assert_eq!(Branch::parse_name("gamma"), None);
+    }
+
     #[test]
     fn fanout_only_allows_read_only_commands() {
         for command in ["=/>status", "=/>menu", "=/>help", "=/>ping quick", "=/>credits"] {

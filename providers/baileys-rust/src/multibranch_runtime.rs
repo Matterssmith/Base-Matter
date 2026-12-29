@@ -365,6 +365,19 @@ mod tests {
     }
 
 
+
+    #[test]
+    fn disabled_alpha_can_retain_a_control_plane_target() {
+        let mut values = HashMap::new();
+        values.insert("MATTER_WA_MULTIBRANCH_ALPHA_ENABLED".to_owned(), "0".to_owned());
+        values.insert("MATTER_WA_MULTIBRANCH_ALPHA_ADDR".to_owned(), "127.0.0.1:19003".to_owned());
+        values.insert("MATTER_WA_MULTIBRANCH_ALPHA_SHA".to_owned(), SHA.to_owned());
+        values.insert("MATTER_WA_MULTIBRANCH_ALPHA_KEY_HEX".to_owned(), hex::encode([3_u8; 32]));
+        let registry = RuntimeRegistry::from_reader(|name| values.get(name).cloned()).unwrap();
+        assert!(registry.has_control_target(Branch::Alpha));
+        assert!(registry.enabled_branches().unwrap().is_empty());
+    }
+
     #[test]
     fn runtime_registry_rejects_duplicate_build_shas_across_branches() {
         let mut values = HashMap::new();
