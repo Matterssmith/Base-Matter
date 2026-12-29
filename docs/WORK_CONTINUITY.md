@@ -2389,3 +2389,8 @@ Se reemplaza la compilación engañosa de perfiles desde feature por un rechazo 
 Se integró el snapshot de trabajo de Alpha en Beta y Stable con commits de doble padre; se conservan los historiales previos y las ramas quedan temporalmente no estables. Se portaron runtime multirrama, protocolo HMAC, controlador, proveedor Baileys-Rust, pruebas y documentación. El build ahora compila solo la rama actual, verifica HEAD == GITHUB_SHA, incrusta rama/SHA en el binario y produce artefacto con checksum/BUILD_INFO. CI publica artefactos por rama. README revisados: 2/2.
 
 Pendiente: completar CI de Beta/Stable, corregir diferencias de build, conectar fan-out al callback real, implementar y probar supervisor/reinicio, aislar DB/locks/puertos/claves/logs, confirmar Vault/Matter y ejecutar prueba controlada. No iniciar WhatsApp, pairing ni despliegue.
+
+
+## 2026-12-29 — Corrección del gate whitespace de integración
+
+Las primeras ejecuciones CI de Beta/Stable completaron las suites offline y las pruebas Rust; Linux falló únicamente en `git diff --check HEAD^ HEAD` por espacios finales históricos del árbol Alpha importado. El workflow ahora usa `HEAD^2^..HEAD` para comprobar el delta de la fuente integrada en commits de doble padre y conserva `HEAD^..HEAD` para commits normales. No se desactiva el gate para cambios nuevos. README revisados: 2/2.

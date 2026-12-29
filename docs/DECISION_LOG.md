@@ -1925,3 +1925,8 @@ Se elimina la generación de tres perfiles desde un único checkout feature. El 
 Se cambia la estrategia: Alpha es la fuente funcional y su snapshot multirrama se integra en Beta y Stable mediante commits de doble padre que conservan los historiales. Se portan controlador, protocolo, runtimes, Baileys-Rust, pruebas y documentación. Las ramas quedan en integración temporal y pueden requerir correcciones; no se consideran estables.
 
 Cada rama construye su controlador desde su propio checkout y SHA exacto. El build incrusta MATTER_WA_BUILD_BRANCH/MATTER_WA_BUILD_SHA, comprueba HEAD contra GITHUB_SHA y publica artefacto independiente con hash y BUILD_INFO. Se elimina el bloqueo artificial de builds; no se permite compilar el perfil de otra rama desde el checkout actual. No iniciar WhatsApp hasta completar pruebas integradas, aislamiento, Vault y Matter.
+
+
+## 2026-12-29 — Gate whitespace para commits de integración
+
+Los primeros workflows de Beta y Stable completaron las pruebas de código y fallaron solo al comprobar el diff completo contra el historial antiguo de cada rama: el snapshot de Alpha arrastra espacios finales históricos en archivos que no son parte del cambio nuevo. El gate ahora verifica el delta de la revisión fuente integrada (`HEAD^2^..HEAD`) en merge commits y mantiene `HEAD^..HEAD` para commits ordinarios. Así se conservan los controles de whitespace sin rechazar deuda histórica importada.
