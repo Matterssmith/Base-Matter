@@ -2578,3 +2578,10 @@ Se actualizan simultáneamente AGENTS.md, docs/DECISION_LOG.md, docs/DEVELOPMENT
 ## 2026-12-29 — Bloqueo de builds multirrama no auténticos
 
 El script de construcción ahora rechaza Stable, Beta y Alpha con código 3 hasta que exista un overlay/adaptador reproducible sobre cada árbol fuente oficial. No compilar perfiles desde el checkout feature ni etiquetarlos como revisiones oficiales. SHA fijados: Stable 0a33ccdb25bb5bb46fdee482002b395619612f2b; Beta 9fa08cb851ef6cebba29723759e6d02452c90193; Alpha 68a52f2219ac5824c6c7688437a699f1b01fd4c2. CI verifica el rechazo explícito, no un build exitoso. Stable carece de controlador/proveedor WhatsApp; Beta conserva whatsapp-rust legado; Alpha contiene Baileys-Rust y el controlador actual. El runtime multirrama está únicamente en feature. No iniciar WhatsApp, pairing, Vault ni despliegue; no modificar ramas oficiales.
+
+
+## 2026-12-29 — Port inicial Alpha → Beta/Stable
+
+Alpha se adopta como fuente funcional. Se integró su snapshot de trabajo en Beta y Stable mediante commits de doble padre, preservando los historiales anteriores. Las ramas reciben el runtime multirrama, protocolo autenticado, controlador, Baileys-Rust y pruebas offline; quedan en fase de integración, no se declaran estables.
+
+El constructor ahora compila únicamente la rama del checkout actual. Verifica que GITHUB_SHA coincide con HEAD, incrusta rama y SHA exactos en el binario y empaqueta el controlador con SHA256SUMS y BUILD_INFO. CI publica artefactos separados en pushes de stable/beta/alpha. No se permite compilar una rama con el código de otra. README revisados: 2/2. No pairing, inicio ni despliegue hasta verificar aislamiento, Vault, Matter y pruebas integradas.
