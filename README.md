@@ -3862,3 +3862,8 @@ Los artefactos oficiales Stable/Beta/Alpha no se generan todavía. El runtime mu
 ## Estado de multirrama (2026-12-29)
 
 El código de Alpha se ha portado inicialmente a Beta y Stable mediante commits de integración que preservan el historial. Las tres ramas contienen la base del runtime multirrama y Baileys-Rust, pero Beta y Stable siguen en integración temporal y pueden requerir correcciones. Cada rama compila su propio controlador desde su SHA exacto y publica un artefacto separado; esto no equivale todavía a tener tres procesos operativos ni a una prueba WhatsApp live. No iniciar ni desplegar hasta validar CI, aislamiento, Vault y Matter.
+
+
+## Topología multirrama
+
+La arquitectura separa un bridge global, un controlador por rama (Stable/Beta/Alpha) y un único proveedor Baileys-Rust con una sola sesión WhatsApp. Las unidades systemd y el artefacto del proveedor se verifican en CI, pero no se habilitan automáticamente. Los env files, claves, sesiones y DB se provisionan solo en el host. La migración de código no equivale a un despliegue ni a una prueba live.

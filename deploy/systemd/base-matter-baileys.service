@@ -1,0 +1,38 @@
+[Unit]
+Description=Base-Matter single Baileys-Rust WhatsApp coordinator
+After=network-online.target base-matter-control.service base-matter-runtime@alpha.service
+Requires=base-matter-control.service base-matter-runtime@alpha.service
+Wants=base-matter-runtime@beta.service base-matter-runtime@stable.service
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=simple
+User=base-matter
+Group=base-matter
+UMask=0077
+EnvironmentFile=/etc/base-matter/baileys.env
+WorkingDirectory=/opt/base-matter/baileys
+ExecStartPre=/usr/bin/env -- /opt/base-matter/baileys/matter-baileys-rust --check
+ExecStart=/usr/bin/env -- /opt/base-matter/baileys/matter-baileys-rust --resume-only
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=30
+KillSignal=SIGTERM
+StateDirectory=base-matter/baileys
+StateDirectoryMode=0700
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+
+[Install]
+WantedBy=multi-user.target

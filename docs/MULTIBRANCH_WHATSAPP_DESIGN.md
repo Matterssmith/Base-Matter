@@ -227,3 +227,12 @@ La plantilla `deploy/systemd/base-matter-runtime@.service` define una instancia 
 ## Preflight de identidad y estado privado
 
 Cada unidad systemd ejecuta primero `whatsapp-matter-control --check-runtime`. El controlador compara `MATTER_WA_RUNTIME_BRANCH/SHA` del entorno con los valores incrustados en el binario, valida identidad del socket/owner, DB privadas y lock, y termina sin crear DB ni abrir listener. Solo si el preflight pasa, systemd inicia `--serve-runtime`. Esto detecta archivos env cruzados y binarios equivocados antes de escuchar.
+
+
+## Topología de procesos prevista
+
+- `base-matter-control.service`: bridge global del protocolo de control del proveedor; puerto, DB y claves propios.
+- `base-matter-runtime@stable.service`, `@beta.service`, `@alpha.service`: listeners de runtime con protocolo firmado y estado aislado. Alpha conserva el plano de control Vault para default global.
+- `base-matter-baileys.service`: único proveedor y única sesión WhatsApp; depende del bridge global y del listener Alpha, mientras Beta/Stable son dependencias opcionales para que una caída parcial no apague las demás ramas. Solo usa `--resume-only`; pairing no forma parte del arranque.
+
+Los archivos `vault.env`, `control.env`, `multibranch/<branch>.env` y `baileys.env` son provisionados en el host, nunca en Git. El provider env apunta al bridge global y declara los tres endpoints, SHA y claves HMAC de runtimes; cada runtime env usa su puerto, DB, replay key y HMAC key propios. Las unidades se verifican en CI, pero no se habilitan ni inician automáticamente.
