@@ -588,3 +588,7 @@ Los runtimes comparten el protocolo/bridge nuevo, pero aplican perfiles de capac
 ## 2026-12-29 — Corrección del launcher de builds multirrama
 
 El script de build usa ahora argumentos POSIX/Bash simples y resuelve su raíz desde `$0`; no contiene escapes literales de expansión. CI valida la sintaxis y construye los tres perfiles. El script sólo crea artefactos bajo `target/multibranch/<branch>` y no inicia procesos ni toca sesiones.
+
+## 2026-12-29 — Ajuste de formato del build identity y perfiles
+
+Se aplica rustfmt al build script y a las pruebas de perfiles de rama; no cambia el comportamiento. La verificación de continuidad sigue registrada en los cuatro documentos de mantenimiento.

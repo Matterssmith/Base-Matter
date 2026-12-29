@@ -13,7 +13,9 @@ fn main() {
                 panic!("MATTER_WA_BUILD_BRANCH must be stable, beta or alpha");
             }
             if sha.len() != 40 || !sha.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-                panic!("MATTER_WA_BUILD_SHA must be a 40-character hexadecimal runtime fingerprint");
+                panic!(
+                    "MATTER_WA_BUILD_SHA must be a 40-character hexadecimal runtime fingerprint"
+                );
             }
             println!("cargo:rustc-env=MATTER_WA_BUILD_BRANCH={branch}");
             println!("cargo:rustc-env=MATTER_WA_BUILD_SHA={sha}");

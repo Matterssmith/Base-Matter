@@ -2586,7 +2586,6 @@ mod role_level_tests {
     }
 }
 
-
 #[cfg(test)]
 mod multibranch_profile_tests {
     use super::*;
@@ -2602,14 +2601,13 @@ mod multibranch_profile_tests {
         assert!(runtime_profile_command(RuntimeBranch::Beta, "=/>set role user vip").is_some());
         assert!(runtime_profile_command(RuntimeBranch::Beta, "=/>eval 1+1").is_none());
         assert!(runtime_profile_command(RuntimeBranch::Alpha, "=/>eval 1+1").is_some());
-        assert!(runtime_profile_command(
-            RuntimeBranch::Beta,
-            "\u{001f}matter-branch-default:get"
-        ).is_none());
-        assert!(runtime_profile_command(
-            RuntimeBranch::Alpha,
-            "\u{001f}matter-branch-default:get"
-        ).is_some());
+        assert!(
+            runtime_profile_command(RuntimeBranch::Beta, "\u{001f}matter-branch-default:get")
+                .is_none()
+        );
+        assert!(
+            runtime_profile_command(RuntimeBranch::Alpha, "\u{001f}matter-branch-default:get")
+                .is_some()
+        );
     }
 }
-
