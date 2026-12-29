@@ -78,22 +78,24 @@ jobs:
       - name: Verify all targets
         run: cargo check --all-targets --locked
 
-      - name: Verify source-authentic multibranch build gate
+      - name: Build controller from this branch's exact source revision
         shell: bash
         run: |
           bash -n scripts/build-multibranch-runtime.sh
-          for branch in stable beta alpha; do
-            if bash scripts/build-multibranch-runtime.sh "$branch"; then
-              echo "Unexpected runtime artifact build for $branch" >&2
-              exit 1
-            else
-              status=$?
-              if [[ "$status" -ne 3 ]]; then
-                echo "Unexpected build-gate exit for $branch: $status" >&2
-                exit "$status"
-              fi
-            fi
-          done
+          if [[ "${GITHUB_REF_NAME}" == "stable" || "${GITHUB_REF_NAME}" == "beta" || "${GITHUB_REF_NAME}" == "alpha" ]]; then
+            bash scripts/build-multibranch-runtime.sh "${GITHUB_REF_NAME}"
+          else
+            echo "Feature branch: syntax checked; branch artifact build runs on stable/beta/alpha pushes."
+          fi
+
+      - name: Publish branch-specific multibranch controller artifact
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/stable' || github.ref == 'refs/heads/beta' || github.ref == 'refs/heads/alpha')
+        uses: actions/upload-artifact@v4
+        with:
+          name: base-${{ github.ref_name }}-multibranch-control-linux-${{ github.sha }}
+          path: dist/multibranch/${{ github.ref_name }}/
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Run all default tests
         run: cargo test --all-targets --locked

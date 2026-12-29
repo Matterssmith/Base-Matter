@@ -2382,3 +2382,10 @@ Se actualizan simultáneamente AGENTS.md, docs/DECISION_LOG.md, docs/DEVELOPMENT
 ## 2026-12-29 — Gate de build fuente auténtica
 
 Se reemplaza la compilación engañosa de perfiles desde feature por un rechazo explícito (código 3) para stable/beta/alpha. No se generan artefactos hasta integrar adaptadores reproducibles sobre los SHA oficiales. El workflow ahora comprueba el bloqueo y falla si el script produce un binario o devuelve otro código. Auditoría de árboles: Stable carece de controlador/proveedor WhatsApp; Beta tiene controlador IPC y proveedor whatsapp-rust legado; Alpha tiene Baileys-Rust y controlador actual. La implementación multirrama sigue en feature. SHA fijados: stable 0a33ccdb25bb5bb46fdee482002b395619612f2b; beta 9fa08cb851ef6cebba29723759e6d02452c90193; alpha 68a52f2219ac5824c6c7688437a699f1b01fd4c2. README revisados: 2/2. No se modifican ramas oficiales ni se inicia WhatsApp.
+
+
+## 2026-12-29 — Port inicial Alpha → Beta/Stable
+
+Se integró el snapshot de trabajo de Alpha en Beta y Stable con commits de doble padre; se conservan los historiales previos y las ramas quedan temporalmente no estables. Se portaron runtime multirrama, protocolo HMAC, controlador, proveedor Baileys-Rust, pruebas y documentación. El build ahora compila solo la rama actual, verifica HEAD == GITHUB_SHA, incrusta rama/SHA en el binario y produce artefacto con checksum/BUILD_INFO. CI publica artefactos por rama. README revisados: 2/2.
+
+Pendiente: completar CI de Beta/Stable, corregir diferencias de build, conectar fan-out al callback real, implementar y probar supervisor/reinicio, aislar DB/locks/puertos/claves/logs, confirmar Vault/Matter y ejecutar prueba controlada. No iniciar WhatsApp, pairing ni despliegue.
