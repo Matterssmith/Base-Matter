@@ -88,6 +88,9 @@ jobs:
             echo "Feature branch: syntax checked; branch artifact build runs on stable/beta/alpha pushes."
           fi
 
+      - name: Verify isolated runtime systemd template
+        run: systemd-analyze verify deploy/systemd/base-matter-runtime@.service
+
       - name: Publish branch-specific multibranch controller artifact
         if: github.event_name == 'push' && (github.ref == 'refs/heads/stable' || github.ref == 'refs/heads/beta' || github.ref == 'refs/heads/alpha')
         uses: actions/upload-artifact@v4

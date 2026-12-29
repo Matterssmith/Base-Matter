@@ -217,3 +217,8 @@ Siguiente trabajo: separar el runtime compartido del código de capacidades de c
 ## 2026-12-29 — Migración inicial de ramas
 
 Se cambió el plan: Alpha es la fuente funcional y su snapshot se integra en Beta y Stable antes de estabilizar. Los commits de integración conservan el historial previo de cada rama. El build de cada push compila solo el controlador de la rama actual, incorpora el SHA exacto del checkout y publica un artefacto independiente. Beta/Stable pueden quedar temporalmente no estables mientras se corrigen incompatibilidades. La operación WhatsApp permanece deshabilitada hasta superar pruebas de aislamiento, supervisión, Vault y Matter.
+
+
+## Supervisión de runtimes
+
+La plantilla `deploy/systemd/base-matter-runtime@.service` define una instancia de controlador por rama. Cada instancia carga un binario compilado desde el SHA de su propia rama y un archivo de entorno privado; el controlador comprueba que `MATTER_WA_RUNTIME_BRANCH/SHA` coincidan con la identidad incrustada en el binario. Las DB, locks, puertos y claves HMAC deben ser exclusivos por rama. El servicio limita el tráfico IP a localhost y conserva Unix sockets para Vault. La unidad se valida en CI, pero no se instala, habilita ni inicia desde este repositorio. El proveedor Baileys sigue siendo único y separado.
