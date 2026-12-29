@@ -1780,3 +1780,7 @@ Criterios de aceptación:
 6. No declarar listo, desplegar ni activar por defecto hasta revisión de seguridad, pruebas y CI aprobados.
 
 Estado al registrar: objetivo y arquitectura deseada definidos; investigación técnica inicial con pistas oficiales y repositorios públicos identificadas; no existe todavía integración implementada ni prueba end-to-end verificada. Mantener como trabajo de investigación/desarrollo pendiente. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+## 2026-12-29 — Exponer primitives de multirrama para integración
+
+Se exporta `multibranch` desde la biblioteca del proveedor para que el parser, la política de ramas, el planificador determinista y el ledger de deduplicación por rama sean componentes compilables y reutilizables por la futura integración (ya no quedan limitados al módulo de pruebas del binario). Esto NO activa el enrutamiento live ni cambia `handle()`, `ipc::deliver()`, la sesión Baileys, Vault o el estado inicial: las tres ramas continúan deshabilitadas. La deduplicación sigue siendo solo en memoria y no protege reinicios; no hay procesos runtime Stable/Beta ni Beta, ni transporte/fan-out. Mantener Alpha como único proveedor operativo y no arrancar hasta completar y probar la integración de extremo a extremo.
