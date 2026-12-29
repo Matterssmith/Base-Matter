@@ -102,9 +102,11 @@ impl RuntimeRegistry {
                 bail!("Runtime HMAC key cannot be zero");
             }
             if targets.iter().flatten().any(|target| {
-                target.address == address || target.key[..] == key[..]
+                target.address == address
+                    || target.key[..] == key[..]
+                    || target.runtime_sha.eq_ignore_ascii_case(&runtime_sha)
             }) {
-                bail!("Runtime addresses and HMAC keys must be unique");
+                bail!("Runtime addresses, build SHAs and HMAC keys must be unique");
             }
             targets[Self::index(branch)] = Some(RuntimeTarget {
                 address,
@@ -261,6 +263,9 @@ mod tests {
     use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpListener};
 
     const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
+    const SHA_STABLE: &str = "1111111111111111111111111111111111111111";
+    const SHA_BETA: &str = "2222222222222222222222222222222222222222";
+    const SHA_ALPHA: &str = "3333333333333333333333333333333333333333";
 
     #[test]
     fn runtime_registry_starts_disabled_with_stable_default() {
@@ -279,6 +284,19 @@ mod tests {
         assert!(RuntimeRegistry::from_reader(|name| values.get(name).cloned()).is_err());
     }
 
+
+    #[test]
+    fn runtime_registry_rejects_duplicate_build_shas_across_branches() {
+        let mut values = HashMap::new();
+        for (suffix, port, key) in [("STABLE", 19001, [1_u8; 32]), ("BETA", 19002, [2_u8; 32])] {
+            values.insert(format!("MATTER_WA_MULTIBRANCH_{suffix}_ENABLED"), "1".to_owned());
+            values.insert(format!("MATTER_WA_MULTIBRANCH_{suffix}_ADDR"), format!("127.0.0.1:{port}"));
+            values.insert(format!("MATTER_WA_MULTIBRANCH_{suffix}_SHA"), sha.to_owned());
+            values.insert(format!("MATTER_WA_MULTIBRANCH_{suffix}_KEY_HEX"), hex::encode(key));
+        }
+        assert!(RuntimeRegistry::from_reader(|name| values.get(name).cloned()).is_err());
+    }
+
     #[test]
     fn default_branch_can_change_without_enabling_any_runtime() {
         let registry = RuntimeRegistry::from_reader(|_| None).unwrap();
@@ -291,10 +309,10 @@ mod tests {
     async fn all_selector_fans_out_concurrently_and_keeps_branch_results_separate() {
         let mut values = HashMap::new();
         let mut servers = Vec::new();
-        for (branch, suffix, key) in [
-            (RuntimeBranch::Stable, "STABLE", [1_u8; 32]),
-            (RuntimeBranch::Beta, "BETA", [2_u8; 32]),
-            (RuntimeBranch::Alpha, "ALPHA", [3_u8; 32]),
+        for (branch, suffix, key, sha) in [
+            (RuntimeBranch::Stable, "STABLE", [1_u8; 32], SHA_STABLE),
+            (RuntimeBranch::Beta, "BETA", [2_u8; 32], SHA_BETA),
+            (RuntimeBranch::Alpha, "ALPHA", [3_u8; 32], SHA_ALPHA),
         ] {
             let listener = TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).await.unwrap();
             let address = match listener.local_addr().unwrap() {
@@ -307,17 +325,18 @@ mod tests {
             values.insert(format!("MATTER_WA_MULTIBRANCH_{suffix}_SHA"), SHA.to_owned());
             values.insert(format!("MATTER_WA_MULTIBRANCH_{suffix}_KEY_HEX"), key_hex);
             let server_key = key.to_vec();
+            let server_sha = sha.to_owned();
             servers.push(tokio::spawn(async move {
                 let (mut stream, _) = listener.accept().await.unwrap();
                 let mut bytes = Vec::new();
                 stream.read_to_end(&mut bytes).await.unwrap();
                 let event: SignedEvent = serde_json::from_slice(&bytes).unwrap();
-                event.verify(&server_key, branch, SHA).unwrap();
+                event.verify(&server_key, branch, &server_sha).unwrap();
                 let reply = SignedReply::sign(ReplyPayload {
                     protocol_version: PROTOCOL_VERSION,
                     event_id: event.payload.event_id,
                     branch,
-                    runtime_sha: SHA.to_owned(),
+                    runtime_sha: server_sha,
                     status: ReplyStatus::Success,
                     response_text: Some(format!("{} response", branch.as_str())),
                     error_code: None,

@@ -10,13 +10,17 @@ use matter_base::{
     activation::SocketActivationStore,
     control::ControlDispatcher,
     multibranch_protocol::{
-        EventPayload, ReplyStatus, RuntimeBranch, SignedEvent, PROTOCOL_VERSION,
+        EventPayload, ReplyStatus, RuntimeBranch, SignedEvent, SignedReply, PROTOCOL_VERSION,
     },
     BotRegistry, CommandAuthorizer, CommandInvocation, CommandRouter, ControlIpcOutcome,
     InboundReplayStore, WhatsAppBridgeConfig, WhatsAppControlBridge, WhatsAppControlIpc,
 };
 use sha2::Sha256;
-use std::sync::Arc;
+use std::{
+    io::{Read, Write},
+    net::{Ipv4Addr, Shutdown, SocketAddrV4, TcpListener, TcpStream},
+    sync::Arc,
+};
 use time::OffsetDateTime;
 const JID: &str = "5215555550000@s.whatsapp.net";
 const KEY: [u8; 32] = [7; 32];
@@ -79,6 +83,44 @@ fn multibranch_runtime_adapter_rejects_branch_sha_and_hmac_mismatches() {
     tampered.payload.text = "=/>exec destructive".into();
     assert!(service
         .dispatch_runtime_event(&tampered, RuntimeBranch::Alpha, RUNTIME_SHA)
+        .is_err());
+}
+
+
+#[test]
+fn multibranch_runtime_listener_accepts_one_signed_event_and_returns_correlated_reply() {
+    let (service, _) = make();
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let address = match listener.local_addr().unwrap() {
+        std::net::SocketAddr::V4(value) => value,
+        std::net::SocketAddr::V6(_) => unreachable!(),
+    };
+    let worker = std::thread::spawn(move || {
+        let (stream, _) = listener.accept().unwrap();
+        service
+            .accept_runtime(stream, RuntimeBranch::Alpha, RUNTIME_SHA)
+            .unwrap();
+    });
+    let mut client = TcpStream::connect(address).unwrap();
+    let event = runtime_event("evt-runtime-tcp", "wa-message-tcp", "=/>status", true);
+    client.write_all(&serde_json::to_vec(&event).unwrap()).unwrap();
+    client.shutdown(Shutdown::Write).unwrap();
+    let mut bytes = Vec::new();
+    client.read_to_end(&mut bytes).unwrap();
+    worker.join().unwrap();
+    let reply: SignedReply = serde_json::from_slice(&bytes).unwrap();
+    reply
+        .verify(&KEY, "evt-runtime-tcp", RuntimeBranch::Alpha, RUNTIME_SHA)
+        .unwrap();
+    assert_eq!(reply.payload.status, ReplyStatus::Success);
+}
+
+#[test]
+fn multibranch_runtime_listener_refuses_public_bind_addresses() {
+    let (service, _) = make();
+    let address = SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, 19003);
+    assert!(service
+        .serve_runtime(address, RuntimeBranch::Alpha, RUNTIME_SHA)
         .is_err());
 }
 
