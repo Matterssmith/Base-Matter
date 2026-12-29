@@ -44,6 +44,8 @@ pub mod menu;
 pub mod message_typography;
 pub mod modules;
 pub mod msel_bridge;
+#[path = "../providers/baileys-rust/src/multibranch_protocol.rs"]
+pub mod multibranch_protocol;
 pub mod pairing;
 pub mod platforms;
 pub mod plugins;

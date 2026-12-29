@@ -7,6 +7,10 @@ pub mod admission;
 pub mod command_grammar;
 pub mod ipc;
 pub mod ping;
+pub mod signal_retry;
+pub mod multibranch_protocol;
+pub mod multibranch_runtime;
+pub mod multibranch;
 #[cfg(feature = "code-enrollment")]
 pub mod enroll;
 pub mod pairing_gate;

@@ -147,13 +147,14 @@ fn private_database(name: &str) -> Result<PathBuf> {
 fn main() -> Result<()> {
     let action = env::args().nth(1).unwrap_or_else(|| "--help".into());
     if action == "--help" {
-        println!("Base-Matter WhatsApp control: --check, --init once, then --serve on loopback. No QR or Bot-Matter runtime. Only status responds in disabled chats. Local recovery: --set-chat-policy self|group|private|channel|community|--mod|GROUP_JID on|off|inherit. Offline migration: --import-replay-json (all writers stopped; never activates JSON).");
+        println!("Base-Matter WhatsApp control: --check, --init once, then --serve or --serve-runtime on loopback. Runtime mode requires a build-time branch/SHA identity and isolated state. No QR or Bot-Matter runtime.");
         return Ok(());
     }
     if !matches!(
         action.as_str(),
         "--init"
             | "--serve"
+            | "--serve-runtime"
             | "--check"
             | "--set-chat-policy"
             | "--import-replay-json"
@@ -417,6 +418,22 @@ fn main() -> Result<()> {
     let service = WhatsAppControlIpc::new(bridge)
         .with_themes(Arc::clone(&style))
         .with_console_rank(matches!(env::var("MATTER_WA_DIAG").as_deref(), Ok("1")));
+    if action == "--serve-runtime" {
+        let branch = match required("MATTER_WA_RUNTIME_BRANCH")?.as_str() {
+            "stable" => matter_base::multibranch_protocol::RuntimeBranch::Stable,
+            "beta" => matter_base::multibranch_protocol::RuntimeBranch::Beta,
+            "alpha" => matter_base::multibranch_protocol::RuntimeBranch::Alpha,
+            _ => bail!("Invalid runtime branch"),
+        };
+        let runtime_sha = required("MATTER_WA_RUNTIME_SHA")?;
+        if option_env!("MATTER_WA_BUILD_BRANCH") != Some(branch.as_str())
+            || option_env!("MATTER_WA_BUILD_SHA") != Some(runtime_sha.as_str())
+        {
+            bail!("Runtime identity does not match the build-time branch and SHA");
+        }
+        println!("Base-Matter isolated runtime controller listening on local loopback.");
+        return service.serve_runtime(bind, branch, &runtime_sha);
+    }
     println!("Base-Matter owner control listening on local loopback.");
     service.serve(bind)
 }

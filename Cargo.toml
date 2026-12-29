@@ -2,6 +2,7 @@
 name = "matter-base"
 version = "0.1.0"
 edition = "2021"
+build = "build.rs"
 description = "Universal multilingual and multi-platform bot infrastructure"
 license = "MIT"
 autobins = false

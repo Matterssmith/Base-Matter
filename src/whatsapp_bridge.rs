@@ -220,7 +220,57 @@ fn official_links(vault: &VaultClient) -> Result<std::collections::BTreeMap<Stri
 }
 
 const DEFAULT_PING_LEVEL: u8 = 2;
+
+fn runtime_profile_command(
+    branch: crate::multibranch_protocol::RuntimeBranch,
+    text: &str,
+) -> Option<String> {
+    use crate::multibranch_protocol::RuntimeBranch;
+    let text = text.trim();
+    if branch == RuntimeBranch::Alpha {
+        return Some(text.to_owned());
+    }
+    let words: Vec<_> = text.split_whitespace().collect();
+    let common_read_only = matches!(
+        words.as_slice(),
+        ["=/>status" | "=/>estado", ..]
+            | ["=/>menu" | "=/>menú", ..]
+            | ["=/>help" | "=/>ayuda" | "=/>h", ..]
+            | ["=/>ping"]
+    );
+    if common_read_only {
+        return Some(text.to_owned());
+    }
+    match branch {
+        RuntimeBranch::Stable => match words.as_slice() {
+            ["=/>on"] => Some("=/>bot on".to_owned()),
+            ["=/>off"] => Some("=/>bot off".to_owned()),
+            _ => None,
+        },
+        RuntimeBranch::Beta => {
+            let supported = matches!(
+                words.as_slice(),
+                ["=/>bot", "on" | "off"]
+                    | ["=/>set", "role", ..]
+                    | ["=/>unset", "role", ..]
+                    | ["=/>roles", ..]
+                    | ["=/>extensions", ..]
+                    | ["=/>extension", ..]
+                    | ["=/>set", "style", ..]
+                    | ["=/>set", "menu", ..]
+                    | ["=/>set", "ping", ..]
+                    | ["=/>set", "alerts", ..]
+                    | ["=/>set", "lang", ..]
+                    | ["=/>set", "device", ..]
+            );
+            supported.then(|| text.to_owned())
+        }
+        RuntimeBranch::Alpha => Some(text.to_owned()),
+    }
+}
+
 const MAX_FRAME_BYTES: usize = 16 * 1024;
+const MULTIBRANCH_DEFAULT_RECORD: &str = "whatsapp-multibranch-default-v1";
 const MAX_TEXT_BYTES: usize = 4096;
 const MAX_ID_BYTES: usize = 256;
 const MAX_SKEW_SECONDS: u64 = 120;
@@ -271,6 +321,30 @@ pub struct WhatsAppControlBridge {
     ping_level: Mutex<Option<u8>>,
 }
 
+fn sign_control_frame(frame: &WhatsAppControlFrame, key: &[u8]) -> Result<String> {
+    let mut mac = Hmac::<Sha256>::new_from_slice(key)
+        .map_err(|_| anyhow!("WhatsApp control signer unavailable"))?;
+    mac.update(DOMAIN);
+    let version = VERSION.to_string();
+    let fields = [
+        version.as_str(),
+        frame.socket_id.as_str(),
+        frame.actor_id.as_str(),
+        frame.owner_jid.as_str(),
+        frame.chat_jid.as_str(),
+        frame.message_id.as_str(),
+        frame.text.as_str(),
+    ];
+    for field in fields {
+        let bytes = field.as_bytes();
+        mac.update(&(u32::try_from(bytes.len())?).to_be_bytes());
+        mac.update(bytes);
+    }
+    mac.update(&[u8::from(frame.from_me)]);
+    mac.update(&frame.timestamp.to_be_bytes());
+    Ok(hex::encode(mac.finalize().into_bytes()))
+}
+
 impl WhatsAppControlBridge {
     pub fn new(
         config: WhatsAppBridgeConfig,
@@ -292,6 +366,50 @@ impl WhatsAppControlBridge {
             global_vault: None,
             ping_level: Mutex::new(None),
         })
+    }
+
+    /// Verify a provider-authenticated multibranch envelope and adapt it to the
+    /// existing WhatsApp bridge frame. All existing replay, policy and Vault
+    /// authorization remains in `ingest`; this method grants no authority.
+    pub(crate) fn translate_multibranch_event(
+        &self,
+        event: &crate::multibranch_protocol::SignedEvent,
+        expected_branch: crate::multibranch_protocol::RuntimeBranch,
+        expected_runtime_sha: &str,
+    ) -> Result<WhatsAppControlFrame> {
+        event.verify(&self.key[..], expected_branch, expected_runtime_sha)?;
+        let payload = &event.payload;
+        let translated_text = runtime_profile_command(expected_branch, &payload.text)
+            .ok_or_else(|| anyhow!("branch_command_not_supported"))?;
+        if payload.from_me {
+            bail!("Bot-originated WhatsApp messages cannot authorize controller commands");
+        }
+        let timestamp = i64::try_from(payload.received_at_unix_ms / 1000)?;
+        let actor_id = payload.sender_jid.clone();
+        let mut frame = WhatsAppControlFrame {
+            version: VERSION,
+            socket_id: self.config.socket_id.clone(),
+            actor_id,
+            owner_jid: self.config.owner_jid.clone(),
+            chat_jid: payload.chat_jid.clone(),
+            message_id: payload.message_id.clone(),
+            text: translated_text,
+            from_me: payload.from_me,
+            timestamp,
+            signature: String::new(),
+        };
+        frame.signature = sign_control_frame(&frame, &self.key[..])?;
+        Ok(frame)
+    }
+
+    pub(crate) fn sign_multibranch_reply(
+        &self,
+        payload: crate::multibranch_protocol::ReplyPayload,
+    ) -> Result<crate::multibranch_protocol::SignedReply> {
+        Ok(crate::multibranch_protocol::SignedReply::sign(
+            payload,
+            &self.key[..],
+        )?)
     }
 
     /// Only the trusted controller may install a per-socket authenticated
@@ -522,6 +640,70 @@ impl WhatsAppControlBridge {
 
     pub fn ingest(&self, frame: &WhatsAppControlFrame) -> Result<WhatsAppBridgeOutcome> {
         let (is_owner, is_public_reader) = self.verify_frame(frame)?;
+        let principal = if is_owner {
+            self.config.owner_jid.as_str()
+        } else {
+            frame.actor_id.as_str()
+        };
+        if frame.text == "\u{001f}matter-branch-default:get" {
+            let vault = self
+                .global_vault
+                .as_ref()
+                .ok_or_else(|| anyhow!("Vault global authority unavailable"))?;
+            vault.require_global_owner(principal)?;
+            if !self
+                .replay
+                .claim("whatsapp", &self.config.socket_id, &frame.message_id)?
+            {
+                return Ok(WhatsAppBridgeOutcome::Duplicate);
+            }
+            let branch = vault
+                .config_get(MULTIBRANCH_DEFAULT_RECORD)?
+                .unwrap_or_else(|| "stable".to_owned());
+            if !matches!(branch.as_str(), "stable" | "beta" | "alpha") {
+                bail!("Invalid multibranch default stored in Vault");
+            }
+            return Ok(WhatsAppBridgeOutcome::Dispatched(
+                DispatchResult::Extension {
+                    command: "get-branch".to_owned(),
+                    output: format!("MATTER_BRANCH_DEFAULT_V1:{branch}"),
+                },
+            ));
+        }
+        if frame
+            .text
+            .split_whitespace()
+            .take(2)
+            .eq(["=/>set", "branch"])
+        {
+            let words: Vec<_> = frame.text.split_whitespace().collect();
+            let branch_name = match words.as_slice() {
+                ["=/>set", "branch", value] if matches!(*value, "stable" | "beta" | "alpha") => {
+                    *value
+                }
+                _ => bail!("Uso: =/>set branch stable|beta|alpha"),
+            };
+            let vault = self
+                .global_vault
+                .as_ref()
+                .ok_or_else(|| anyhow!("Vault global authority unavailable"))?;
+            vault.require_global_owner(principal)?;
+            if !self
+                .replay
+                .claim("whatsapp", &self.config.socket_id, &frame.message_id)?
+            {
+                return Ok(WhatsAppBridgeOutcome::Duplicate);
+            }
+            if vault.config_get(MULTIBRANCH_DEFAULT_RECORD)?.as_deref() != Some(branch_name) {
+                vault.config_set(MULTIBRANCH_DEFAULT_RECORD, branch_name)?;
+            }
+            return Ok(WhatsAppBridgeOutcome::Dispatched(
+                DispatchResult::Extension {
+                    command: "set-branch".to_owned(),
+                    output: format!("MATTER_BRANCH_DEFAULT_SET_V1:{branch_name}"),
+                },
+            ));
+        }
 
         // Provider-resolved links are separately signed after initial admission.
         // A user-supplied command cannot select this internal namespace.
@@ -2400,6 +2582,32 @@ mod role_level_tests {
         assert_eq!(
             role_row_with_level("123@lid: co-owner"),
             "123@lid: co-owner · SS+"
+        );
+    }
+}
+
+#[cfg(test)]
+mod multibranch_profile_tests {
+    use super::*;
+    use crate::multibranch_protocol::RuntimeBranch;
+
+    #[test]
+    fn stable_beta_alpha_profiles_are_distinct_and_stable_aliases_translate() {
+        assert_eq!(
+            runtime_profile_command(RuntimeBranch::Stable, "=/>on"),
+            Some("=/>bot on".to_owned())
+        );
+        assert!(runtime_profile_command(RuntimeBranch::Stable, "=/>set role user vip").is_none());
+        assert!(runtime_profile_command(RuntimeBranch::Beta, "=/>set role user vip").is_some());
+        assert!(runtime_profile_command(RuntimeBranch::Beta, "=/>eval 1+1").is_none());
+        assert!(runtime_profile_command(RuntimeBranch::Alpha, "=/>eval 1+1").is_some());
+        assert!(
+            runtime_profile_command(RuntimeBranch::Beta, "\u{001f}matter-branch-default:get")
+                .is_none()
+        );
+        assert!(
+            runtime_profile_command(RuntimeBranch::Alpha, "\u{001f}matter-branch-default:get")
+                .is_some()
         );
     }
 }

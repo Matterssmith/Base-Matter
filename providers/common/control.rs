@@ -1,6 +1,7 @@
 // Shared provider-independent control protocol.
 // Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
+use crate::multibranch_runtime::RuntimeRegistry;
 use anyhow::{anyhow, bail, Result};
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
@@ -25,6 +26,7 @@ pub struct Config {
     pub session_db: PathBuf,
     pub bridge_addr: SocketAddrV4,
     pub bridge_key: Zeroizing<[u8; 32]>,
+    pub runtime_registry: RuntimeRegistry,
 }
 
 #[derive(Debug)]
@@ -231,6 +233,7 @@ impl Config {
     }
 
     pub fn from_reader(mut get: impl FnMut(&str) -> Option<String>) -> Result<Self> {
+        let runtime_registry = RuntimeRegistry::from_reader(|name| get(name))?;
         let mut required = |name: &str| {
             let value = get(name).ok_or_else(|| anyhow!("Missing provider configuration"))?;
             if value.is_empty() {
@@ -292,6 +295,7 @@ impl Config {
             session_db,
             bridge_addr: addr,
             bridge_key,
+            runtime_registry,
         })
     }
 

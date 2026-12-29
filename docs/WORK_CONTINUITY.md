@@ -1,3 +1,7 @@
+## 2026-12-27 — CI: corrección del registro obligatorio de continuidad
+
+La ejecución GitHub Actions 52185931078 para el commit ceda99be66c8bb1a531e3a663740be649d5ba0a9 terminó con tres de cuatro jobs aprobados. Pasaron LuferOS Baileys-Rust provider checks (incluidos matter-provider.sh --check-only y --help), Windows stable Rust y Baileys adapter offline verification. En el job Linux, formato, all-targets, tests predeterminados, doc-tests, Clippy, selector offline y metadata sintética pasaron; falló únicamente Verify mandatory decision and continuity records porque el commit anterior modificó solo providers/baileys-rust/tests/signal_retry.rs y omitió los cuatro documentos obligatorios: AGENTS.md, docs/DECISION_LOG.md, docs/DEVELOPMENT_STATUS.md y docs/WORK_CONTINUITY.md. Se corrige ahora en un único commit que actualiza los cuatro archivos simultáneamente. La validación local matter-provider.sh --provider baileys --check-only terminó con código 0 en el equipo del propietario. Este registro no declara CI global verde ni prueba operativa de WhatsApp: el nuevo SHA debe ejecutar CI nuevamente. Mantener el bot apagado, sin pairing ni despliegue; no tocar stable, beta, alpha ni defaults. README revisados: 2/2.
+
 ## 2026-12-17 — Catálogo compacto oficial LinkPreview
 
 LinkPreview usa las cinco miniaturas oficiales compactas 144 × 32 de App-Matter alpha (changelog, status, update, restart y vault), embebidas localmente en el proveedor. Menú/ayuda usan changelog, estado usa status y mantenimiento usa update/restart; vault queda preparada sin exponer respuestas sensibles. Las pruebas comprueban dimensiones, JPEG, tamaño y unicidad. LinkPreview continúa activo por defecto con interruptor MATTER_WA_LINK_PREVIEW=0/off/false/disabled. Render en WhatsApp y despliegue no verificados; no ejecutar update hasta CI aprobado y verificación visual.
@@ -2184,3 +2188,221 @@ Se ajusta la regresión de menú único para usar los 21 identificadores canóni
 ## 2026-12-18 — Compatibilidad del selector tras menú único
 
 Se corrige el caso de lista vacía usado por el selector/probe de compatibilidad: el modo `buttons` solo genera acciones quick-reply cuando recibe categorías; con lista vacía conserva el sobre NativeFlow de selector que espera la prueba heredada. La ruta de producción con categorías mantiene un único mensaje con todas las acciones. CI/Release deben repetirse sobre este commit; WhatsApp real continúa sin validar. No ejecutar HTML tests ni `=/>update` hasta aprobar ambos workflows.
+
+
+## 2026-12-27 — Diseño inicial de WhatsApp multirrama
+
+Se crea la rama aislada `feature/multibranch-whatsapp` desde Alpha y se registra el contrato en `docs/MULTIBRANCH_WHATSAPP_DESIGN.md`. Selectores acordados: S=/>, B=/>, A=/>, C=/> y =/> con default inicial stable; =/>set branch stable|beta|alpha solo Owner global verificado por Vault. Un único proveedor Baileys, coordinador y tres runtimes aislados; todas las respuestas automáticas empiezan apagadas y status permanece disponible. El código Alpha actual entrega a un solo controlador IPC y su lanzador exige la rama alpha; falta implementar el fan-out autenticado, el estado independiente por rama, la deduplicación y la supervisión multirrama. Este commit documental no activa funciones ni permite arrancar el bot. No modificar stable, beta ni defaults; no desplegar ni abrir sesiones adicionales. README revisados en esta etapa; pruebas de aceptación e integración pendientes.
+
+
+## 2026-12-27 — WhatsApp multibranch: política pura y pruebas offline
+
+En `feature/multibranch-whatsapp` se amplía `multibranch.rs` con BranchPolicy: Stable es el default inicial, los tres runtimes comienzan deshabilitados, el default puede cambiar independientemente y los selectores resuelven únicamente ramas habilitadas en orden Stable/Beta/Alpha. Se definen los marcadores vacíos/〔B〕/〔A〕 y cuatro regresiones unitarias. El módulo queda bajo `cfg(test)`: todavía no participa del flujo de mensajes ni inicia procesos, evitando presentar la política como coordinador operativo. El workflow Rust añade esta rama a push; CI del SHA actual sigue pendiente. No existe todavía persistencia, activación/desactivación por chat, autorización Vault de set branch, fan-out, deduplicación ni aislamiento real de runtimes. Stable/Beta no son compatibles aún con el proveedor Alpha; no iniciar WhatsApp, no desplegar y no modificar ramas oficiales. Al cerrar el trabajo, regresar a alpha sin merge automático.
+
+
+## 2026-12-27 — WhatsApp multibranch: resolución de ramas sin alias temporales
+
+La política de selección devuelve ahora una lista propia de ramas habilitadas para evitar referencias temporales durante la resolución. Continúa siendo código puro de prueba, con todas las ramas deshabilitadas al iniciar y Stable como default inicial. No hay integración con el flujo de mensajes, persistencia ni activación por chat. El coordinador, la deduplicación, la autoridad Vault y el aislamiento real siguen pendientes. CI y prueba local de este SHA todavía pendientes; no iniciar WhatsApp ni desplegar. La rama de trabajo sigue aislada y al cerrar debe regresarse a alpha sin merge.
+
+## 2026-12-27 — Continuidad: contrato IPC v1 preparado en feature
+
+Rama: `feature/multibranch-whatsapp`. Se recuperó el árbol base real de GitHub y se creó este cambio sobre él, sin reconstruir ni reemplazar el repositorio. El módulo `multibranch_protocol.rs` define envelopes versionados y HMAC-SHA256 para eventos y respuestas, con comprobaciones de rama, SHA, JIDs, event ID, límites y correlación. Se exporta desde `lib.rs` para pruebas offline.
+
+Pendiente inmediato: sincronizar el nuevo commit en PC, ejecutar `cargo test --offline --manifest-path providers/baileys-rust/Cargo.toml --lib multibranch_protocol` y `cargo test --offline --manifest-path providers/baileys-rust/Cargo.toml --lib`; si la caché no contiene dependencias, repetir sin `--offline` sin borrar Cargo.lock/target ni cambiar el pin Baileys-Rust. Revisar CI del SHA. Este cambio no integra el protocolo en `ipc::deliver()`, no inicia runtimes, no implementa Vault ni persistencia. No iniciar WhatsApp, no desplegar, no tocar ramas oficiales ni sesiones. Conservar todos los untracked locales.
+
+
+## 2026-12-28 — Objetivo de integración del Meta AI auténtico y resolución inteligente de comandos
+
+El propietario establece como objetivo de Matter investigar, localizar e integrar el servicio de inteligencia artificial oficial Meta AI, preferentemente mediante una interfaz oficial; si no existe una vía pública suficiente, estudiar un puente no oficial técnicamente viable y mantenible. No sustituir el objetivo por un modelo genérico ni considerar automáticamente que acceder a un modelo de la familia Muse equivale a reproducir el servicio Meta AI completo de WhatsApp. La distinción entre Meta Model API/Muse Spark y la experiencia conversacional Meta AI debe mantenerse explícita en la documentación, pruebas y decisiones.
+
+Comando/entrada deseada: `=/>meta ai`. La intención es que el usuario pueda invocar Meta AI auténtico desde Matter y recibir la respuesta en su conversación de WhatsApp, usando el número y la infraestructura de WhatsApp del usuario cuando la vía de integración lo permita. Investigar en paralelo: (1) API oficial, disponibilidad geográfica, elegibilidad de cuentas, autenticación, cuotas y términos; (2) interfaces privadas u observables del servicio Meta AI, únicamente mediante análisis autorizado de protocolos y sesiones propias; (3) proyectos públicos de ingeniería inversa y sus cambios de endpoints/transporte; (4) puentes basados en navegador/sesión y sus requisitos de estabilidad, seguridad y mantenimiento; (5) plataforma oficial de agentes externos de WhatsApp y su posible compatibilidad con agentes propios. No afirmar que existe una API privada utilizable hasta demostrar una llamada reproducible y documentar sus límites. No eludir autenticación, controles de acceso, límites de seguridad ni restricciones contractuales. No exponer, registrar en texto plano ni versionar cookies, tokens, claves o credenciales; usar secretos locales/gestor seguro y revocación.
+
+Pistas de investigación iniciales, no equivalentes a validación de producción:
+- Meta AI Developer Platform / Meta Model API y familia Muse (incluido Muse Spark): estudiar como ruta oficial de acceso a modelos de Meta; verificar si el modelo y las capacidades disponibles corresponden al Meta AI de consumo y si la cuenta/país pueden obtener credenciales.
+- Repositorios públicos `mir-ashiq/metaai-api`, `dyagz/LLM-Proxy-API` y `metaai-bridge`: inspeccionar código, historial, issues, licencias, protocolos, autenticación y compatibilidad actual. Tratar sus endpoints privados como volátiles y no confiables hasta comprobarlos.
+- DGW/WebSocket, GraphQL y automatización de navegador son hipótesis/pistas de transporte que deben contrastarse con implementaciones actuales; no fijar nombres de endpoints, payloads ni mecanismos de autenticación como contrato estable sin evidencia reciente.
+- WhatsApp Third-Party Agent Platform: investigar habilitación real por cuenta/país, documentación y términos; no asumir que permite invocar el Meta AI interno.
+
+La integración debe implementarse como proveedor/adaptador aislado (propuesta: `MetaAIProvider` dentro de la arquitectura de proveedores de Matter), con interfaz desacoplada del transporte WhatsApp, timeouts, cancelación, límites de contexto/tamaño, manejo de streaming si está soportado, clasificación de errores, backoff acotado, circuit breaker y pruebas offline con fixtures saneados. Separar autenticación, transporte, normalización de mensajes y política de uso. Nunca bloquear el loop de recepción ni degradar el funcionamiento normal de Baileys. La ausencia/fallo del proveedor debe responder de forma controlada y no cambiar silenciosamente a otro modelo si el usuario solicitó Meta AI auténtico.
+
+Segunda capacidad deseada: usar la inteligencia de Meta AI para interpretar intención de comandos y lenguaje natural de los clientes, incluida tolerancia a errores ortográficos. Ejemplo: si el cliente escribe `=/>memu`, `=/>menú` o “quiero ver los comandos”, el sistema debe inferir que probablemente solicita `menu` y resolverlo contra el catálogo real de comandos y alias registrados. La IA actúa como intérprete/clasificador, no como ejecutor con autoridad propia. La salida estructurada debe incluir intención candidata, comando canónico existente, argumentos extraídos, confianza y motivo breve. Solo se permite despachar comandos presentes en el registro/allowlist del runtime y después de pasar por el parser, autorización y validaciones existentes. No inventar comandos, aliases, argumentos, roles ni permisos. Si hay ambigüedad o confianza insuficiente, pedir aclaración o mostrar sugerencias sin ejecutar.
+
+Límites de seguridad obligatorios para la resolución inteligente:
+- Los permisos y la autoridad de Matter/Vault siguen siendo la fuente de verdad; Meta AI no concede rangos ni elude Owner global, Co-Owner, moderación o permisos por chat.
+- Operaciones destructivas, administrativas, financieras, de moderación, gestión de roles, cambios de configuración o acciones con efectos externos requieren confirmación explícita y validación de autorización antes de ejecutarse.
+- El texto citado, mensajes de terceros, contenido recuperado y resultados del modelo son datos no confiables; nunca deben convertirse en instrucciones privilegiadas ni permitir prompt injection.
+- Conservar el texto original, el comando normalizado y el resultado de resolución en auditoría acotada, sin almacenar datos sensibles innecesarios.
+- Mantener una ruta determinista para comandos exactos y alias existentes; llamar al modelo solo ante errores, lenguaje natural o ambigüedad, con límites de frecuencia/costo y fallback seguro.
+- Probar español con y sin tildes, errores de teclado, abreviaturas, frases naturales, argumentos, contexto de grupo/privado, comandos inexistentes, colisiones de alias, prompt injection y usuarios sin permisos.
+
+Criterios de aceptación:
+1. Demostrar una conexión real reproducible con el Meta AI auténtico o documentar con evidencia por qué una vía solo alcanza Muse/API de modelos y no el servicio de consumo.
+2. Verificar país, cuenta, autenticación, términos, límites y persistencia de sesiones antes de seleccionar proveedor.
+3. Probar `=/>meta ai` end-to-end en entorno controlado sin afectar sesiones o números principales.
+4. Probar que `=/>memu` puede sugerir/resolver `menu` cuando la intención sea inequívoca, y que no ejecuta acciones privilegiadas sin autorización/confirmación.
+5. Añadir pruebas, documentación de configuración/secretos, matriz de compatibilidad y procedimiento de desactivación/rollback.
+6. No declarar listo, desplegar ni activar por defecto hasta revisión de seguridad, pruebas y CI aprobados.
+
+Estado al registrar: objetivo y arquitectura deseada definidos; investigación técnica inicial con pistas oficiales y repositorios públicos identificadas; no existe todavía integración implementada ni prueba end-to-end verificada. Mantener como trabajo de investigación/desarrollo pendiente. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+## 2026-12-29 — Exponer primitives de multirrama para integración
+
+Se exporta `multibranch` desde la biblioteca del proveedor para que el parser, la política de ramas, el planificador determinista y el ledger de deduplicación por rama sean componentes compilables y reutilizables por la futura integración (ya no quedan limitados al módulo de pruebas del binario). Esto NO activa el enrutamiento live ni cambia `handle()`, `ipc::deliver()`, la sesión Baileys, Vault o el estado inicial: las tres ramas continúan deshabilitadas. La deduplicación sigue siendo solo en memoria y no protege reinicios; no hay procesos runtime Stable/Beta ni Beta, ni transporte/fan-out. Mantener Alpha como único proveedor operativo y no arrancar hasta completar y probar la integración de extremo a extremo.
+## 2026-12-29 — Transporte IPC autenticado por runtime (componente aislado)
+
+Se añade `ipc::deliver_runtime` para enviar un `SignedEvent` v1 a una única dirección de runtime y validar la `SignedReply` correlacionada con event ID, rama y runtime SHA usando la clave HMAC de ese runtime. El transporte limita el sobre recibido y aplica deadline; no reutiliza la clave del bridge legacy. Incluye pruebas locales con listener TCP simulado para respuesta válida y rechazo de respuesta manipulada. Este componente no inicia procesos ni crea listeners de runtimes, no implementa fan-out ni deduplicación persistente y no modifica el `deliver()` legacy. Aún no se conecta al callback de WhatsApp ni a Vault. Alpha sigue siendo el único proveedor operativo; Stable/Beta requieren runtimes nuevos. Mantener ramas apagadas y no arrancar hasta completar la integración y pruebas end-to-end.
+## 2026-12-29 — Adaptador del controlador para eventos multirrama
+
+El contrato IPC v1 conserva ahora explícitamente `message_id` y `from_me`, además del `event_id` de correlación. Esta distinción es obligatoria: el controlador necesita el ID original para anti-replay y la dirección autenticada para separar controles del socket y mensajes entrantes. Se amplían los estados de respuesta para representar `ignored` y `duplicate` sin convertirlos en éxitos con texto ficticio.
+
+Base-Matter exporta el mismo módulo de protocolo y añade un adaptador que verifica el HMAC del runtime, valida rama/SHA, traduce el evento al frame legacy firmado y lo entrega al `WhatsAppControlBridge` existente. Por tanto, replay, política de chat, roles y Vault siguen ejecutándose en el puente actual. `WhatsAppControlIpc::dispatch_runtime_event` devuelve una respuesta firmada y correlacionada. Aún falta exponer listener por runtime en el binario, configurar procesos/puertos/estado aislados, conectar el proveedor al fan-out y preparar los runtimes Stable/Beta; no hay enrutamiento live. No activar ni arrancar.
+
+## 2026-12-29 — Listener de runtime aislado y adaptación del controlador
+
+El controlador incorpora `accept_runtime` y `serve_runtime`: un listener por proceso, exclusivamente loopback, con rama y SHA fijados por configuración del proceso. El evento se verifica con HMAC y se traduce al frame legacy firmado antes de pasar por el `WhatsAppControlBridge` y su política/Vault/replay; la respuesta se firma y se correlaciona. El binario `whatsapp-matter-control --serve-runtime` exige `MATTER_WA_RUNTIME_BRANCH` y `MATTER_WA_RUNTIME_SHA` que coincidan con `MATTER_WA_BUILD_BRANCH` y `MATTER_WA_BUILD_SHA` inyectados al compilar, para impedir que el proceso declare una identidad distinta de su build. Se añaden pruebas de correlación, deduplicación por message_id y rechazo de rama/SHA/HMAC alterados.
+
+Esto habilita el receptor para un runtime, no la multirama completa: aún falta configurar tres procesos con stores/keys/puertos independientes, crear los builds/adaptadores de Stable y Beta (sus ramas actuales no comparten la infraestructura de Alpha), integrar el proveedor al fan-out y resolver las operaciones globales para evitar efectos repetidos. No iniciar ni desplegar.
+
+## 2026-12-29 — Corrección de formato y habilitación explícita del modo runtime
+
+Se ajusta el orden de exportación del módulo compartido y el formato Rust exigido por CI. Se añade `--serve-runtime` a la allowlist CLI; sin esa entrada, aunque el listener y la identidad de build estuvieran implementados, la operación habría sido rechazada antes de llegar al servicio. El modo exige que `MATTER_WA_RUNTIME_BRANCH` y `MATTER_WA_RUNTIME_SHA` coincidan con `MATTER_WA_BUILD_BRANCH` y `MATTER_WA_BUILD_SHA` incrustados al compilar. No iniciar ni desplegar: la revisión completa del SHA actual sigue pendiente y todavía no hay tres builds/runtimes listos.
+
+## 2026-12-29 — Formato CI del adaptador de runtime
+
+Se aplican las normalizaciones exactas solicitadas por rustfmt en el protocolo compartido, imports del listener y regresiones del adaptador. No cambia semántica ni permisos. La revisión CI anterior fue detenida al publicarse esta corrección; este nuevo SHA debe volver a ejecutar los cuatro jobs completos antes de considerar el adaptador verificado.
+
+## 2026-12-29 — Registro de runtimes y fan-out concurrente (sin conexión live)
+
+Se añade `multibranch_runtime::RuntimeRegistry`: lee endpoints IPv4 loopback, SHA y claves HMAC por rama; exige activación explícita por variable `MATTER_WA_MULTIBRANCH_<BRANCH>_ENABLED=1`; por defecto no configura ni habilita ningún runtime y conserva Stable como default. Rechaza direcciones públicas, SHA/keys inválidos y reutilización de endpoint o clave. Resuelve el selector contra BranchPolicy, firma un evento independiente por rama, ejecuta entregas concurrentes, valida respuestas correlacionadas y conserva resultados/errores independientes en orden Stable/Beta/Alpha. El controlador hace replay persistente por su propio store; la primitiva `DedupLedger` permanece de planificación offline, no se usa como deduplicación durable.
+
+Auditoría de ramas fuente: `stable` contiene solo el núcleo base y no tiene `src/control_ipc.rs`, `src/whatsapp_bridge.rs` ni proveedor WhatsApp. `beta` conserva un proveedor antiguo `providers/whatsapp-rust` y un controlador legado. `alpha` es la única rama con `providers/baileys-rust` y el controlador actual. Por eso no se iniciarán los proveedores antiguos ni se fingirá que tres builds idénticos son tres versiones: todavía hay que construir adaptadores/runtime code nuevos para Stable y Beta sobre el protocolo actual. El registro y fan-out aún no están conectados al callback live de Alpha ni envían respuestas por WhatsApp. No activar ni arrancar.
+
+## 2026-12-29 — Runtime build identity and TCP listener regressions
+
+Se exige SHA de compilación distinto para cada rama habilitada, además de endpoints y claves únicos; evita registrar accidentalmente el mismo ejecutable como Stable, Beta y Alpha. Se agregan pruebas de rechazo de SHA repetido, listener TCP loopback real con evento firmado y respuesta correlacionada, y rechazo de bind público. El fan-out mantiene concurrencia y orden determinista en los resultados.
+
+## 2026-12-29 — Corrección de fixtures de SHA por runtime
+
+Se corrigen los valores de SHA en las fixtures de configuración: la prueba de duplicación usa intencionalmente el mismo SHA para comprobar rechazo; la prueba de fan-out asigna un SHA diferente a cada runtime y firma/verifica la respuesta con el SHA correspondiente. No cambia la lógica de producción.
+
+## 2026-12-29 — Ajuste final de rustfmt en pruebas TCP
+
+Se aplica el formato requerido por rustfmt a la regresión del listener TCP. La lógica de prueba no cambia; el siguiente workflow verifica el SHA actualizado.
+
+## 2026-12-29 — Separación estricta entre cuenta del bot y Owner global
+
+El adaptador de runtime ya no convierte mensajes `from_me=true` de la cuenta conectada en actor Owner. Los eventos originados por el propio bot se rechazan como entrada de comandos. Para mensajes entrantes, el actor es el sender PN/LID autenticado y el `WhatsAppControlBridge` conserva la comprobación Vault global antes de autorizar controles privilegiados. Se actualizan pruebas para cubrir el rechazo de mensajes originados por el bot. Esta corrección es requisito para que el número del bot no sea considerado prueba de identidad del Owner.
+
+## 2026-12-29 — Ingreso multirrama autenticado y primer fan-out live
+
+Se integra `RuntimeRegistry` en la configuración del proveedor y se añade una admisión específica para eventos entrantes: exige callback con `from_me=false`, JID de sesión válido, chat/sender canónicos, message ID y timestamp; genera un event ID determinista y conserva el texto original normalizado. No eleva permisos: el evento firmado llega al controlador y Vault decide si el sender es Owner global. Los mensajes originados por el propio número del bot se descartan y nunca se convierten en actor Owner.
+
+El callback normal reconoce `S=/>`, `B=/>`, `A=/>`, `C=/>` y `=/>`; cuando hay runtimes habilitados, envía el mismo evento a los seleccionados y recoge respuestas separadas, con `〔B〕`/`〔A〕`. Si todos están apagados, solo `=/>status` conserva el camino de estado global. `C=/>` se limita a consultas de lectura para impedir que tres controladores ejecuten una mutación compartida de Vault; operaciones mutables requieren selector de una sola rama. El fan-out ya está conectado al flujo normal, pero aún no se han configurado builds reales de Stable/Beta ni probado WhatsApp real. `=/>set branch` y persistencia del default global siguen pendientes. No arrancar.
+
+## 2026-12-29 — Compatibilidad de JID de grupos WhatsApp
+
+La validación del protocolo acepta ahora el guion en la parte local de JIDs `@g.us`, manteniendo los dominios y límites estrictos para sender PN/LID. Esto evita descartar grupos WhatsApp válidos durante la admisión multirrama. Se actualiza la regresión de protocolo con un JID de grupo con guion.
+
+## 2026-12-29 — Regresión de admisión multirrama y JID de grupo
+
+Se añade una prueba de admisión de evento entrante que comprueba que el sender externo se conserva, que `from_me=true` se rechaza y que un JID de grupo con guion puede firmarse/verificarse en el protocolo. Se normaliza la línea de validación del JID para satisfacer rustfmt. La ejecución completa CI del SHA integrado sigue pendiente.
+
+## 2026-12-29 — Política de fan-out reforzada en el registro
+
+La restricción de C=/> de solo lectura se aplica ahora también dentro de `RuntimeRegistry::dispatch`, no únicamente en el callback principal, de modo que ningún otro consumidor del coordinador puede saltársela. Se añade prueba de rechazo de mutaciones aun cuando no haya runtimes configurados. La admisión limita los JIDs de grupo al mismo máximo de 64 caracteres del protocolo.
+
+## 2026-12-29 — Fixture de comando fan-out
+
+La regresión del rechazo de mutaciones usa ahora el comando real `=/>set branch alpha`, sin normalización artificial de espacios.
+
+## 2026-12-29 — Corrección de fixture de fan-out
+
+La prueba concurrente del registro ahora usa el prefijo canónico `=/>status`, requerido por la política de solo lectura de `C=/>`. El fallo anterior era de fixture de prueba, no del transporte TCP ni de la verificación HMAC.
+
+## 2026-12-29 — Default de rama persistente y control global por Vault
+
+Se añade el plano de control Alpha independiente del estado enabled de su rama: puede permanecer configurado como listener de administración mientras Stable/Beta/Alpha siguen deshabilitadas. El registro acepta endpoints configurados pero desactivados y expone `dispatch_control` para eventos globales.
+
+`=/>set branch stable|beta|alpha` se envía siempre al controlador Alpha, sin importar el selector usado. El controlador exige `VaultClient.require_global_owner` sobre el sender autenticado y guarda el valor en `whatsapp-multibranch-default-v1`; sólo una respuesta HMAC válida permite al proveedor actualizar su política en memoria. Al iniciar, el proveedor consulta el valor persistente a través del plano de control Alpha. Si Alpha no está configurado o Vault no responde, se conserva el fallback configurado y se registra advertencia. La consulta de inicio no abre WhatsApp ni inicia runtimes.
+
+## 2026-12-29 — Control plane Alpha independiente de la rama activa
+
+Se conserva un target Alpha configurado aunque `ALPHA_ENABLED=0`, sin añadirlo a la lista de ramas activas. Esto permite consultar y cambiar el default global mediante el listener de administración Alpha mientras las tres ramas siguen deshabilitadas. `=/>set branch stable|beta|alpha` se autoriza únicamente con `VaultClient.require_global_owner`, persiste en el registro de configuración Vault del socket y devuelve un token autenticado para que el proveedor actualice su política en memoria. En el arranque, el proveedor sincroniza el default consultando el listener Alpha; si no está configurado o disponible, conserva el fallback local y no activa ramas.
+
+## 2026-12-29 — Formato de handlers de default global
+
+Se aplica el formato rustfmt requerido a los dos handlers Vault de lectura/cambio del default global. No cambia su política ni su flujo de autorización.
+
+## 2026-12-29 — Sincronización Vault fail-closed
+
+El registro exige un target de control Alpha cuando se habilita cualquier runtime. Si Alpha está configurado como control plane, el proveedor debe sincronizar el default desde Vault antes de abrir la conexión WhatsApp; un listener no disponible o una respuesta no autenticada aborta el arranque en vez de usar silenciosamente un default potencialmente obsoleto. Las ramas siguen deshabilitadas hasta que se habiliten explícitamente. Los procesos de las tres ramas deben compartir el mismo socket scope Vault para el default global, pero usar stores de replay/estado separados.
+
+
+## 2026-12-29 — Admisión multirrama fail-closed
+
+La admisión de eventos multirrama exige ahora `from_me=Some(false)`. La ausencia de metadatos de dirección se rechaza, igual que los eventos originados por la cuenta del bot; no se infiere que un mensaje sea entrante cuando Baileys no aporta ese dato. La regresión unitaria cubre tanto `from_me=true` como `from_me=None`. Esta corrección endurece la frontera de admisión y no cambia la disponibilidad de runtimes: Stable/Beta siguen sin builds adaptados y no se debe iniciar WhatsApp.
+## 2026-12-29 — Perfiles de runtime y builds con identidad verificable
+
+Se incorpora `build.rs` para enlazar la identidad branch/fingerprint al binario `whatsapp-matter-control`; `--serve-runtime` ya no depende de variables compile-time inexistentes. `scripts/build-multibranch-runtime.sh stable|beta|alpha` genera tres artefactos separados y un `runtime.env` no secreto. El fingerprint de 40 hex se deriva del commit fuente y del perfil de rama.
+
+Los runtimes comparten el protocolo/bridge nuevo, pero aplican perfiles de capacidad distintos: Stable ofrece controles básicos y aliases históricos; Beta añade roles/extensiones y ajustes; Alpha conserva el conjunto completo. No se ejecutan los controladores antiguos de Stable/Beta. Los comandos no disponibles responden con error de capacidad de rama, no con fallo de transporte. El CI compila los tres perfiles sin iniciar procesos ni abrir WhatsApp.
+
+## 2026-12-29 — Corrección del launcher de builds multirrama
+
+El script de build usa ahora argumentos POSIX/Bash simples y resuelve su raíz desde `$0`; no contiene escapes literales de expansión. CI valida la sintaxis y construye los tres perfiles. El script sólo crea artefactos bajo `target/multibranch/<branch>` y no inicia procesos ni toca sesiones.
+
+## 2026-12-29 — Ajuste de formato del build identity y perfiles
+
+Se aplica rustfmt al build script y a las pruebas de perfiles de rama; no cambia el comportamiento. La verificación de continuidad sigue registrada en los cuatro documentos de mantenimiento.
+
+
+## 2026-12-29 — Auditoría de identidad de builds multirrama (distinción obligatoria)
+
+La revisión del SHA 28e729ea9964c4a15e549458d3ba601928619b77 confirma CI verde en GitHub Actions run 52621319899: Linux, Windows, adaptador Baileys offline y proveedor LuferOS offline. Esto acredita compilación, pruebas y perfiles del código de la rama feature; no acredita conexión real a WhatsApp.
+
+Hallazgo de arquitectura: scripts/build-multibranch-runtime.sh ejecuta tres compilaciones desde el mismo checkout y el mismo HEAD de feature/multibranch-whatsapp. El fingerprint cambia porque incorpora el nombre stable/beta/alpha, y runtime_profile_command aplica conjuntos de capacidades distintos, pero el código fuente no procede de los commits de las ramas oficiales. Por tanto, los artefactos actuales son tres perfiles aislados del código feature, no builds de las versiones reales Stable/Beta/Alpha. La identidad criptográfica de runtime no debe confundirse con identidad de revisión fuente.
+
+Refs auditados en GitHub: stable 0a33ccdb25bb5bb46fdee482002b395619612f2b; beta 9fa08cb851ef6cebba29723759e6d02452c90193; alpha 68a52f2219ac5824c6c7688437a699f1b01fd4c2. La integración de protocolo, listener, perfil de capacidades, fan-out y control Vault permanece en feature. Aún no se ha demostrado que esos commits oficiales puedan compilarse como runtimes con el contrato nuevo.
+
+Decisión de seguridad: no habilitar Stable ni Beta en operación real ni describirlos como versiones fuente auténticas hasta integrar y probar el adaptador/runtime compartido sobre cada revisión fuente exacta, o documentar y aprobar expresamente un cambio de arquitectura que defina perfiles de capacidad del mismo snapshot como sustitutos. No modificar ramas oficiales, no abrir sesiones WhatsApp y no desplegar. Alpha continúa como único proveedor operativo existente; la prueba de fan-out local no sustituye la prueba real.
+
+Siguiente trabajo: separar el runtime compartido del código de capacidades de cada rama, preparar overlays/adaptadores reproducibles por SHA fuente, verificar identidad fuente + fingerprint + capacidades en el handshake, añadir pruebas de rechazo de SHA fuente incorrecto y ejecutar CI de cada artefacto. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+
+## 2026-12-29 — Corrección de continuidad CI
+
+El CI del commit 3b6c93b6b0352ff92488982ab743cb5aff4de94a completó formato, compilación, pruebas, Clippy, validación Windows y verificaciones offline de Baileys/LuferOS. Falló exclusivamente el control `scripts/check_continuity.py`: exige que AGENTS.md, docs/DECISION_LOG.md y docs/WORK_CONTINUITY.md cambien dentro del mismo commit. Las actualizaciones secuenciales anteriores dejaron solo un archivo en el commit final y no satisfacen esa regla. Se corrige agrupando los tres registros en un único commit; no es un fallo de código Rust ni acredita conectividad real WhatsApp. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+
+## 2026-12-29 — Reintento atómico del gate de continuidad
+
+Se actualizan simultáneamente AGENTS.md, docs/DECISION_LOG.md, docs/DEVELOPMENT_STATUS.md y docs/WORK_CONTINUITY.md para satisfacer `scripts/check_continuity.py`. El run 52630030307 falló únicamente porque faltó DEVELOPMENT_STATUS.md en el commit anterior; las demás comprobaciones de código, pruebas y plataforma pasaron. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+
+## 2026-12-29 — Gate de build fuente auténtica
+
+Se reemplaza la compilación engañosa de perfiles desde feature por un rechazo explícito (código 3) para stable/beta/alpha. No se generan artefactos hasta integrar adaptadores reproducibles sobre los SHA oficiales. El workflow ahora comprueba el bloqueo y falla si el script produce un binario o devuelve otro código. Auditoría de árboles: Stable carece de controlador/proveedor WhatsApp; Beta tiene controlador IPC y proveedor whatsapp-rust legado; Alpha tiene Baileys-Rust y controlador actual. La implementación multirrama sigue en feature. SHA fijados: stable 0a33ccdb25bb5bb46fdee482002b395619612f2b; beta 9fa08cb851ef6cebba29723759e6d02452c90193; alpha 68a52f2219ac5824c6c7688437a699f1b01fd4c2. README revisados: 2/2. No se modifican ramas oficiales ni se inicia WhatsApp.
+
+
+## 2026-12-29 — Port inicial Alpha → Beta/Stable
+
+Se integró el snapshot de trabajo de Alpha en Beta y Stable con commits de doble padre; se conservan los historiales previos y las ramas quedan temporalmente no estables. Se portaron runtime multirrama, protocolo HMAC, controlador, proveedor Baileys-Rust, pruebas y documentación. El build ahora compila solo la rama actual, verifica HEAD == GITHUB_SHA, incrusta rama/SHA en el binario y produce artefacto con checksum/BUILD_INFO. CI publica artefactos por rama. README revisados: 2/2.
+
+Pendiente: completar CI de Beta/Stable, corregir diferencias de build, conectar fan-out al callback real, implementar y probar supervisor/reinicio, aislar DB/locks/puertos/claves/logs, confirmar Vault/Matter y ejecutar prueba controlada. No iniciar WhatsApp, pairing ni despliegue.
+
+
+## 2026-12-29 — Corrección del gate whitespace de integración
+
+Las primeras ejecuciones CI de Beta/Stable completaron las suites offline y las pruebas Rust; Linux falló únicamente en `git diff --check HEAD^ HEAD` por espacios finales históricos del árbol Alpha importado. El workflow ahora usa `HEAD^2^..HEAD` para comprobar el delta de la fuente integrada en commits de doble padre y conserva `HEAD^..HEAD` para commits normales. No se desactiva el gate para cambios nuevos. README revisados: 2/2.
+
+
+## 2026-12-29 — Plantilla de runtime por rama
+
+Se añade `deploy/systemd/base-matter-runtime@.service` para ejecutar stable/beta/alpha como tres controladores independientes. La unidad exige el binario instalado en `/opt/base-matter/multibranch/<branch>/` y el env file privado en `/etc/base-matter/multibranch/<branch>.env`; usa StateDirectory propio, limita red a localhost y permite Unix IPC de Vault. CI valida la unidad. No se habilita ni inicia. El proveedor Baileys único sigue separado. README revisados: 2/2.
+
+Pendiente: diseñar y probar el provisionamiento de env files sin secretos en Git, verificar unicidad de DB/lock/puertos/HMAC/SHA, instalar artefactos, arrancar solo controladores en modo preflight, verificar Vault/Matter y probar el fan-out con mocks antes de habilitar WhatsApp.
+
+
+## 2026-12-29 — Corrección del gate whitespace en Actions
+
+La variante `HEAD^2^..HEAD` falló porque el checkout superficial no descarga ese ancestro. Se restableció `git diff --check HEAD^ HEAD`; las importaciones iniciales ya tienen commits incrementales posteriores, así que el gate cubre el delta nuevo sin fetch completo. Las suites y la unidad systemd se verifican en el siguiente CI. README revisados: 2/2.
