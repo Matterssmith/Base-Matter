@@ -610,3 +610,8 @@ Siguiente trabajo: separar el runtime compartido del código de capacidades de c
 ## Estado de builds multirrama (2026-12-29)
 
 El proveedor Baileys-Rust sigue siendo la implementación disponible en Alpha. El controlador/protocolo multirrama desarrollado en feature todavía no está integrado como overlay reproducible en los árboles fuente oficiales Stable y Beta, ni se ha demostrado un build de Alpha desde su SHA oficial. Por seguridad, el script de build devuelve código 3 para las tres ramas y no crea binarios. CI verifica el bloqueo, no una compilación multirrama aprobada. No iniciar WhatsApp ni pairing hasta completar los adaptadores y la verificación de Vault/Matter.
+
+
+## Estado multirrama (2026-12-29)
+
+Baileys-Rust y el controlador/protocolo multirrama de Alpha se han portado inicialmente a Beta y Stable. Cada rama debe construir su controlador desde su propio SHA y mantener una única sesión Baileys con runtimes aislados. La migración de código no demuestra todavía arranque paralelo, aislamiento completo ni funcionamiento live. Beta y Stable siguen en integración temporal. No pairing ni inicio hasta validar CI, supervisor, Vault, Matter y pruebas controladas.

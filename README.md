@@ -3857,3 +3857,8 @@ Siguiente trabajo: separar el runtime compartido del código de capacidades de c
 ## Estado de builds multirrama (2026-12-29)
 
 Los artefactos oficiales Stable/Beta/Alpha no se generan todavía. El runtime multirrama está en la rama feature y no se ha portado como overlay reproducible a los SHA fuente oficiales. El script de build rechaza las tres ramas sin crear artefactos hasta completar y verificar esos adaptadores. CI comprueba este bloqueo; un CI verde no equivale a tres builds fuente auténticos ni a una prueba de WhatsApp real. No iniciar ni desplegar.
+
+
+## Estado de multirrama (2026-12-29)
+
+El código de Alpha se ha portado inicialmente a Beta y Stable mediante commits de integración que preservan el historial. Las tres ramas contienen la base del runtime multirrama y Baileys-Rust, pero Beta y Stable siguen en integración temporal y pueden requerir correcciones. Cada rama compila su propio controlador desde su SHA exacto y publica un artefacto separado; esto no equivale todavía a tener tres procesos operativos ni a una prueba WhatsApp live. No iniciar ni desplegar hasta validar CI, aislamiento, Vault y Matter.

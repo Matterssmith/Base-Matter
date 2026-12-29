@@ -4893,3 +4893,10 @@ La ejecución 52630030307 confirmó formato, compilación, perfiles offline, pru
 ## 2026-12-29 — Estado real de builds multirrama
 
 Los builds empaquetables de Stable/Beta/Alpha quedan bloqueados intencionalmente. La implementación actual del listener, protocolo y fan-out pertenece al snapshot feature y no se ha portado como overlay reproducible a los commits oficiales. El script devuelve código 3 y no crea artefactos; CI verifica el bloqueo. SHA fuente auditados: Stable 0a33ccdb25bb5bb46fdee482002b395619612f2b; Beta 9fa08cb851ef6cebba29723759e6d02452c90193; Alpha 68a52f2219ac5824c6c7688437a699f1b01fd4c2. Stable carece de proveedor/controlador WhatsApp; Beta usa whatsapp-rust legado; Alpha tiene Baileys-Rust y controlador. Próximo trabajo: separar el runtime compartido, portar adaptadores por origen, incluir source SHA independiente en handshake y probar los tres árboles. No iniciar WhatsApp, pairing, Vault ni despliegue.
+
+
+## 2026-12-29 — Port inicial Alpha → Beta/Stable
+
+Se portó el snapshot de código de Alpha a Beta y Stable en commits de integración que preservan los historiales. Las tres ramas ya contienen el código multirrama, protocolo HMAC, controlador y Baileys-Rust del snapshot integrado. Beta y Stable están en fase de integración no estable; no se afirma que los tres runtimes arranquen ni que el fan-out live esté completo.
+
+El script de build compila el controlador de la rama actual, exige coincidencia de rama y SHA de checkout, incorpora esa identidad en tiempo de compilación y produce un paquete independiente con checksum y BUILD_INFO. El workflow ejecuta y publica el artefacto en cada rama. Pendiente: CI completo de ambas ramas, revisar incompatibilidades, supervisor de procesos, aislamiento total de recursos, conexión de callbacks live, verificación Vault/Matter y prueba controlada. No pairing ni despliegue.

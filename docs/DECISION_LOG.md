@@ -1918,3 +1918,10 @@ Se actualizan simultáneamente AGENTS.md, docs/DECISION_LOG.md, docs/DEVELOPMENT
 ## 2026-12-29 — Bloqueo de builds multirrama no auténticos
 
 Se elimina la generación de tres perfiles desde un único checkout feature. El script rechaza Stable, Beta y Alpha con código 3 hasta disponer de overlays/adaptadores reproducibles y verificados sobre los SHA oficiales: Stable 0a33ccdb25bb5bb46fdee482002b395619612f2b; Beta 9fa08cb851ef6cebba29723759e6d02452c90193; Alpha 68a52f2219ac5824c6c7688437a699f1b01fd4c2. CI comprueba este rechazo fail-closed. Auditoría: Stable no contiene controlador/proveedor WhatsApp; Beta mantiene whatsapp-rust legado y su controlador IPC; Alpha contiene Baileys-Rust y controlador actual. La infraestructura multirrama vive actualmente en feature, no en esos árboles oficiales. No iniciar WhatsApp ni desplegar; no modificar ramas oficiales.
+
+
+## 2026-12-29 — Port inicial Alpha → Beta/Stable
+
+Se cambia la estrategia: Alpha es la fuente funcional y su snapshot multirrama se integra en Beta y Stable mediante commits de doble padre que conservan los historiales. Se portan controlador, protocolo, runtimes, Baileys-Rust, pruebas y documentación. Las ramas quedan en integración temporal y pueden requerir correcciones; no se consideran estables.
+
+Cada rama construye su controlador desde su propio checkout y SHA exacto. El build incrusta MATTER_WA_BUILD_BRANCH/MATTER_WA_BUILD_SHA, comprueba HEAD contra GITHUB_SHA y publica artefacto independiente con hash y BUILD_INFO. Se elimina el bloqueo artificial de builds; no se permite compilar el perfil de otra rama desde el checkout actual. No iniciar WhatsApp hasta completar pruebas integradas, aislamiento, Vault y Matter.

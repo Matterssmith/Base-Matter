@@ -2,7 +2,7 @@
 
 Estado: diseño aprobado; primitives de coordinación offline añadidas en feature; integración live y pruebas locales pendientes.
 Rama de trabajo: `feature/multibranch-whatsapp`, creada desde `alpha`.
-No habilita el runtime ni modifica las ramas oficiales.
+La implementación se porta desde Alpha a Beta y Stable en una fase inicial no estable; la estabilización y validación se realizan después.
 
 ## Objetivo
 
@@ -54,7 +54,7 @@ El selector se elimina antes de entregar el texto al runtime. El texto restante 
 - Los comandos de configuración se procesan en el coordinador antes de la distribución.
 - Los selectores de rama apagados no reciben mensajes ordinarios ni ejecutan comandos; `status` y el control de Owner global son excepciones explícitas.
 - No activar Release, desplegar ni cambiar el arranque habitual hasta completar CI, pruebas offline, verificación de aislamiento y una prueba controlada con el único socket.
-- No modificar `stable`, `beta`, `alpha`, sus defaults de GitHub ni sus políticas de protección.
+- Portar la base funcional de Alpha a `stable` y `beta` mediante commits de integración, preservando los historiales. No cambiar defaults ni políticas de protección.
 
 ## Pruebas de aceptación obligatorias
 
@@ -78,7 +78,7 @@ El selector se elimina antes de entregar el texto al runtime. El texto restante 
 - La llamada live a `handle()` permanece sin modificar: todavía debe separarse el ingreso autenticado de los efectos secundarios antes de activar el fan-out.
 - El estado CI del commit nuevo no muestra checks reportados; las pruebas deben ejecutarse en el entorno local y luego verificarse en CI.
 
-No se considera implementado por el mero hecho de documentar el diseño. No iniciar el bot ni entregar comandos de arranque hasta que todas las pruebas de aceptación relevantes estén verificadas.
+No se considera implementado por el mero hecho de portar el código. No iniciar el bot ni entregar comandos de arranque hasta que las pruebas de aceptación relevantes estén verificadas.
 
 Créditos:
 Hecho por Lournyx Matterssmith [Lou-Nyx].
@@ -212,3 +212,8 @@ Refs auditados en GitHub: stable 0a33ccdb25bb5bb46fdee482002b395619612f2b; beta 
 Decisión de seguridad: no habilitar Stable ni Beta en operación real ni describirlos como versiones fuente auténticas hasta integrar y probar el adaptador/runtime compartido sobre cada revisión fuente exacta, o documentar y aprobar expresamente un cambio de arquitectura que defina perfiles de capacidad del mismo snapshot como sustitutos. No modificar ramas oficiales, no abrir sesiones WhatsApp y no desplegar. Alpha continúa como único proveedor operativo existente; la prueba de fan-out local no sustituye la prueba real.
 
 Siguiente trabajo: separar el runtime compartido del código de capacidades de cada rama, preparar overlays/adaptadores reproducibles por SHA fuente, verificar identidad fuente + fingerprint + capacidades en el handshake, añadir pruebas de rechazo de SHA fuente incorrecto y ejecutar CI de cada artefacto. Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
+
+
+## 2026-12-29 — Migración inicial de ramas
+
+Se cambió el plan: Alpha es la fuente funcional y su snapshot se integra en Beta y Stable antes de estabilizar. Los commits de integración conservan el historial previo de cada rama. El build de cada push compila solo el controlador de la rama actual, incorpora el SHA exacto del checkout y publica un artefacto independiente. Beta/Stable pueden quedar temporalmente no estables mientras se corrigen incompatibilidades. La operación WhatsApp permanece deshabilitada hasta superar pruebas de aislamiento, supervisión, Vault y Matter.
