@@ -2314,3 +2314,7 @@ La restricción de C=/> de solo lectura se aplica ahora también dentro de `Runt
 ## 2026-12-29 — Fixture de comando fan-out
 
 La regresión del rechazo de mutaciones usa ahora el comando real `=/>set branch alpha`, sin normalización artificial de espacios.
+
+## 2026-12-29 — Corrección de fixture de fan-out
+
+La prueba concurrente del registro ahora usa el prefijo canónico `=/>status`, requerido por la política de solo lectura de `C=/>`. El fallo anterior era de fixture de prueba, no del transporte TCP ni de la verificación HMAC.

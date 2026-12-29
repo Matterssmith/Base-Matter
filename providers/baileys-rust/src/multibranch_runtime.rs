@@ -369,7 +369,7 @@ mod tests {
             message_id: "3EB0A1B2C3D4E5F6".into(),
             chat_jid: "5215555550000@s.whatsapp.net".into(),
             sender_jid: "5215555550000@s.whatsapp.net".into(),
-            text: "status".into(),
+            text: "=/>status".into(),
             from_me: false,
             received_at_unix_ms: 1_798_430_400_000,
         };
