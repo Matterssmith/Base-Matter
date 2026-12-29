@@ -1975,3 +1975,8 @@ Se aplica el formato exigido al bloque matches que acepta --check, --check-runti
 ## 2026-12-29 — Preflight Vault sin romper pruebas de proceso offline
 
 La validación de Vault se mantiene en --check-control y --check-runtime, ejecutados por ExecStartPre en systemd. Se retira la exigencia duplicada del propio --serve/--serve-runtime porque la prueba de proceso offline inicia el binario sin un servidor Vault real. Sin Vault, las decisiones globales de permisos siguen fail-closed; las unidades de producción no arrancan sin superar el preflight autenticado.
+
+
+## 2026-12-29 — Rustfmt después del ajuste offline
+
+Se restaura el formato multilínea de matches para --check, --check-runtime y --check-control. La lógica permanece: el preflight administrado exige Vault; el servicio directo permite pruebas offline, manteniendo autorización fail-closed.
