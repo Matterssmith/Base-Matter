@@ -44,6 +44,34 @@ pub fn parse(input: &str) -> Option<Selection<'_>> {
     None
 }
 
+
+/// Fan-out may execute only read-only commands while Vault and other global
+/// state are shared by the branch runtimes. Mutations require one explicit branch.
+pub fn fanout_safe(command: &str) -> bool {
+    let words: Vec<_> = command.split_whitespace().collect();
+    matches!(
+        words.as_slice(),
+        ["=/>status"]
+            | ["=/>status", "server" | "vault" | "device" | "chat"]
+            | ["=/>estado"]
+            | ["=/>menu"]
+            | ["=/>menú"]
+            | ["=/>menu", "buttons"]
+            | ["=/>menú", "buttons"]
+            | ["=/>help"]
+            | ["=/>help", _]
+            | ["=/>h"]
+            | ["=/>ayuda"]
+            | ["=/>credits"]
+            | ["=/>creditos"]
+            | ["=/>créditos"]
+            | ["=/>version"]
+            | ["=/>info"]
+            | ["=/>ping"]
+            | ["=/>ping", "quick" | "1" | "2" | "3" | "4"]
+    )
+}
+
 /// A concrete runtime branch. Ordering is stable and intentional for fan-out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Branch {
@@ -125,6 +153,16 @@ impl BranchPolicy {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fanout_only_allows_read_only_commands() {
+        for command in ["=/>status", "=/>menu", "=/>help", "=/>ping quick", "=/>credits"] {
+            assert!(fanout_safe(command));
+        }
+        for command in ["=/>set role user owner", "=/>exec cargo test", "=/>start", "=/>stop", "=/>set branch beta"] {
+            assert!(!fanout_safe(command));
+        }
+    }
 
     #[test]
     fn parses_all_explicit_and_default_selectors() {

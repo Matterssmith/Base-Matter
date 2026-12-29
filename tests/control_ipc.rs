@@ -69,7 +69,6 @@ fn multibranch_runtime_adapter_preserves_original_replay_identity() {
     assert_eq!(second.payload.status, ReplyStatus::Duplicate);
 }
 
-
 #[test]
 fn multibranch_runtime_rejects_bot_originated_events_as_owner_commands() {
     let (service, _) = make();

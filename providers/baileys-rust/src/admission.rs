@@ -2,10 +2,12 @@
 //! Créditos: Hecho por Lournyx Matterssmith [Lou-Nyx].
 
 use crate::control::{Config, Event, SignedFrame};
+use crate::multibranch_runtime::RuntimeEvent;
 use crate::ping::ping_request;
 use anyhow::Result;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 use baileys_rs::types::WaMessage;
+use sha2::{Digest, Sha256};
 
 // Canonicalize only device suffixes; never manufacture a PN/LID association.
 pub fn canonical_user(jid: &str) -> Option<String> {
@@ -326,6 +328,90 @@ pub fn admit_text_with_help_and_ui_probe(
 /// Use the fresh authenticated callback for every identity, scope, timestamp
 /// and replay ID. Only the text is replaced, before the normal signer.
 #[allow(clippy::too_many_arguments)]
+
+/// Admit a live inbound message for the multibranch controller boundary.
+/// This authenticates transport metadata only; Vault in the controller remains
+/// the sole authority for global-owner privileges. Bot-originated messages are
+/// never converted into Owner commands.
+pub fn admit_multibranch_event(
+    message: &WaMessage,
+    session_pn: &str,
+    session_lid: Option<&str>,
+) -> Result<Option<RuntimeEvent>> {
+    let Some(_pn) = canonical_user(session_pn).filter(|jid| jid.ends_with("@s.whatsapp.net")) else {
+        return Ok(None);
+    };
+    let _lid = session_lid.and_then(canonical_user).filter(|jid| jid.ends_with("@lid"));
+    if message.key.from_me != Some(false) {
+        return Ok(None);
+    }
+    let Some(raw_chat) = message.key.remote_jid.as_deref() else {
+        return Ok(None);
+    };
+    let is_group = raw_chat.ends_with("@g.us");
+    let chat = if is_group {
+        let Some(group_id) = raw_chat.strip_suffix("@g.us") else {
+            return Ok(None);
+        };
+        if group_id.is_empty()
+            || group_id.len() > 100
+            || !group_id.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+        {
+            return Ok(None);
+        }
+        raw_chat.to_owned()
+    } else if let Some(jid) = canonical_user(raw_chat) {
+        jid
+    } else {
+        return Ok(None);
+    };
+    let sender = if is_group {
+        let Some(jid) = message.key.participant.as_deref().and_then(canonical_user) else {
+            return Ok(None);
+        };
+        jid
+    } else {
+        chat.clone()
+    };
+    let Some(message_id) = message.key.id.as_deref() else {
+        return Ok(None);
+    };
+    if message_id.is_empty()
+        || message_id.len() > 256
+        || message_id.bytes().any(|byte| byte.is_ascii_control())
+    {
+        return Ok(None);
+    }
+    let Some(timestamp) = message.message_timestamp.and_then(|value| u64::try_from(value).ok()) else {
+        return Ok(None);
+    };
+    let Some(received_at_unix_ms) = timestamp.checked_mul(1000) else {
+        return Ok(None);
+    };
+    let Some(raw_text) = message_text(message) else {
+        return Ok(None);
+    };
+    let text = crate::command_grammar::normalize(raw_text);
+    if text.len() > crate::multibranch_protocol::MAX_TEXT_BYTES || text.contains('\0') {
+        return Ok(None);
+    }
+    let mut digest = Sha256::new();
+    digest.update(b"Matter-WhatsApp-Multibranch-Event-v1\0");
+    digest.update(chat.as_bytes());
+    digest.update([0]);
+    digest.update(message_id.as_bytes());
+    let event_id = format!("evt-{}", hex::encode(digest.finalize()));
+    Ok(Some(RuntimeEvent {
+        event_id,
+        message_id: message_id.to_owned(),
+        chat_jid: chat,
+        sender_jid: sender,
+        text,
+        from_me: false,
+        received_at_unix_ms,
+    }))
+}
+
 pub fn admit_effective_text(
     config: &Config,
     message: &WaMessage,
@@ -487,6 +573,7 @@ mod tests {
             session_db: std::path::PathBuf::new(),
             bridge_addr: SocketAddrV4::new(Ipv4Addr::LOCALHOST, 12345),
             bridge_key: zeroize::Zeroizing::new([1; 32]),
+            runtime_registry: crate::multibranch_runtime::RuntimeRegistry::from_reader(|_| None).unwrap(),
         };
         let event = |text: &str, remote: &str| WaMessage {
             key: WaMessageKey { remote_jid: Some(remote.into()), participant: Some(sender.into()),
