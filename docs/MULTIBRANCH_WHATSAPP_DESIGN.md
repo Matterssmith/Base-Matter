@@ -59,7 +59,7 @@ El selector se elimina antes de entregar el texto al runtime. El texto restante 
 ## Pruebas de aceptación obligatorias
 
 1. Parser: cinco selectores, alias de mayúsculas/minúsculas, espacios, prefijos malformados y texto sin selector.
-2. Default: inicia en stable; cambiar a beta/alpha desde cualquier runtime cambia el resultado de `=/>`; rechazar actores no Owner global.
+2. Default inicial: Alpha; Beta y Stable permanecen deshabilitadas hasta habilitación explícita. Cambiar el default requiere Owner global verificado por Vault.
 3. Estado inicial: respuestas automáticas apagadas para las tres ramas; `status` sigue respondiendo.
 4. Enrutamiento: S/B/A envían a un solo destino; C envía exactamente una vez a cada destino; `=/>` envía solo al default.
 5. Presentación: sin marca en stable, `〔B〕` en beta y `〔A〕` en alpha.
@@ -118,7 +118,7 @@ Se aplican las normalizaciones exactas solicitadas por rustfmt en el protocolo c
 
 ## 2026-12-29 — Registro de runtimes y fan-out concurrente (sin conexión live)
 
-Se añade `multibranch_runtime::RuntimeRegistry`: lee endpoints IPv4 loopback, SHA y claves HMAC por rama; exige activación explícita por variable `MATTER_WA_MULTIBRANCH_<BRANCH>_ENABLED=1`; por defecto no configura ni habilita ningún runtime y conserva Stable como default. Rechaza direcciones públicas, SHA/keys inválidos y reutilización de endpoint o clave. Resuelve el selector contra BranchPolicy, firma un evento independiente por rama, ejecuta entregas concurrentes, valida respuestas correlacionadas y conserva resultados/errores independientes en orden Stable/Beta/Alpha. El controlador hace replay persistente por su propio store; la primitiva `DedupLedger` permanece de planificación offline, no se usa como deduplicación durable.
+Se añade `multibranch_runtime::RuntimeRegistry`: lee endpoints IPv4 loopback, SHA y claves HMAC por rama; exige activación explícita por variable `MATTER_WA_MULTIBRANCH_<BRANCH>_ENABLED=1`; por defecto no configura ni habilita ningún runtime y conserva Alpha como default inicial. Rechaza direcciones públicas, SHA/keys inválidos y reutilización de endpoint o clave. Resuelve el selector contra BranchPolicy, firma un evento independiente por rama, ejecuta entregas concurrentes, valida respuestas correlacionadas y conserva resultados/errores independientes en orden Stable/Beta/Alpha. El controlador hace replay persistente por su propio store; la primitiva `DedupLedger` permanece de planificación offline, no se usa como deduplicación durable.
 
 Auditoría de ramas fuente: `stable` contiene solo el núcleo base y no tiene `src/control_ipc.rs`, `src/whatsapp_bridge.rs` ni proveedor WhatsApp. `beta` conserva un proveedor antiguo `providers/whatsapp-rust` y un controlador legado. `alpha` es la única rama con `providers/baileys-rust` y el controlador actual. Por eso no se iniciarán los proveedores antiguos ni se fingirá que tres builds idénticos son tres versiones: todavía hay que construir adaptadores/runtime code nuevos para Stable y Beta sobre el protocolo actual. El registro y fan-out aún no están conectados al callback live de Alpha ni envían respuestas por WhatsApp. No activar ni arrancar.
 
@@ -246,3 +246,8 @@ El bridge global usa --check-control y los listeners branch usan --check-runtime
 ## Requisito Vault en systemd
 
 El bridge global usa --check-control y los listeners branch usan --check-runtime en ExecStartPre; ambos requieren Vault-Matter autenticado por IPC. El chequeo offline --check sigue disponible. Las pruebas de proceso pueden invocar el servicio directamente sin Vault, pero los roles y acciones globales fallan cerrados; el despliegue administrado no arranca sin preflight exitoso.
+
+
+## 2026-12-29 — Default inicial Alpha
+
+Mientras Beta y Stable continúan en integración no estable, los mensajes sin selector se dirigen a Alpha. Todos los runtimes siguen deshabilitados por defecto y Beta/Stable no reciben tráfico hasta habilitación explícita. El default global se podrá cambiar con autorización Owner global y persistencia Vault.

@@ -3867,3 +3867,8 @@ El código de Alpha se ha portado inicialmente a Beta y Stable mediante commits 
 ## Topología multirrama
 
 La arquitectura separa un bridge global, un controlador por rama (Stable/Beta/Alpha) y un único proveedor Baileys-Rust con una sola sesión WhatsApp. Las unidades systemd y el artefacto del proveedor se verifican en CI, pero no se habilitan automáticamente. Los env files, claves, sesiones y DB se provisionan solo en el host. La migración de código no equivale a un despliegue ni a una prueba live.
+
+
+## 2026-12-29 — Default inicial Alpha
+
+Mientras Beta y Stable continúan en integración no estable, los mensajes sin selector se dirigen a Alpha. Todos los runtimes siguen deshabilitados por defecto y Beta/Stable no reciben tráfico hasta habilitación explícita. El default global se podrá cambiar con autorización Owner global y persistencia Vault.
