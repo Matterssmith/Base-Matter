@@ -199,10 +199,7 @@ fn main() -> Result<()> {
     {
         bail!("Authenticated Vault-Matter IPC is required for live control services");
     }
-    if matches!(
-        action.as_str(),
-        "--check" | "--check-runtime" | "--check-control"
-    ) {
+    if matches!(action.as_str(), "--check" | "--check-runtime" | "--check-control") {
         // Verify configuration without creating SQLite, locks or a listener.
         let jid_user = jid.split('@').next().unwrap_or("");
         if socket.is_empty()
@@ -306,9 +303,6 @@ fn main() -> Result<()> {
     // Isolated from activation, replay and WhatsApp session SQLite databases.
     // A missing anti database is created privately with every rule disabled.
     let vault_client = matter_base::vault_ipc::VaultClient::from_environment()?;
-    if matches!(action.as_str(), "--serve" | "--serve-runtime") && vault_client.is_none() {
-        bail!("Authenticated Vault-Matter IPC is required for live control services");
-    }
     let antis = Arc::new(
         AntiStore::open(activation_path.with_extension("anti.sqlite"))?
             .with_vault(vault_client.clone()),

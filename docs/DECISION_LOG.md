@@ -1970,3 +1970,8 @@ Los controladores global y branch ya no pueden abrir listeners live si falta con
 ## 2026-12-29 — Rustfmt del preflight Vault
 
 Se aplica el formato exigido al bloque matches que acepta --check, --check-runtime y --check-control. La lógica fail-closed de Vault permanece idéntica.
+
+
+## 2026-12-29 — Preflight Vault sin romper pruebas de proceso offline
+
+La validación de Vault se mantiene en --check-control y --check-runtime, ejecutados por ExecStartPre en systemd. Se retira la exigencia duplicada del propio --serve/--serve-runtime porque la prueba de proceso offline inicia el binario sin un servidor Vault real. Sin Vault, las decisiones globales de permisos siguen fail-closed; las unidades de producción no arrancan sin superar el preflight autenticado.
