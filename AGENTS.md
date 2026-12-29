@@ -2640,3 +2640,8 @@ Las unidades systemd global y branch ejecutan --check-control/--check-runtime, q
 ## 2026-12-29 — Formato final del preflight Vault
 
 Al combinar la retirada de la exigencia Vault dentro del modo --serve con el formato del bloque matches, se reintrodujo accidentalmente la línea compacta. Se aplica el formato rustfmt correcto sin cambiar el comportamiento del preflight ni la política fail-closed.
+
+
+## 2026-12-29 — Alpha como default inicial hasta estabilizar Beta/Stable
+
+Se corrige la política inicial: todos los runtimes siguen deshabilitados por defecto, pero la rama seleccionada por defecto pasa a Alpha. Esto evita enrutar mensajes sin selector a Stable mientras Stable y Beta están en integración y aún no han sido validadas operativamente. Beta/Stable solo reciben tráfico cuando se habilitan explícitamente; el Owner global podrá cambiar el default mediante el control persistido en Vault cuando proceda.
