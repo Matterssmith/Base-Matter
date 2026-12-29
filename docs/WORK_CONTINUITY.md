@@ -2438,3 +2438,8 @@ Se añade --check-control para el bridge global y se endurece --check-runtime: a
 ## 2026-12-29 — Rustfmt del preflight Vault
 
 Se corrigió el formato del bloque matches para --check, --check-runtime y --check-control. El CI previo solo reportó esta diferencia en el job Linux; volver a ejecutar todos los workflows de las tres ramas. README revisados: 2/2.
+
+
+## 2026-12-29 — Vault preflight y modo offline
+
+Se mantiene el ping autenticado de Vault en --check-control y --check-runtime, llamados por ExecStartPre de systemd. El modo directo --serve/--serve-runtime puede arrancar en pruebas aisladas sin Vault, pero las decisiones de roles globales siguen denegadas. Las unidades administradas de producción no pasan el preflight sin Vault. README revisados: 2/2.

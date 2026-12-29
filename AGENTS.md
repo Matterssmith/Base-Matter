@@ -2630,3 +2630,8 @@ Los modos live --serve y --serve-runtime exigen VaultClient autenticado antes de
 ## 2026-12-29 — Formato del preflight Vault
 
 CI detectó una única diferencia de rustfmt en el bloque matches del preflight --check/--check-runtime/--check-control. Se ajustó al formato del compilador; no cambia el orden ni la exigencia de autenticación Vault.
+
+
+## 2026-12-29 — Preflight Vault y pruebas offline
+
+Las unidades systemd global y branch ejecutan --check-control/--check-runtime, que exigen Vault-Matter autenticado antes de abrir listeners. Se conserva la posibilidad de invocar el controlador directamente en pruebas offline sin Vault; en ese modo las operaciones de autorización global siguen fallando cerradas. El arranque administrado de producción queda bloqueado por ExecStartPre si Vault no está disponible.

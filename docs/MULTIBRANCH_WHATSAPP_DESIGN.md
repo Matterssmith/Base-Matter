@@ -241,3 +241,8 @@ Los archivos `vault.env`, `control.env`, `multibranch/<branch>.env` y `baileys.e
 ## Requisito Vault en arranque
 
 El bridge global usa --check-control y los listeners branch usan --check-runtime en ExecStartPre. Ambos requieren que Vault-Matter responda autenticado por IPC. Los modos live --serve y --serve-runtime vuelven a exigir un VaultClient autenticado antes de abrir sockets. El chequeo offline --check sigue disponible para inspección sin Vault, pero no habilita procesos live.
+
+
+## Requisito Vault en systemd
+
+El bridge global usa --check-control y los listeners branch usan --check-runtime en ExecStartPre; ambos requieren Vault-Matter autenticado por IPC. El chequeo offline --check sigue disponible. Las pruebas de proceso pueden invocar el servicio directamente sin Vault, pero los roles y acciones globales fallan cerrados; el despliegue administrado no arranca sin preflight exitoso.
