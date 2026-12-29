@@ -1,0 +1,40 @@
+[Unit]
+Description=Base-Matter global WhatsApp control bridge
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=base-matter
+Group=base-matter
+UMask=0077
+EnvironmentFile=/etc/base-matter/vault.env
+EnvironmentFile=/etc/base-matter/control.env
+WorkingDirectory=/opt/base-matter/control
+ExecStartPre=/usr/bin/env -- /opt/base-matter/control/whatsapp-matter-control --check
+ExecStart=/usr/bin/env -- /opt/base-matter/control/whatsapp-matter-control --serve
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+KillSignal=SIGTERM
+StateDirectory=base-matter/control
+StateDirectoryMode=0700
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target
