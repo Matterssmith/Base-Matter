@@ -2401,3 +2401,8 @@ Las primeras ejecuciones CI de Beta/Stable completaron las suites offline y las 
 Se añade `deploy/systemd/base-matter-runtime@.service` para ejecutar stable/beta/alpha como tres controladores independientes. La unidad exige el binario instalado en `/opt/base-matter/multibranch/<branch>/` y el env file privado en `/etc/base-matter/multibranch/<branch>.env`; usa StateDirectory propio, limita red a localhost y permite Unix IPC de Vault. CI valida la unidad. No se habilita ni inicia. El proveedor Baileys único sigue separado. README revisados: 2/2.
 
 Pendiente: diseñar y probar el provisionamiento de env files sin secretos en Git, verificar unicidad de DB/lock/puertos/HMAC/SHA, instalar artefactos, arrancar solo controladores en modo preflight, verificar Vault/Matter y probar el fan-out con mocks antes de habilitar WhatsApp.
+
+
+## 2026-12-29 — Corrección del gate whitespace en Actions
+
+La variante `HEAD^2^..HEAD` falló porque el checkout superficial no descarga ese ancestro. Se restableció `git diff --check HEAD^ HEAD`; las importaciones iniciales ya tienen commits incrementales posteriores, así que el gate cubre el delta nuevo sin fetch completo. Las suites y la unidad systemd se verifican en el siguiente CI. README revisados: 2/2.
